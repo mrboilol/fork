@@ -155,6 +155,13 @@ function SWEP:Tie(tr)
 				end
 
 				self:GetOwner():ChatPrint("Threat handcuffed.")
+				if ent:IsPlayer() then
+					if IsValid(ent:GetActiveWeapon()) then
+						if ent:GetActiveWeapon():GetClass() ~= "weapon_hands_sh" or "weapon_handcuffs_key" then
+							ent:DropWeapon()
+						end
+					end
+				end
 
 				if ent:IsRagdoll() then handcuff(ent) end
 
