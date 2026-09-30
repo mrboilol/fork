@@ -150,11 +150,11 @@ function SWEP:Tie(tr)
 				end
 
 				if criswat and IsValid(victim) and victim:IsPlayer() and victim:Team() == 0 then
-					self:GetOwner():ChatPrint("You cant handcuff your buddies >:(")
+					owner:ChatPrint("You cant handcuff your buddies >:(")
 					return
 				end
 
-				self:GetOwner():ChatPrint("Threat handcuffed.")
+				owner:ChatPrint("Threat handcuffed.")
 				if ent:IsPlayer() then
 					if IsValid(ent:GetActiveWeapon()) then
 						if ent:GetActiveWeapon():GetClass() ~= "weapon_hands_sh" or "weapon_handcuffs_key" then
@@ -175,7 +175,7 @@ function SWEP:Tie(tr)
 					ply:SetNetVar("handcuffed",true)
 				end
 
-				self:GetOwner():SelectWeapon("weapon_hands_sh")
+				owner:SelectWeapon("weapon_hands_sh")
 
 				org.handcuffed = true
 				ent:SetNetVar("handcuffed",true)
