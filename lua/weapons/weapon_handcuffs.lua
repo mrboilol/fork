@@ -101,7 +101,6 @@ end
 function SWEP:Initialize()
 	self:SetHold(self.HoldType)
 end
-
 local function handcuff(ragdoll)
 	local body = ragdoll:GetPhysicsObjectNum(0)
 	local lh = ragdoll:GetPhysicsObjectNum(hg.realPhysNum(ragdoll,5))
