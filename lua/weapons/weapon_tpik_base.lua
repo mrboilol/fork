@@ -779,6 +779,27 @@ function SWEP:PlayAnim(anim,time,cycling,callbackFuncName,reverse,sendtoclient,s
 		self.animStartCycle = startCycle
 		self.animEndCycle = endCycle
 
+		if self.AnimsEvents then
+			for k,v in pairs(self.AnimsEvents[anim] or self.AnimsEvents[self.seq] or {}) do
+				local kn = tonumber(k)
+				if not kn or not istable(v) or (v[2] ~= 1 and v[2] ~= 2) then continue end
+				if kn < 0 then v[1](self) continue end
+
+				self.VM_TimerEvents = self.VM_TimerEvents or {}
+				local TimerName = "VM_Events_ZC-Base" .. self:EntIndex() .. self.seq .. k
+				local TimerID = #self.VM_TimerEvents + 1
+				local seq = self.seq
+				timer.Create(TimerName, self.animspeed * kn, 1, function()
+					if not IsValid(self) then return end
+					if seq != self.seq then self:VM_RemoveAllEvents() return end
+					v[1](self)
+					self.VM_TimerEvents[TimerID] = nil
+				end)
+
+				self.VM_TimerEvents[TimerID] = TimerName
+			end
+		end
+
 		if not reverse and (self[callbackFuncName] or tAnim[5]) then
             local timerAnim = self.animspeed - (tAnim[6] or self.CallbackTimeAdjust or 0)
             self.CallbackTime = CurTime() + timerAnim
@@ -870,9 +891,14 @@ function SWEP:PlayAnim(anim,time,cycling,callbackFuncName,reverse,sendtoclient,s
         self.callback = self[callbackFuncName] or tAnim[5]
     end
 
-    if self.AnimsEvents and self.AnimsEvents[self.seq] then
+    if self.AnimsEvents and (self.AnimsEvents[anim] or self.AnimsEvents[self.seq]) then
 		local Time = self.animspeed
-		for k,v in pairs(self.AnimsEvents[self.seq]) do
+		for k,v in pairs(self.AnimsEvents[anim] or self.AnimsEvents[self.seq]) do
+			local event = v
+			if istable(v) then
+				if v[2] == 1 then continue end
+				event = v[1]
+			end
 			self.VM_TimerEvents = self.VM_TimerEvents or {}
 
 			local TimerName = "VM_Events_ZC-Base" .. self:EntIndex() .. self.seq .. k
@@ -882,7 +908,7 @@ function SWEP:PlayAnim(anim,time,cycling,callbackFuncName,reverse,sendtoclient,s
 			timer.Create(TimerName, Time * k, 1, function()
 				if not IsValid(self) then return end
 				if seq != self.seq then self:VM_RemoveAllEvents() end
-				v(self, mdl)
+				event(self, mdl)
 				self.VM_TimerEvents[TimerID] = nil
 			end)
 
@@ -934,13 +960,11 @@ function SWEP:ThinkReverseAnimToIdle(curTime)
 	if SERVER then self:PlayAnim("idle") end
 end
 
-if CLIENT then
-    function SWEP:VM_RemoveAllEvents()
-		for k,v in ipairs(self.VM_TimerEvents) do
-			timer.Remove(v)
-		end
-		table.Empty(self.VM_TimerEvents)
+function SWEP:VM_RemoveAllEvents()
+	for k,v in ipairs(self.VM_TimerEvents) do
+		timer.Remove(v)
 	end
+	table.Empty(self.VM_TimerEvents)
 end
 
 function SWEP:SetFakeGun(ent)
