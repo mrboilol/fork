@@ -156,16 +156,9 @@ function SWEP:Tie(tr)
 				owner:ChatPrint("Threat handcuffed.")
 				if ent:IsPlayer() then
 					if IsValid(ent:GetActiveWeapon()) then
-						local activewep = ent:GetActiveWeapon()
-						if activewep:GetClass() ~= "weapon_hands_sh" or "weapon_handcuffs_key" then
-							if ent:HasWeapon("weapon_hands_sh") then
-								local hands = "weapon_hands_sh"
-								ent:SelectWeapon(hands)
-							else
-								local hands = ent:Give("weapon_hands_sh")
-								ent:SelectWeapon(hands)
-							end
-						end
+						local hands = hg.GetHandsWeaponClass and hg.GetHandsWeaponClass(ent) or "weapon_hands_sh"
+						if not ent:HasWeapon(hands) then ent:Give(hands) end
+						ent:SelectWeapon(hands)
 					end
 				end
 

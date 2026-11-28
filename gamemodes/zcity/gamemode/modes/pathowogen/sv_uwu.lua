@@ -752,7 +752,7 @@ MODE.LootTable = {
 		{4,"weapon_tmp"},
 
 		{4,"weapon_hg_molotov_tpik"},
-		{4,"weapon_hg_grenade_pipebomb"},
+		{4,"weapon_hg_pipebomb_tpik"},
 
 		{3,"weapon_kar98"},
 		{3,"weapon_ar_pistol"},

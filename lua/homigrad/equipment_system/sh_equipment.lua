@@ -182,9 +182,9 @@ if CLIENT then
         if IsValid(Overlay) then 
             Overlay:DrawOverlay(lply)
         end
-        Overlay = IsValid(lply:GetEquipmentBySlot(ZC_ARMOR_SLOT_EYES)) and lply:GetEquipmentBySlot(ZC_ARMOR_SLOT_EYES) or Overlay
-        if IsValid(Overlay) then 
-            Overlay:DrawOverlay(lply)
+        local Eyes = lply:GetEquipmentBySlot(ZC_ARMOR_SLOT_EYES)
+        if IsValid(Eyes) then 
+            Eyes:DrawOverlay(lply)
         end
     end)
 end
