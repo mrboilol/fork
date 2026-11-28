@@ -45,7 +45,7 @@ if SERVER then
 
 	cvars.AddChangeCallback("kies_health", function(_, _, new)
 		local hp = math.max(1, math.floor(tonumber(new) or SETTINGS.kies_health[1]))
-		for _, k in ipairs(ents.FindByClass("npc_kies")) do
+		for _, k in ipairs(ents.FindByClass("npc_kiesoalgo")) do
 			if IsValid(k) and k.ApplyNewMaxHealth then
 				k:ApplyNewMaxHealth(hp)
 			end

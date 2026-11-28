@@ -2,7 +2,7 @@ AddCSLuaFile()
 
 ENT.Base          = "base_nextbot"
 ENT.Type          = "nextbot"
-ENT.PrintName     = "Kies"
+ENT.PrintName     = "the kies..."
 ENT.Category      = "Nextbot"
 ENT.Spawnable     = false
 ENT.PhysgunDisabled = true
@@ -44,7 +44,7 @@ if SERVER then
 	end
 
 	local IGNORED_NPCS = {
-		npc_kies = true,
+		npc_kiesoalgo = true,
 		npc_bullseye = true,
 		npc_enemyfinder = true,
 		npc_furniture = true,
@@ -79,7 +79,7 @@ if SERVER then
 		if not ent:IsNPC() then return end
 
 		timer.Simple(0, function()
-			for _, kies in ipairs(ents.FindByClass("npc_kies")) do
+			for _, kies in ipairs(ents.FindByClass("npc_kiesoalgo")) do
 				MakeHostile(ent, kies)
 			end
 		end)
@@ -213,7 +213,7 @@ if SERVER then
 
 	hook.Add("HomigradDamage", "kies/slash/cut-artery", function(victim, dmgInfo, hitgroup, ent)
 		local kies = dmgInfo:GetInflictor()
-		if not IsValid(kies) or kies:GetClass() ~= "npc_kies" then return end
+		if not IsValid(kies) or kies:GetClass() ~= "npc_kiesoalgo" then return end
 
 		local zone = kies.SlashZone
 		local contact = kies.MeleeDamageContact
@@ -323,7 +323,7 @@ if SERVER then
 	end
 
 	timer.Create("kies/aura/apply", AURA_INTERVAL, 0, function()
-		local allKies = ents.FindByClass("npc_kies")
+		local allKies = ents.FindByClass("npc_kiesoalgo")
 		if #allKies == 0 then return end
 
 		for _, ply in player.Iterator() do
@@ -604,8 +604,8 @@ else
 
 	local MAT_KIES = Material("kies/kies")
 
-	language.Add("npc_kies", "Kies")
-	killicon.Add("npc_kies", "kies/killicon", color_white)
+	language.Add("npc_kiesoalgo", "Kies")
+	killicon.Add("npc_kiesoalgo", "kies/killicon", color_white)
 
 	function ENT:Initialize()
 		self:SetRenderBounds(
@@ -658,9 +658,9 @@ else
 
 end
 
-list.Set("NPC", "npc_kies", {
+list.Set("NPC", "npc_kiesoalgo", {
 	Name = "Kies",
-	Class = "npc_kies",
+	Class = "npc_kiesoalgo",
 	Category = "Nextbot",
 	AdminOnly = false
 })

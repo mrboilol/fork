@@ -39,11 +39,7 @@ local function decalBlood(pos, normal, trace, artery, owner, quiet)
 		util.Decal((artery and "Arterial.Blood2" or "Normal.Blood2") .. tier, pos + normal, pos - normal, owner)
 	end
 
-	local metal = trace.MatType == MAT_METAL
-	sound.Play("gore/blood" .. math_random(1, 6) .. ".mp3", pos, math_random(10, 60), metal and math_random(100, 120) or math_random(80, 120))
-	if metal then
-		sound.Play("zbattle/blood_drop_metal.mp3", pos, math_random(10, 40), math_random(100, 120))
-	end
+	hg.PlayBloodDripImpact(pos, trace)
 end
 
 local mat_huy = Material("effects/blood_core")

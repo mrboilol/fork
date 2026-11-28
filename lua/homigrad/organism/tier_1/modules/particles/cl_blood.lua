@@ -160,13 +160,14 @@ function hg.BigBloodSplat(pos, normal, target, diameter, artery)
 	diameter = math.Clamp(diameter or 24, 4, 96)
 	if hg.BloodLandRedirect and hg.BloodLandRedirect(pos, normal, {}, artery, diameter * 0.3, diameter) then return end
 	if hg.BloodPoolCovers(pos, normal) then return end
+	if not IsValid(target) then target = game.GetWorld() end
 	if not isDecalExSafe(target) then return end
 	local decals = artery and oldArterialBloodDecals or oldBloodDecals
 	local material = decals[math_random(#decals)]
 	local materialScale = material:GetFloat("$decalscale") or 1
 	if materialScale <= 0 then materialScale = 1 end
 	local scale = diameter / (math.max(material:Width(), material:Height(), 1) * materialScale)
-	util.DecalEx(material, target or game.GetWorld(), pos, normal, color_white, scale, scale)
+	util.DecalEx(material, target, pos, normal, color_white, scale, scale)
 end
 
 net.Receive("hg_blood_splat", function()
@@ -197,6 +198,7 @@ local function playBloodDripImpact(pos, tr)
 		sound.Play("zbattle/blood_drop_metal.mp3", pos, math.random(10, 40), tr.MatType == MAT_METAL and math.random(100, 120) or math.random(80, 120))
 	end
 end
+hg.PlayBloodDripImpact = playBloodDripImpact
 
 local newBloodDecalMaterials = {}
 local bloodCellSize = 6
