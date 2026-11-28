@@ -9,6 +9,7 @@ ENT.PhysgunDisabled = true
 ENT.RenderGroup   = RENDERGROUP_TRANSLUCENT
 ENT.slash            = true
 ENT.TissueOnlyDamage = true
+ENT.OwnHitSound      = true
 ENT.NoDismemberment  = true
 
 local HITBOX_MODEL = "models/humans/group01/male_07.mdl"
@@ -203,6 +204,8 @@ if SERVER then
 		timer.Simple(0, function()
 			if IsValid(org.owner) then hg.organism.AmputateLimb(org, limb) end
 		end)
+
+		return true
 	end
 
 	hook.Add("Org Clear", "kies/slash/reset-damage", function(org)
@@ -225,7 +228,7 @@ if SERVER then
 		armorPass = armorPass or 1
 		if armorPass < ARTERY_MIN_ARMOR_PASS then return end
 
-		if zone.limb then TryRipLimb(org, zone.limb, cv_damage:GetFloat() * armorPass) end
+		if zone.limb and TryRipLimb(org, zone.limb, cv_damage:GetFloat() * armorPass) then kies.HitSoundLevel = 3 end
 		if (org[zone.artery] or 0) >= 1 or math.Rand(0, 1) > ARTERY_CUT_CHANCE then return end
 
 		hg.organism.input_list[zone.artery](org, 0, ARTERY_CUT_FORCE, dmgInfo, zone.bone,
@@ -451,12 +454,13 @@ if SERVER then
 			self.SlashZone = zone
 		end
 
+		self.HitSoundLevel = nil
 		body:TakeDamageInfo(dmg)
 		hg.ClearMeleeDamageContact(self)
 		self.SlashZone = nil
 
 		target:SetVelocity(dir * 250 + Vector(0, 0, 120))
-		target:EmitSound("physics/body/body_medium_impact_hard" .. math.random(1, 6) .. ".wav", 75, 100)
+		target:EmitSound("blood" .. (self.HitSoundLevel or 1) .. ".ogg", 75, 100)
 	end
 
 	function ENT:HandleStuck()

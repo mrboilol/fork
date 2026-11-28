@@ -364,6 +364,8 @@ local function Trace_Bullet(box, hit, ricochet, impact, org, organs, dmg, dmgInf
 		local oldSkull = name == "skull" and org.skull or 0
 		local resistance = func(org, bone, dmg, dmgInfo, box[6], dir, hit, ricochet, impact, organ)
 		if name == "skull" and (org.skull or 0) > oldSkull then impact.skullHit = true end
+		local hitSoundLevel = isBrainLobe and (org[name] or 0) > oldBrainLobe and 3 or hg.organism.HitSoundOrgans[name]
+		if hitSoundLevel then impact.hitSoundLevel = math.max(impact.hitSoundLevel or 0, hitSoundLevel) end
 		local squirtChance = torsoSquirtOrganChance[name]
 		if squirtChance then impact.squirtChance = math.max(impact.squirtChance or 0, squirtChance) end
 
@@ -1394,6 +1396,64 @@ function hg.NPCDamage(ent,dmgInfo,npcdmg)
 	end
 end
 
+hg.organism.HitSoundOrgans = {
+	heart = 3,
+	trachea = 2,
+	lungsL = 2,
+	lungsR = 2,
+	liver = 2,
+	spine1 = 2,
+	spine2 = 2,
+	spine3 = 2,
+	eyeL = 2,
+	eyeR = 2,
+	flank = 1,
+	gut = 1,
+}
+hg.organism.HitSoundBulletDamage = 45
+hg.organism.HitSoundSlashDamage = 25
+
+function hg.organism.PlayHitSound(org, dmgInfo, impact, inflictor, melee, pos, arteryCount, damage, inputHole)
+	local bullet = impact.ballisticVersion ~= nil
+	if not bullet and not (melee and dmgInfo:IsDamageType(DMG_SLASH)) then return end
+
+	local level = 0
+	if not impact.armorStopped and (not bullet or #inputHole > 0) then
+		level = impact.hitSoundLevel or 0
+
+		local goodHit = bullet and hg.organism.HitSoundBulletDamage or hg.organism.HitSoundSlashDamage
+		if (bullet or not org.lastArmorSharpStopped) and damage * (org.lastArmorMitigation or 1) >= goodHit then
+			level = math.max(level, 1)
+		end
+
+		for i = arteryCount + 1, #org.arterialwounds do
+			local artery = org.arterialwounds[i][7]
+			level = math.max(level, (artery == "aorta" or artery == "arteria") and 3 or 2)
+		end
+	end
+
+	if IsValid(inflictor) and inflictor.OwnHitSound then
+		inflictor.HitSoundLevel = math.max(inflictor.HitSoundLevel or 1, level)
+		return
+	end
+
+	if level <= 0 then return end
+
+	local prefix = bullet and "pierce" or "blood"
+	org.pendingHitSounds = org.pendingHitSounds or {}
+	local pending = org.pendingHitSounds
+	if pending[prefix] then
+		pending[prefix] = math.max(pending[prefix], level)
+		return
+	end
+
+	pending[prefix] = level
+	timer.Simple(0, function()
+		sound.Play(prefix .. pending[prefix] .. ".ogg", pos, 70, math.random(95, 105), 1)
+		pending[prefix] = nil
+	end)
+end
+
 function hg.AddHarmToAttacker(dmgInfo, harm, reason)
 	local ply = dmgInfo:GetAttacker()
 
@@ -2419,6 +2479,7 @@ hook.Add("EntityTakeDamage", "homigrad-damage", function(ent, dmgInfo)
 	--print(damageStack, org.dmgstack[hitgroup][1], org.dmgstack[hitgroup][3])
 	local blast = dmgInfo:IsDamageType(DMG_BLAST)
 	local slash = dmgInfo:IsDamageType(DMG_SLASH)
+	if instant and not noDismemberment then impact.hitSoundLevel = 3 end
 	if not noDismemberment and instant and hitgroup == HITGROUP_STOMACH and hg.AmputateTorso then
 		hg.AmputateTorso(ent, dirCool * len, blast)
 	end
@@ -2431,8 +2492,10 @@ hook.Add("EntityTakeDamage", "homigrad-damage", function(ent, dmgInfo)
 		local squirtDirection = getShotTravelDirection(dmgInfo, inputHole, outputHole, dmgPos, ent)
 		local caliber = tonumber(bullet and bullet.Diameter) or tonumber(IsValid(inf) and inf.PenetrationSize) or 0
 		sendHeadshotBloodSquirt(ent, ply, dmgPos, squirtDirection, outputHole, caliber > 0 and caliber <= 5.7, isFatalHeadshot(org))
+		impact.hitSoundLevel = math.max(impact.hitSoundLevel or 0, isFatalHeadshot(org) and 3 or 2)
 	elseif isBallistic and hitgroup ~= HITGROUP_HEAD and dmg_before * armorMit > 0
 		and not ent.headexploded and rollTorsoBloodSquirt(org, impact, hitgroup) then
+		impact.hitSoundLevel = math.max(impact.hitSoundLevel or 0, 2)
 		sendTorsoBloodSquirt(ent, ply, bonename, dmgPos, getShotTravelDirection(dmgInfo, inputHole, outputHole, dmgPos, ent), outputHole)
 	end
 	local fullChargeHeadGib = meleeContact and meleeContact.fullCharge and IsValid(inf) and inf.FullChargeHeadExplode
@@ -2567,7 +2630,9 @@ hook.Add("EntityTakeDamage", "homigrad-damage", function(ent, dmgInfo)
 		effect:SetScale(1)
 		effect:SetRadius(4)
 		hg.BloodImpactEffect(effect, true, true)
+		impact.hitSoundLevel = math.max(impact.hitSoundLevel or 0, 2)
 	end
+	hg.organism.PlayHitSound(org, dmgInfo, impact, inf, meleeContact, dmgPos, arterialWoundCount, dmg_before, inputHole)
 	if brokenSkullHeadImpact or (dmgInfo:IsDamageType(DMG_BULLET + DMG_BUCKSHOT) and dmgBlood > 1 and #inputHole > 0) then
 		net.Start("hg_bloodimpact")
 		net.WriteVector(dmgPos)
