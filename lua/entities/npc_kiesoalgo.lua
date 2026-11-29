@@ -94,15 +94,15 @@ if SERVER then
 		{artery = "rlegartery", limb = "rleg", bone = "ValveBiped.Bip01_R_Thigh", hitgroup = HITGROUP_RIGHTLEG},
 	}
 	local SLASH_START_OFFSET = 4
-	local ARTERY_CUT_CHANCE = 0.35
+	local ARTERY_CUT_CHANCE = 0.25
 	local ARTERY_CUT_FORCE = 2
 	local ARTERY_MIN_ARMOR_PASS = 0.5
 
 	local AURA_RADIUS = 600
 	local AURA_INTERVAL = 1
 	local AURA_PANIC = 0.3
-	local AURA_DEPRESSION = 0.035
-	local AURA_ANGER = 0.08
+	local AURA_DEPRESSION = 0.1
+	local AURA_ANGER = 0.125
 
 	local HAPPINESS_LOSS = 0.2
 

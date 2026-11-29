@@ -11,6 +11,7 @@ end)
 hook.Add("HomigradRun", "hg/armor/spawnmenu-category", hideDuplicateArmorCategory)
 hook.Add("hg/armor/registered", "hg/armor/spawnmenu-category", hideDuplicateArmorCategory)
 hook.Add("OnReloaded", "hg/armor/spawnmenu-category", hideDuplicateArmorCategory)
+hook.Add("PopulatePropMenu", "hg/armor/spawnmenu-category", hideDuplicateArmorCategory)
 hideDuplicateArmorCategory()
 
 spawnmenu.AddCreationTab("armor", function()

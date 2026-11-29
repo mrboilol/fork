@@ -11,21 +11,21 @@ HudEdit.offsets = HudEdit.offsets or {}
 HudEdit.rects = HudEdit.rects or {}
 
 local ELEMENTS = {
-	{id = "subrosa", label = "Sub Rosa figure"},
-	{id = "face", label = "Face"},
-	{id = "moodles", label = "Moodles"},
-	{id = "chat", label = "Big chat"},
-	{id = "popups", label = "Chat pop-ups"},
+	{id = "subrosa", label = "your doy"},
+	{id = "face", label = "health"},
+	{id = "moodles", label = "moodles"},
+	{id = "chat", label = "chat"},
+	{id = "popups", label = "thoughts/pop ups"},
 }
 
 local TOGGLES = {
-	{label = "Sub Rosa figure", cvar = "hg_hud_subrosa", element = "subrosa"},
-	{label = "Moodles", cvar = "hg_hud_moodles", element = "moodles"},
-	{label = "Big chat", cvar = "hg_hud_bigchat", element = "chat"},
-	{label = "Split chat pop-ups (movable)", cvar = "hg_splitchat", element = "popups"},
-	{label = "Face (nilguy)", cvar = "hg_hidenilguy", invert = true, element = "face"},
-	{label = "Face as first moodle", cvar = "hg_nilguyisamoodle"},
-	{label = "Hide big chat box (pop-ups only)", cvar = "zchat_hidebig"},
+	{label = "doy", cvar = "hg_hud_subrosa", element = "subrosa"},
+	{label = "moodles", cvar = "hg_hud_moodles", element = "moodles"},
+	{label = "chat", cvar = "hg_hud_bigchat", element = "chat"},
+	{label = "change pop up location", cvar = "hg_splitchat", element = "popups"},
+	{label = "health guy", cvar = "hg_hidenilguy", invert = true, element = "face"},
+	{label = "health guy as a moodle", cvar = "hg_nilguyisamoodle"},
+	{label = "hide big chat", cvar = "zchat_hidebig"},
 }
 
 CreateClientConVar("hg_hidenilguy", "0", true, false, "Hide the face HUD box", 0, 1)
