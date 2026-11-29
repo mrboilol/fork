@@ -977,6 +977,30 @@ hook.Add( "PlayerBindPress", "PlayerBindPressExample2huy", function( ply, bind, 
 	end
 end)
 
+local spawnMenuKeyDown = false
+local spawnMenuOpening = false
+
+hook.Add("SpawnMenuOpen", "hg-spawnmenu-f3-only", function()
+	if not spawnMenuOpening then return false end
+end)
+
+hook.Add("Think", "hg-spawnmenu-f3", function()
+	local down = input.IsKeyDown(KEY_F3)
+	if down == spawnMenuKeyDown then return end
+	spawnMenuKeyDown = down
+
+	if not down then
+		hook.Run("OnSpawnMenuClose")
+		return
+	end
+
+	if gui.IsGameUIVisible() or IsValid(vgui.GetKeyboardFocus()) then return end
+
+	spawnMenuOpening = true
+	ProtectedCall(function() hook.Run("OnSpawnMenuOpen") end)
+	spawnMenuOpening = false
+end)
+
 hook.Add("Think", "hg-radial-menu", function()
 	if (lply.organism and lply.organism.otrub) then
 

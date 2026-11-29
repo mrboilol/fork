@@ -1,0 +1,2 @@
+CreateConVar("hg_panic", "1", FCVAR_ARCHIVE + FCVAR_REPLICATED + FCVAR_NOTIFY, "enable panic visuals and sounds", 0, 1)
+CreateConVar("hg_depression", "1", FCVAR_ARCHIVE + FCVAR_REPLICATED + FCVAR_NOTIFY, "enable all depression effects", 0, 1)

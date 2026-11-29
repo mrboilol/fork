@@ -2185,7 +2185,7 @@ hook.Add("Post Post Processing", "ItHurts", function()
 		render.SetMaterial(grainMat)
 		render.DrawScreenQuad()
 
-		if org.panicattackActive and org.panicMode == "flight" and GetConVar("hg_panic"):GetBool() then
+		if org.panicattackActive and org.panicMode == "flight" and panicEnabled then
 			local tunnel = panicPulse * Lerp(math.Clamp(((tonumber(org.adrenaline) or 0) - 2.5) / 1.5, 0, 1), 0.5, 1)
 			render.UpdateScreenEffectTexture()
 			vignetteMat:SetFloat("$c2_x", CurTime() + 10500)

@@ -63,7 +63,8 @@ hook.Add("Think", "hg_adrenalinemusic_check", function()
 		return
 	end
 
-	local panicking = GetConVar("hg_panic"):GetBool() and (organism.panicattackActive or (organism.panicattack or 0) >= 0.35)
+	local panicConVar = GetConVar("hg_panic")
+	local panicking = (not panicConVar or panicConVar:GetBool()) and (organism.panicattackActive or (organism.panicattack or 0) >= 0.35)
 	if panicking then hg.lastCombatTime = CurTime() end
 
 	if (organism.pain or 0) > 70 then

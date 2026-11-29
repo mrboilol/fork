@@ -1,15 +1,15 @@
+if not ConVarExists("physgunimpact_cooldown") then
+    CreateConVar("physgunimpact_cooldown", "0.05", {FCVAR_ARCHIVE, FCVAR_REPLICATED})
+end
+if not ConVarExists("physgunimpact_multiplier") then
+    CreateConVar("physgunimpact_multiplier", "0.01", {FCVAR_ARCHIVE, FCVAR_REPLICATED})
+end
+if not ConVarExists("physgunimpact_speed") then
+    CreateConVar("physgunimpact_speed", "300", {FCVAR_ARCHIVE, FCVAR_REPLICATED})
+end
+
 if SERVER then
     util.AddNetworkString("PhysgunImpact_UpdateSettings")
-
-    if not ConVarExists("physgunimpact_cooldown") then
-        CreateConVar("physgunimpact_cooldown", "0.05", {FCVAR_ARCHIVE, FCVAR_REPLICATED})
-    end
-    if not ConVarExists("physgunimpact_multiplier") then
-        CreateConVar("physgunimpact_multiplier", "0.01", {FCVAR_ARCHIVE, FCVAR_REPLICATED}) 
-    end
-    if not ConVarExists("physgunimpact_speed") then
-        CreateConVar("physgunimpact_speed", "300", {FCVAR_ARCHIVE, FCVAR_REPLICATED}) 
-    end
 
     local heldEntities = {}
 
@@ -96,6 +96,8 @@ if CLIENT then
     local cooldownSlider, multiplierSlider, speedSlider
 
     local function SendSettings()
+        if not (IsValid(cooldownSlider) and IsValid(multiplierSlider) and IsValid(speedSlider)) then return end
+
         net.Start("PhysgunImpact_UpdateSettings")
         net.WriteFloat(cooldownSlider:GetValue())
         net.WriteFloat(multiplierSlider:GetValue())

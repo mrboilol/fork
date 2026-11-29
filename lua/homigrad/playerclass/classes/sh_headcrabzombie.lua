@@ -104,9 +104,10 @@ function CLASS.On(self)
 				self:SetSubMaterial(self:GetSubMaterialIdByName("distac/gloves/pants"), hg.Appearance.Clothes[1][clothTbl["pants"]])
 				self:SetSubMaterial(self:GetSubMaterialIdByName("distac/gloves/cross"), hg.Appearance.Clothes[1][clothTbl["boots"]])
 			else
-				self:SetSubMaterial(self:GetSubMaterialIdByName("distac/gloves/players_sheet"), fallbackMats[self.PreZombClass]["main"])
-				self:SetSubMaterial(self:GetSubMaterialIdByName("distac/gloves/pants"), fallbackMats[self.PreZombClass]["pants"])
-				self:SetSubMaterial(self:GetSubMaterialIdByName("distac/gloves/cross"), fallbackMats[self.PreZombClass]["boots"])
+				local mats = fallbackMats[self.PreZombClass] or fallbackMats["Rebel"]
+				self:SetSubMaterial(self:GetSubMaterialIdByName("distac/gloves/players_sheet"), mats["main"])
+				self:SetSubMaterial(self:GetSubMaterialIdByName("distac/gloves/pants"), mats["pants"])
+				self:SetSubMaterial(self:GetSubMaterialIdByName("distac/gloves/cross"), mats["boots"])
 
 				self:SetPlayerColor(clr_darkred:ToVector())
 			end

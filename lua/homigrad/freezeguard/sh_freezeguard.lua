@@ -268,11 +268,13 @@ end
 
 hook.Add("PreCleanupMap", "hg_freezeguard", function()
 	FG.Event("map cleanup started")
+	FG.WriteSession()
 	FG.ArmWatchdog(ARM_TIME)
 end)
 
 hook.Add("PostCleanupMap", "hg_freezeguard", function()
 	FG.Event("map cleanup finished")
+	FG.WriteSession()
 	timer.Remove("hg_freezeguard_arm")
 	FG.SetWatchdog(FG.WatchdogWanted and FG.WatchdogWanted() or false)
 end)
