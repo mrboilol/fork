@@ -380,7 +380,7 @@ local function nildoy()
 	local x, y = getFaceAnchor(size)
 	if hg.HudEdit then
 		local ox, oy = hg.HudEdit.Offset("face")
-		x, y = x + ox, y + oy
+		x, y = math.Clamp(x + ox, 0, ScrW() - size), math.Clamp(y + oy, 0, ScrH() - size)
 		hg.HudEdit.Rect("face", x, y, size, size)
 	end
 

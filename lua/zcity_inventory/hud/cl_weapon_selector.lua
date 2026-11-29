@@ -696,11 +696,32 @@ function JudgeSelector.Change(ply, key, pressed, code)
     return true
 end
 
+function WS.StripSelectorAttack(cmd)
+    if not WS.SwallowCommand then return end
+
+    local number = cmd:CommandNumber()
+    if number > WS.SwallowCommand then
+        if not (cmd:KeyDown(IN_ATTACK) or cmd:KeyDown(IN_ATTACK2)) then
+            WS.SwallowCommand = nil
+            return
+        end
+        WS.SwallowCommand = number
+    end
+
+    cmd:RemoveKey(IN_ATTACK)
+    cmd:RemoveKey(IN_ATTACK2)
+end
+
+function WS.SwallowSelectorAttack(cmd)
+    WS.SwallowCommand = cmd:CommandNumber()
+    cmd:RemoveKey(IN_ATTACK)
+    cmd:RemoveKey(IN_ATTACK2)
+end
+
 function JudgeSelector.Select(ply, cmd)
     if not IsValid(ply) or not ply:Alive() or JudgeSelector.Show <= CurTime() then return end
     if not cmd:KeyDown(IN_ATTACK) and not cmd:KeyDown(IN_ATTACK2) then return end
-    cmd:RemoveKey(IN_ATTACK)
-    cmd:RemoveKey(IN_ATTACK2)
+    WS.SwallowSelectorAttack(cmd)
     if JudgeSelector.Selected and JudgeSelector.Selected > CurTime() then return end
 
     local target = ZCityJudgeSelectedWeapon()
@@ -767,6 +788,41 @@ local function ZCityDrawCoin(wep, cx, centerY, radius, alpha, isSelected)
     render.SetStencilEnable(false)
 end
 
+local zcity_slot_square = Color(0, 0, 0, 220)
+local zcity_slot_highlight = Color(255, 255, 255, 42)
+local zcity_slot_outline = Color(235, 235, 235, 215)
+local zcity_slot_gradient = Material("vgui/gradient-d")
+
+local function ZCityDrawOutlinedBox(x, y, w, h, outlineWidth)
+    outlineWidth = outlineWidth or 2
+    for i = 0, outlineWidth - 1 do
+        surface.DrawOutlinedRect(x + i, y + i, w - i * 2, h - i * 2)
+    end
+end
+
+local function ZCityAlpha(color, alphaMul)
+    return Color(color.r, color.g, color.b, math.Clamp((color.a or 255) * alphaMul, 0, 255))
+end
+
+local function ZCityDrawSlotBox(x, y, w, h, alpha, brightness, shadowAlpha)
+    local uiScale = hg.UIScale and hg.UIScale() or 1
+
+    surface.SetDrawColor(ZCityAlpha(zcity_slot_square, alpha))
+    surface.DrawRect(x, y, w, h)
+
+    surface.SetMaterial(zcity_slot_gradient)
+    surface.SetDrawColor(ZCityAlpha(zcity_slot_highlight, alpha))
+    surface.DrawTexturedRect(x, y, w, h)
+
+    if shadowAlpha then
+        surface.SetDrawColor(0, 0, 0, shadowAlpha * alpha)
+        surface.DrawRect(x, y, w, h)
+    end
+
+    surface.SetDrawColor(ZCityAlpha(zcity_slot_outline, alpha * brightness))
+    ZCityDrawOutlinedBox(x, y, w, h, math.max(1, math.floor(3 * uiScale + 0.5)))
+end
+
 local function ZCityDrawDescription(wep, topY, alpha)
     local description = ZCityGetWeaponDescription(wep)
     if description == "" then return end
@@ -787,9 +843,7 @@ local function ZCityDrawDescription(wep, topY, alpha)
     local x = math.floor((ScrW() - width) * 0.5)
     local y = math.floor(math.max(math.min(topY, ScrH() - height - padding), padding))
 
-    surface.SetDrawColor(judgePanel.r, judgePanel.g, judgePanel.b, 215 * alpha)
-    surface.DrawRect(x, y, width, height)
-    ZCityJudgeCorners(x, y, width, height, alpha, 0)
+    ZCityDrawSlotBox(x, y, width, height, alpha, 1)
 
     local centerX = x + width * 0.5
     local textY = y + padding
@@ -895,13 +949,9 @@ WS.ConfirmProgress = WS.ConfirmProgress or 0
 WS.BodySquareSize = 116
 WS.BodyIconSize = 88
 
-local zcity_slot_square = Color(0, 0, 0, 220)
-local zcity_slot_highlight = Color(255, 255, 255, 42)
-local zcity_slot_outline = Color(235, 235, 235, 215)
 local zcity_slot_progress = Color(0, 0, 0, 255)
 local zcity_slot_text = Color(245, 245, 245, 255)
 local zcity_slot_icon_tint = Color(255, 255, 255, 255)
-local zcity_slot_gradient = Material("vgui/gradient-d")
 local ZCityWeaponIconCache = {}
 
 WS.DialAlpha = WS.DialAlpha or 0
@@ -1095,17 +1145,6 @@ function WS.DrawDialSelector(ply)
     drawSlot(occupied[selectedIndex], true)
 end
 
-local function ZCityDrawOutlinedBox(x, y, w, h, outlineWidth)
-    outlineWidth = outlineWidth or 2
-    for i = 0, outlineWidth - 1 do
-        surface.DrawOutlinedRect(x + i, y + i, w - i * 2, h - i * 2)
-    end
-end
-
-local function ZCityAlpha(color, alphaMul)
-    return Color(color.r, color.g, color.b, math.Clamp((color.a or 255) * alphaMul, 0, 255))
-end
-
 local function ZCityDrawProgressStroke(x, y, w, h, thickness, progress)
     progress = math.Clamp(progress or 0, 0, 1)
     if progress <= 0 then return end
@@ -1155,20 +1194,7 @@ local function ZCityDrawSlotCard(entry, screenX, screenY, alpha, presentation)
     local icon = ZCityGetSWEPSelectIcon(entry.wep)
     local progress = WS.ConfirmProgress or 0
 
-    surface.SetDrawColor(ZCityAlpha(zcity_slot_square, aMul))
-    surface.DrawRect(x, y, size, size)
-
-    surface.SetMaterial(zcity_slot_gradient)
-    surface.SetDrawColor(ZCityAlpha(zcity_slot_highlight, aMul))
-    surface.DrawTexturedRect(x, y, size, size)
-
-    if presentation.dark then
-        surface.SetDrawColor(0, 0, 0, (presentation.shadowAlpha or 135) * aMul)
-        surface.DrawRect(x, y, size, size)
-    end
-
-    surface.SetDrawColor(ZCityAlpha(zcity_slot_outline, aMul * brightness))
-    ZCityDrawOutlinedBox(x, y, size, size, math.max(1, math.floor(3 * uiScale + 0.5)))
+    ZCityDrawSlotBox(x, y, size, size, aMul, brightness, presentation.dark and (presentation.shadowAlpha or 135) or nil)
 
     if presentation.progress ~= false then
         surface.SetDrawColor(ZCityAlpha(zcity_slot_progress, aMul))
@@ -1200,7 +1226,7 @@ local function ZCityDrawSlotCard(entry, screenX, screenY, alpha, presentation)
     surface.SetDrawColor(0, 0, 0, 175 * aMul)
     surface.DrawRect(x + 3 * uiScale, labelY, size - 6 * uiScale, 22 * uiScale)
     local label, labelFont = ZCityJudgeFitName(entry.name or "", size - 12 * uiScale)
-    draw.SimpleTextOutlined(label, labelFont, screenX, labelY + 11 * uiScale,ZCityAlpha(zcity_slot_text, aMul * brightness), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER, math.max(1, uiScale), Color(0, 0, 0, 220 * aMul))
+    draw.SimpleTextOutlined(label, labelFont, screenX, labelY + 11 * uiScale, ZCityAlpha(zcity_slot_text, aMul * brightness), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER, math.max(1, uiScale), Color(0, 0, 0, 220 * aMul))
 
     return x, y, size
 end
@@ -1274,10 +1300,17 @@ function WS.DrawBodySlotSelector(ply)
     local count = #cards
     if count == 0 then return end
 
-    local halfCount = count * 0.5
-    local scroll = WS.BodyScroll or selectedIndex
-    local delta = (selectedIndex - scroll + halfCount) % count - halfCount
-    scroll = (scroll + delta * math.min(FrameTime() * DRUM_SPIN_SPEED, 1) - 1) % count + 1
+    if not WS.BodyScroll or WS.BodyCount ~= count then
+        WS.BodyScroll = selectedIndex
+        WS.BodyTarget = selectedIndex
+        WS.BodyCount = count
+    end
+
+    local step = (selectedIndex - WS.BodyTarget) % count
+    if step * 2 > count or (step * 2 == count and WS.BodyDirection == -1) then step = step - count end
+    WS.BodyTarget = WS.BodyTarget + step
+
+    local scroll = Lerp(math.min(FrameTime() * DRUM_SPIN_SPEED, 1), WS.BodyScroll, WS.BodyTarget)
     WS.BodyScroll = scroll
 
     local uiScale = hg.UIScale and hg.UIScale() or 1
@@ -1285,32 +1318,37 @@ function WS.DrawBodySlotSelector(ply)
     local gap = DRUM_GAP * uiScale
     local centerX = ScrW() * 0.5
     local centerY = ScrH() * 0.05 + cardSize * 0.5
-    local seamLow = -math.floor((count - 1) * 0.5) - 0.5
-    local seamHigh = seamLow + count
     local deepest = maxDuration > minDuration
+    local reach = math.min(DRUM_REACH, math.floor(count * 0.5))
 
     local visible = {}
-    for index, card in ipairs(cards) do
-        local rel = (index - scroll - seamLow) % count + seamLow
+    for position = math.floor(scroll) - reach - 1, math.ceil(scroll) + reach + 1 do
+        local rel = position - scroll
         local distance = math.abs(rel)
-        local seamFade = math.Clamp(math.min(rel - seamLow, seamHigh - rel) * 2, 0, 1)
-        local fade = math.Clamp(DRUM_REACH + 1 - distance, 0, 1) * seamFade
+        local fade = math.Clamp(reach + 1 - distance, 0, 1)
         if fade <= 0.01 then continue end
 
+        local card = cards[(position - 1) % count + 1]
         local side = rel < 0 and -1 or 1
-        card.distance = distance
-        card.fade = fade
-        card.scale = ZCityDrumScale(distance)
-        card.x = centerX + side * ZCityDrumOffset(distance, cardSize, gap)
-        card.y = centerY + math.min(distance, DRUM_REACH) * DRUM_DROP * uiScale
-        visible[#visible + 1] = card
+        visible[#visible + 1] = {
+            wep = card.wep,
+            slot = card.slot,
+            slotStart = card.slotStart,
+            duration = card.duration,
+            selected = position == WS.BodyTarget,
+            distance = distance,
+            fade = fade,
+            scale = ZCityDrumScale(distance),
+            x = centerX + side * ZCityDrumOffset(distance, cardSize, gap),
+            y = centerY + math.min(distance, DRUM_REACH) * DRUM_DROP * uiScale
+        }
     end
 
     table.sort(visible, function(a, b) return a.distance > b.distance end)
 
     local badgeSize = math.floor(ScreenScale(7) + 0.5)
     for _, card in ipairs(visible) do
-        local isSelected = card.wep == selected
+        local isSelected = card.selected
         local sideK = math.min(card.distance, 1)
         local durationK = deepest and math.Clamp((card.duration - minDuration) / (maxDuration - minDuration), 0, 1) or 0
         local alpha = WS.BodyAlpha * card.fade
@@ -1461,6 +1499,14 @@ end
 
 function WS.ChangeSelectionWep( ply, key, pressed, code )
     local inventorySystem = ZCityGetInventorySystem()
+    if pressed ~= false then
+        if key == "invprev" then
+            WS.BodyDirection = -1
+        elseif key == "invnext" or tAcceptKeys[key] then
+            WS.BodyDirection = 1
+        end
+    end
+
     if inventorySystem == 3 then
         ZCityResetSlotHold(false)
         if tAcceptKeys[key] or key == "invnext" or key == "invprev" or key == "lastinv" then return true end
@@ -1592,6 +1638,8 @@ function WS.ChangeSelectionWep( ply, key, pressed, code )
 end
 
 function WS.SetActuallyWeapon( ply, cmd )
+    WS.StripSelectorAttack(cmd)
+
     local inventorySystem = ZCityGetInventorySystem()
     if inventorySystem == 1 or inventorySystem == 4 then
         ZCityResetSlotHold(false)
@@ -1604,8 +1652,7 @@ function WS.SetActuallyWeapon( ply, cmd )
 		if not IsValid(ply) or not ply:Alive() or WS.Show <= CurTime() then return end
 		if not (cmd:KeyDown(IN_ATTACK) or cmd:KeyDown(IN_ATTACK2)) then return end
 
-		cmd:RemoveKey(IN_ATTACK)
-		cmd:RemoveKey(IN_ATTACK2)
+		WS.SwallowSelectorAttack(cmd)
 		if WS.Selected and WS.Selected > CurTime() then return end
 
 		local selected = WS.GetSelectedWeapon()
@@ -1656,7 +1703,7 @@ function WS.SetActuallyWeapon( ply, cmd )
         return
     end
 
-    cmd:RemoveKey(IN_ATTACK)
+    WS.SwallowSelectorAttack(cmd)
 
     if WS.Selected and WS.Selected > now then
         WS.ConfirmProgress = 0

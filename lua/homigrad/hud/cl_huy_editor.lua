@@ -9,6 +9,7 @@ local WIGGLE_LIMIT = 45
 
 HudEdit.offsets = HudEdit.offsets or {}
 HudEdit.rects = HudEdit.rects or {}
+HudEdit.clientRules = HudEdit.clientRules or {}
 
 local ELEMENTS = {
 	{id = "subrosa", label = "your doy"},
@@ -58,17 +59,36 @@ local function isHost()
 	return IsValid(ply) and ply:GetNWBool("hg_hud_host", false)
 end
 
-local function hostState()
-	local state = {toggles = {}}
+local function showingRules()
+	return HudEdit.hostServerside == true and isHost()
+end
 
-	if HudEdit.hostServerside then
-		for name, value in pairs(HudEdit.serverToggles or {}) do
-			state.toggles[name] = value
-		end
+local function cvarValue(toggle, shown)
+	if toggle.invert then return not shown end
+
+	return shown and true or false
+end
+
+local function clientRule(name)
+	local rule = HudEdit.clientRules[name]
+	if not rule then
+		rule = {allow = true, force = false}
+		HudEdit.clientRules[name] = rule
 	end
 
-	if not HudEdit.hostPreset then return state end
+	return rule
+end
 
+local function applyClientRules(toggles)
+	for _, toggle in ipairs(TOGGLES) do
+		local rule = clientRule(toggle.cvar)
+		if not rule.allow or rule.force then
+			toggles[toggle.cvar] = cvarValue(toggle, rule.allow)
+		end
+	end
+end
+
+local function addPreset(state)
 	for _, toggle in ipairs(TOGGLES) do
 		local cvar = GetConVar(toggle.cvar)
 		if cvar then state.toggles[toggle.cvar] = cvar:GetBool() end
@@ -83,6 +103,12 @@ local function hostState()
 		local x, y = hg.chat:GetPos()
 		state.chat = {x = x / ScrW(), y = y / ScrH()}
 	end
+end
+
+local function hostState()
+	local state = {toggles = {}}
+	if HudEdit.hostPreset then addPreset(state) end
+	applyClientRules(state.toggles)
 
 	return state
 end
@@ -103,7 +129,18 @@ local function syncHostLayout()
 	if HudEdit.hostPreset then queueHostState() end
 end
 
-function HudEdit.Offset(id)
+HudEdit.limits = HudEdit.limits or {}
+
+function HudEdit.Limit(id, minX, minY, maxX, maxY)
+	local limit = HudEdit.limits[id]
+	if not limit then
+		limit = {}
+		HudEdit.limits[id] = limit
+	end
+	limit.minX, limit.minY, limit.maxX, limit.maxY = minX, minY, math.max(minX, maxX), math.max(minY, maxY)
+end
+
+local function savedOffset(id)
 	local forced = forcedOffsets()
 	if forced then
 		local point = forced[id]
@@ -116,6 +153,14 @@ function HudEdit.Offset(id)
 	if not offset then return 0, 0 end
 
 	return offset.x or 0, offset.y or 0
+end
+
+function HudEdit.Offset(id)
+	local x, y = savedOffset(id)
+	local limit = HudEdit.limits[id]
+	if not limit then return x, y end
+
+	return math.Clamp(x, limit.minX, limit.maxX), math.Clamp(y, limit.minY, limit.maxY)
 end
 
 function HudEdit.Rect(id, x, y, w, h)
@@ -151,19 +196,8 @@ end
 local function setToggle(toggle, shown)
 	if forcedToggle(toggle.cvar) then return end
 
-	local on
-	if toggle.invert then
-		on = not shown
-	else
-		on = shown and true or false
-	end
-	RunConsoleCommand(toggle.cvar, on and "1" or "0")
-
-	if HudEdit.hostServerside then
-		HudEdit.serverToggles[toggle.cvar] = on
-	end
-
-	if HudEdit.hostServerside or HudEdit.hostPreset then queueHostState() end
+	RunConsoleCommand(toggle.cvar, cvarValue(toggle, shown) and "1" or "0")
+	syncHostLayout()
 end
 
 local function toggleShown(toggle)
@@ -375,35 +409,86 @@ function HudEdit.Open()
 		surface.DrawRect(0, 0, w, h)
 		surface.SetDrawColor(255, 255, 255, 255)
 		surface.DrawOutlinedRect(0, 0, w, h, 1)
-		draw.SimpleText("Elements", "HomigradFontMedium", 8, 6, color_white)
+		local title = showingRules() and "Client elements (on = allowed)" or "Elements"
+		draw.SimpleText(title, "HomigradFontMedium", 8, 6, color_white)
 	end
+
+	local function addCheck(label, x, row, checked, onChange)
+		local check = vgui.Create("DCheckBoxLabel", list)
+		check:SetPos(x, 14 + row * 26)
+		check:SetText(label)
+		check:SetTextColor(color_white)
+		check:SizeToContents()
+		check:SetChecked(checked)
+		function check:OnChange(value)
+			if self.updating then return end
+			onChange(value)
+		end
+
+		return check
+	end
+
+	local ownPanels = {}
+	local rulePanels = {}
 
 	panel.checks = {}
 	for index, toggle in ipairs(TOGGLES) do
-		local check = vgui.Create("DCheckBoxLabel", list)
-		check:SetPos(10, 14 + index * 26)
-		check:SetText(toggle.label)
-		check:SetTextColor(color_white)
-		check:SizeToContents()
-		check:SetChecked(toggleShown(toggle))
+		local check = addCheck(toggle.label, 10, index, toggleShown(toggle), function(value)
+			setToggle(toggle, value)
+		end)
 		check.toggle = toggle
-		function check:OnChange(value)
-			if self.updating then return end
-			setToggle(self.toggle, value)
-		end
 		panel.checks[#panel.checks + 1] = check
+		ownPanels[#ownPanels + 1] = check
+
+		local rule = clientRule(toggle.cvar)
+		local function addRuleCheck(label, x, key)
+			local ruleCheck = addCheck(label, x, index, rule[key], function(value)
+				clientRule(toggle.cvar)[key] = value
+				queueHostState()
+			end)
+			ruleCheck.refresh = function()
+				ruleCheck.updating = true
+				ruleCheck:SetChecked(clientRule(toggle.cvar)[key])
+				ruleCheck.updating = false
+			end
+			rulePanels[#rulePanels + 1] = ruleCheck
+		end
+		addRuleCheck(toggle.label, 10, "allow")
+		addRuleCheck("force", list:GetWide() - 70, "force")
 	end
 
 	local reset = vgui.Create("DButton", list)
-	reset:SetText("Reset positions")
 	reset:SetPos(10, 14 + (#TOGGLES + 1) * 26)
 	reset:SetSize(130, 22)
 	function reset:DoClick()
+		if showingRules() then
+			table.Empty(HudEdit.clientRules)
+			for _, ruleCheck in ipairs(rulePanels) do
+				ruleCheck.refresh()
+			end
+			queueHostState()
+
+			return
+		end
+
 		HudEdit.offsets = {}
 		save()
 		if hg.ResetChat then hg.ResetChat() end
 		syncHostLayout()
 	end
+
+	local function showTab()
+		local rules = showingRules()
+		for _, child in ipairs(ownPanels) do
+			child:SetVisible(not rules)
+		end
+		for _, child in ipairs(rulePanels) do
+			child:SetVisible(rules)
+		end
+		reset:SetText(rules and "Allow all" or "Reset positions")
+	end
+
+	showTab()
 
 	local done = vgui.Create("DButton", list)
 	done:SetText("Done")
@@ -415,7 +500,7 @@ function HudEdit.Open()
 
 	if not isHost() then return end
 
-	local function addHostButton(row, label, key, onChange)
+	local function addHostButton(row, label, key)
 		local button = vgui.Create("DButton", list)
 		button:SetPos(10, 14 + (#TOGGLES + row) * 26)
 		button:SetSize(list:GetWide() - 20, 22)
@@ -426,8 +511,8 @@ function HudEdit.Open()
 
 		function button:DoClick()
 			HudEdit[key] = not HudEdit[key]
-			if onChange then onChange() end
 			refresh()
+			showTab()
 			queueHostState()
 		end
 
@@ -435,9 +520,7 @@ function HudEdit.Open()
 	end
 
 	addHostButton(2, "Force preset on others", "hostPreset")
-	addHostButton(3, "Serverside changes", "hostServerside", function()
-		HudEdit.serverToggles = {}
-	end)
+	addHostButton(3, "Serverside changes", "hostServerside")
 end
 
 concommand.Add("hg_hud_edit", function()

@@ -804,11 +804,22 @@ hook.Add( "HG.InputMouseApply", "FreezeTurning", function( tbl )
 
 end )
 
+local hg_norenderoverride = ConVarExists("hg_norenderoverride") and GetConVar("hg_norenderoverride") or CreateClientConVar("hg_norenderoverride", 0, true, false, "if you have lags you can try turning that on", 0, 1)
+
 hg.CalcView = CalcView
 hook.Add("CalcView", "homigrad-view", function(ply, origin, angles, fov, znear, zfar)
 	local viewa = viewOverride
 	viewOverride = nil
-	return viewa or CalcView(ply, origin, angles, fov, znear, zfar)
+	if viewa then return viewa end
+
+	if not hg_norenderoverride:GetBool() or ply ~= LocalPlayer() then
+		return CalcView(ply, origin, angles, fov, znear, zfar)
+	end
+
+	local view = CalcView(ply, ply:EyePos(), ply:EyeAngles(), fov, znear, zfar)
+	if view and hg.ApplyScreenShakes then hg.ApplyScreenShakes(view, ply, IsValid(follow)) end
+
+	return view
 end)
 
 local hook_Run = hook.Run
@@ -832,7 +843,6 @@ local fliprtmat = CreateMaterial(
     }
 )
 
-local hg_norenderoverride = ConVarExists("hg_norenderoverride") and GetConVar("hg_norenderoverride") or CreateClientConVar("hg_norenderoverride", 0, true, false, "if you have lags you can try turning that on", 0, 1)
 local mapswithfog = { -- Надо от сервер сайда сделать...
 	--["gm_freespace_09_super_extended_night"] = 5500,
 	--["gm_white_forest_countryside"] = 6000,
@@ -845,8 +855,6 @@ local mapswithfog = { -- Надо от сервер сайда сделать...
 --GlobalRenderOverideTickOFF = true
 local zfar = mapswithfog[game.GetMap()] or 0
 local map = game.GetMap()
-local scrw, scrh = ScrW(), ScrH()
-hook.Add("OnScreenSizeChanged", "cl_camera_scrsize", function() scrw, scrh = ScrW(), ScrH() end)
 local entmeta = FindMetaTable("Entity")
 local eyepos = entmeta.EyePos
 local eyeangles = entmeta.EyeAngles
@@ -870,6 +878,7 @@ local function renderscene(pos, angle, fov)
 
 	--hook.Run("HG_RenderScene", pos, angle, fov)
 
+	local scrw, scrh = ScrW(), ScrH()
 	renderView.w = scrw
 	renderView.h = scrh
 	renderView.fov = math.Clamp(tonumber(view.fov) or tonumber(fov) or 90, 40, 120)
@@ -899,7 +908,7 @@ local function renderscene(pos, angle, fov)
 	lply.norender = nil
 	
 	if not ok then
-		ErrorNoHaltWithStack(tostring(err))
+		ErrorNoHaltWithStack(tostring(result))
 		return
 	end
 
@@ -910,6 +919,8 @@ end
 local function updateRenderSceneHook()
 	if hg_norenderoverride:GetBool() then
 		hook.Remove("RenderScene", "jopa")
+		viewOverride = nil
+		hg.LastMainRenderView = nil
 	else
 		hook.Add("RenderScene", "jopa", renderscene)
 	end

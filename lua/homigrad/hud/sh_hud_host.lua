@@ -129,6 +129,18 @@ local function applyToggles(toggles)
 	saveBackup(backup)
 end
 
+for name in pairs(HOST_CVARS) do
+	cvars.AddChangeCallback(name, function(_, _, newValue)
+		local forced = hg.HudEdit and hg.HudEdit.forced
+		if not forced then return end
+
+		local value = forced.toggles[name]
+		if value == nil or tobool(newValue) == value then return end
+
+		RunConsoleCommand(name, value and "1" or "0")
+	end, "homigrad/hud-host/enforce")
+end
+
 net.Receive("hg_hud_host_state", function()
 	local state = cleanState(util.JSONToTable(net.ReadString()))
 	hg.HudEdit.forced = state

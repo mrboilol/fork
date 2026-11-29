@@ -1508,7 +1508,17 @@ local function drawMoodles()
 	for index, pos in ipairs(rawPositions) do effects[index] = pos.effect end
 
 	local editX, editY = 0, 0
-	if hg.HudEdit then editX, editY = hg.HudEdit.Offset("moodles") end
+	if hg.HudEdit then
+		if hg.HudEdit.Limit and #rawPositions > 0 then
+			local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
+			for _, pos in ipairs(rawPositions) do
+				left, top = math.min(left, pos.x), math.min(top, pos.y)
+				right, bottom = math.max(right, pos.x + pos.size), math.max(bottom, pos.y + pos.size)
+			end
+			hg.HudEdit.Limit("moodles", ui(10) - left, ui(10) - top, ScrW() - ui(10) - right, ScrH() - bottom)
+		end
+		editX, editY = hg.HudEdit.Offset("moodles")
+	end
 	local mx, my = gui.MousePos()
 	local hoveredIndex = nil
 	if mx and my and not (mx == 0 and my == 0) then
@@ -1634,6 +1644,7 @@ end
 
 local function drawMoodlesFaded()
 	if hg.MoodleBase and hg.MoodleBase.Enabled() then
+		if hg.HudEdit and hg.HudEdit.limits then hg.HudEdit.limits.moodles = nil end
 		clearMoodleDrawState()
 		return
 	end

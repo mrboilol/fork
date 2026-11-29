@@ -1268,7 +1268,7 @@ input_list.skull = function(org, bone, dmg, dmgInfo, boneindex, dir, hit, ricoch
 	local fullCharge = meleeContact and meleeContact.fullCharge and not (impact and impact.source == "physics")
 	local brainTransfer = hg.organism.SkullBrainTransfer and hg.organism.SkullBrainTransfer(oldDmg) or 1
 
-	local result, vecrand, appliedSkullDmg = damageBone(org, 0.25, bluntMelee and dmg * melee_skull_bone_mul or dmg, dmgInfo, "skull", boneindex, dir, hit, ricochet, oldDmg >= 1)
+	local result, vecrand, appliedSkullDmg = damageBone(org, 0.25, (bluntMelee and dmg * melee_skull_bone_mul or dmg) * (impact and impact.boneMul or 1), dmgInfo, "skull", boneindex, dir, hit, ricochet, oldDmg >= 1)
 	if oldDmg >= 1 then
 		result = 0
 		if not (impact and impact.source == "physics") then
@@ -1363,7 +1363,7 @@ input_list.skull = function(org, bone, dmg, dmgInfo, boneindex, dir, hit, ricoch
 		org.shock = 70
 	end
 
-	if dmg > 0.4 then
+	if dmg > 0.4 and not (impact and impact.noStun) then
 		if org.isPly then
 			timer.Simple(0, function()
 				hg.LightStunPlayer(org.owner,1 + dmg)

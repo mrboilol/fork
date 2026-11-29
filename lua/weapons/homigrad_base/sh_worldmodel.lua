@@ -520,6 +520,8 @@ local function DrawWorldModel(self, force)
 	
 	if not localdraw then
 		if IsValid(owner) and (owner.GetActiveWeapon and (owner:GetActiveWeapon() ~= self) or owner:IsRagdoll()) then
+			self.OldAngPunch = nil
+			self.reloadViewPunchActive = nil
 			if not self.shouldntDrawHolstered then
 				self:WorldModel_Transform_Holstered()
 				if self:ShouldUseFakeModel() and IsValid(self.worldModel) and not self.ZCityCycleScrub and (self.reverseanim or self.seq ~= (self.AnimList["idle"] or "idle")) then
@@ -595,7 +597,13 @@ local function DrawWorldModel(self, force)
 				and self.seq == resolveSequence(self.ShotgunCycleAnim or "cycle")
 			local shotgunMagazineReloadAction = self.IsShotgun and self.reload
 			local gp25ReloadAction = self.IsGP25Active and self:IsGP25Active() and self.seq == "gp34_reload"
-			local normalizedAction = self.reload or manualAction or shotgunReloadAction or shotgunCycleAction or gp25ReloadAction
+			local drawAction = (self.deploy or self.holster or self.ZCityCycleScrub) and true or false
+			local normalizedAction = self.reload or manualAction or shotgunReloadAction or shotgunCycleAction or gp25ReloadAction or drawAction
+			if drawAction then
+				self.drawViewPunchSettle = CurTime() + 0.2
+			elseif (self.drawViewPunchSettle or 0) > CurTime() then
+				self.OldAngPunch = nil
+			end
 
 			if self:IsLocal2() and not normalizedAction and not self.DisableFakeViewPunch then
 				local WorldModel = self.worldModel
@@ -680,19 +688,22 @@ local function DrawWorldModel(self, force)
 								local length = math.sqrt(pitch * pitch + yaw * yaw + roll * roll)
 								local deadzone = manualAction and (self.ManualCycleViewPunchBoneDeadzone or 0.001) or (self.ReloadViewPunchBoneDeadzone or 0.001)
 								if length > deadzone then
-									local travel = gp25ReloadAction and (self.GP25ReloadViewPunchTravel or 4)
+									local travel = drawAction and (self.DrawViewPunchTravel or 4)
+										or gp25ReloadAction and (self.GP25ReloadViewPunchTravel or 4)
 										or shotgunCycleAction and (self.ShotgunCycleViewPunchTravel or 6.5)
 										or shotgunReloadAction and (self.ShotgunReloadViewPunchTravel or 4.5)
 										or shotgunMagazineReloadAction and (self.ShotgunMagazineReloadViewPunchTravel or 5.5)
 										or manualAction and (self.ManualCycleViewPunchTravel or 8)
 										or (self.ReloadViewPunchTravel or 13)
-									local maxStep = gp25ReloadAction and (self.GP25ReloadViewPunchMaxStep or 0.08)
+									local maxStep = drawAction and (self.DrawViewPunchMaxStep or 0.1)
+										or gp25ReloadAction and (self.GP25ReloadViewPunchMaxStep or 0.08)
 										or shotgunCycleAction and (self.ShotgunCycleViewPunchMaxStep or 0.12)
 										or shotgunReloadAction and (self.ShotgunReloadViewPunchMaxStep or 0.075)
 										or shotgunMagazineReloadAction and (self.ShotgunMagazineReloadViewPunchMaxStep or 0.09)
 										or manualAction and (self.ManualCycleViewPunchMaxStep or 0.14)
 										or (self.ReloadViewPunchMaxStep or 0.22)
-									local rollMul = gp25ReloadAction and (self.GP25ReloadViewPunchRollMul or 0.25)
+									local rollMul = drawAction and (self.DrawViewPunchRollMul or 0.25)
+										or gp25ReloadAction and (self.GP25ReloadViewPunchRollMul or 0.25)
 										or shotgunCycleAction and (self.ShotgunCycleViewPunchRollMul or 0.25)
 										or shotgunReloadAction and (self.ShotgunReloadViewPunchRollMul or 0.2)
 										or shotgunMagazineReloadAction and (self.ShotgunMagazineReloadViewPunchRollMul or 0.22)

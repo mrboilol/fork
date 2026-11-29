@@ -1332,7 +1332,8 @@ local function renderFigure()
 
 	if not focus.active and hg.HudEdit then
 		local ox, oy = hg.HudEdit.Offset("subrosa")
-		centerX, centerY = centerX + ox, centerY + oy
+		centerX = math.Clamp(centerX + ox, size * 0.25, ScrW() - size * 0.25)
+		centerY = math.Clamp(centerY + oy, size * 0.5, ScrH() - size * 0.5)
 		hg.HudEdit.Rect("subrosa", centerX - size * 0.5, centerY - size * 0.5, size, size)
 	end
 

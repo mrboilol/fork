@@ -673,7 +673,8 @@ local function panelRect()
 	end
 	if hg.HudEdit then
 		local ox, oy = hg.HudEdit.Offset("subrosa")
-		x, y = x + ox, y + oy
+		x = math.Clamp(x + ox, w * 0.25, ScrW() - w * 0.25)
+		y = math.Clamp(y + oy, h * 0.5, ScrH() - h * 0.5)
 		hg.HudEdit.Rect("subrosa", x - w * 0.5, y - h * 0.5, w, h)
 	end
 

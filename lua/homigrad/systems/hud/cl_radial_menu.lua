@@ -984,21 +984,31 @@ hook.Add("SpawnMenuOpen", "hg-spawnmenu-f3-only", function()
 	if not spawnMenuOpening then return false end
 end)
 
-hook.Add("Think", "hg-spawnmenu-f3", function()
-	local down = input.IsKeyDown(KEY_F3)
-	if down == spawnMenuKeyDown then return end
-	spawnMenuKeyDown = down
-
-	if not down then
-		hook.Run("OnSpawnMenuClose")
-		return
-	end
-
+local function openSpawnMenu()
 	if gui.IsGameUIVisible() or IsValid(vgui.GetKeyboardFocus()) then return end
 
 	spawnMenuOpening = true
 	ProtectedCall(function() hook.Run("OnSpawnMenuOpen") end)
 	spawnMenuOpening = false
+end
+
+local function closeSpawnMenu()
+	hook.Run("OnSpawnMenuClose")
+end
+
+concommand.Add("+hg_spawnmenu", openSpawnMenu)
+concommand.Add("-hg_spawnmenu", closeSpawnMenu)
+
+hook.Add("Think", "hg-spawnmenu-f3", function()
+	local down = input.IsKeyDown(KEY_F3)
+	if down == spawnMenuKeyDown then return end
+	spawnMenuKeyDown = down
+
+	if down then
+		openSpawnMenu()
+	else
+		closeSpawnMenu()
+	end
 end)
 
 hook.Add("Think", "hg-radial-menu", function()

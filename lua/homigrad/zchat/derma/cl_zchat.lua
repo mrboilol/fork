@@ -1472,7 +1472,7 @@ local function SplitPopupAnchor()
 	local ox, oy = 0, 0
 	if hg.HudEdit then ox, oy = hg.HudEdit.Offset("popups") end
 
-	return ScrW() * SPLIT_RIGHT + ox, ScrH() * SPLIT_BOTTOM + oy
+	return math.Clamp(ScrW() * SPLIT_RIGHT + ox, ScrW() * SPLIT_WIDTH, ScrW()), math.Clamp(ScrH() * SPLIT_BOTTOM + oy, ScrH() * 0.15, ScrH())
 end
 
 function hg.HiddenChatAnchor()

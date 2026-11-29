@@ -939,20 +939,6 @@ module[2] = function(owner, org, timeValue)
 	sendState(owner, org)
 end
 
-function SimpleHealth.WouldCrit(org, damage, damageType, limb)
-	local state = SimpleHealth.GetState(org)
-	if not state then return false end
-
-	if bit.band(damageType, TOXIN_TYPES) ~= 0 or bit.band(damageType, BURN_TYPES) ~= 0 or bit.band(damageType, DMG_DROWN) ~= 0 then return false end
-
-	local damageConfig = CONFIG.damage
-	local dmgInfo = DamageInfo()
-	dmgInfo:SetDamageType(damageType)
-	local brute = damage * SoftTissue.GetDamageProfile(dmgInfo) * damageConfig.bruteScale * (damageConfig.limbHealth[limb] or 1)
-
-	return SimpleHealth.GetCritState(SimpleHealth.GetHealth(state) - brute, state) ~= CRIT_NONE
-end
-
 function SimpleHealth.Suicide(org)
 	if not SimpleHealth.GetState(org) or not org.alive then return end
 
