@@ -248,7 +248,7 @@ local function WriteShoveHarm(owner, target, wep, harm)
 	local dmginfo = DamageInfo()
         dmginfo:SetAttacker(owner)
         dmginfo:SetInflictor(wep)
-        dmginfo:SetDamage(harm * 10)
+        dmginfo:SetDamage(harm * 2)
         dmginfo:SetDamageType(DMG_CLUB)
         dmginfo:SetDamagePosition(target:GetPos())
 	dmginfo:SetDamageCustom(1)
@@ -1270,9 +1270,8 @@ function SWEP:ShoveFront(sprintShove)
 			local baseRagdollChance = 1 / (sprintShove and math.max(math.floor(shoveRagdollChance * 0.5), 1) or shoveRagdollChance)
 			local strengthMul = math.max(tonumber(owner.strengthMul) or tonumber(owner.MeleeDamageMul) or 1, 0)
 			local strengthRagdoll = math.Rand(0, 1) <= math.Clamp(baseRagdollChance * math.sqrt(strengthMul), 0, 1)
-			if (victimBlocking or victimSprinting or strengthRagdoll) and hg.TriggerSprintCollisionRagdoll then
+			if (victimBlocking or victimSprinting or strengthRagdoll) and hg.TriggerSprintCollisionRagdoll(target, trace, ragdollPushVel) then
                         ragdolled = true
-                        hg.TriggerSprintCollisionRagdoll(target, trace, ragdollPushVel, ragdollPushVel:Length() * 0.45)
                         timer.Simple(0, function()
                                 if not IsValid(target) then return end
                                 local rag = hg.GetCurrentCharacter(target)
@@ -1286,8 +1285,8 @@ function SWEP:ShoveFront(sprintShove)
                         target:ViewPunch(Angle(6, 0, 0))
                 end
 
-                if not ragdolled and math_random(shoveStumbleChance) == 1 and hg.TriggerSprintCollisionStumble then
-                        hg.TriggerSprintCollisionStumble(target)
+                if not ragdolled and math_random(shoveStumbleChance) == 1 then
+                        hg.TriggerSprintCollisionStumble(target, pushVel, sprintShove and 0.9 or 0.65)
                 end
         elseif IsValid(ent) then
                 local phys = ent:GetPhysicsObject()

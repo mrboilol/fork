@@ -40,6 +40,7 @@ module[1] = function(org)
 	org.maxblood = math.max(bloodCapacity, 1)
 	org.blood = org.maxblood
 	org.bleed = 0
+	org.bleedVasoconstriction = 0
 	org.venousBleed = 0
 	org.arterialBleed = 0
 	org.woundBleedRates = {}
@@ -439,12 +440,77 @@ function hg.organism.AddGutHitNausea(org, delta, previousDamage, dmg)
 	org.wantToVomit = (org.wantToVomit or 0) + bump
 end
 
+hg.organism.BleedSurge = {
+	bloodStart = 4250,
+	bloodFull = 2750,
+	bloodAlways = 3500,
+	bloodFail = 2000,
+	bloodFailFade = 500,
+	activeBleed = 1,
+	adrenalineMin = 1,
+	adrenalineMax = 2.5,
+	secretionRate = 0.15,
+	riseTime = 6,
+	fallTime = 15,
+	limbBleedCut = 0.35,
+	coreBleedCut = 0.1,
+	cerebralBoost = 0.5,
+	peripheralLoss = 0.45,
+	heartRateRelief = 45,
+	coronaryBoost = 0.35,
+	flatlineProtection = 0.5,
+	consciousnessProtection = 0.35,
+}
+
+local SURGE_LIMBS = {larm = true, rarm = true, lleg = true, rleg = true}
+
+function hg.organism.UpdateBleedAdrenaline(org, timeValue)
+	local config = hg.organism.BleedSurge
+	local blood = tonumber(org.blood) or 5000
+	local bleeding = (tonumber(org.bleed) or 0) > config.activeBleed or blood < config.bloodAlways
+	local now = CurTime()
+	local response = 0
+
+	if bleeding and org.alive and not org.heartstop and now >= (org.betaBlockerUntil or 0) then
+		local severity = math.Clamp((config.bloodStart - blood) / (config.bloodStart - config.bloodFull), 0, 1)
+		if severity > 0 then
+			local target = Lerp(severity, config.adrenalineMin, config.adrenalineMax)
+			local adrenaline = tonumber(org.adrenaline) or 0
+			local storage = tonumber(org.adrenalineStorage) or 0
+			local secreted = math.max(math.min(config.secretionRate * timeValue, target - adrenaline, storage), 0)
+			if secreted > 0 then
+				org.adrenaline = adrenaline + secreted
+				org.adrenalineStorage = storage - secreted
+				org._adrenalineHoldUntil = math.max(org._adrenalineHoldUntil or 0, now + 2)
+			end
+
+			local reserve = math.Clamp((blood - config.bloodFail) / config.bloodFailFade, 0, 1)
+			response = severity * math.Clamp((tonumber(org.adrenaline) or 0) / target, 0, 1) * reserve
+		end
+	end
+
+	local current = tonumber(org.bleedVasoconstriction) or 0
+	local shiftTime = response > current and config.riseTime or config.fallTime
+	org.bleedVasoconstriction = math.Approach(current, response, timeValue / shiftTime)
+end
+
+function hg.organism.GetSurgeBleedMul(org, bone)
+	local config = hg.organism.BleedSurge
+	local surge = tonumber(org.bleedVasoconstriction) or 0
+	if surge <= 0 then return 1 end
+
+	local limb = hg.SoftTissue.LimbFromBone(bone)
+
+	return 1 - surge * (SURGE_LIMBS[limb] and config.limbBleedCut or config.coreBleedCut)
+end
+
 ---@param org table<string, any>
 module[2] = function(owner, org, mulTime)
 	local bloodCapacity =(hg.organism.normalBloodVolume or 5000) + (owner:IsPlayer() and owner.GetTraitBonus and owner:GetTraitBonus("blood_capacity", 0) or 0)
 	org.maxblood = math.max(bloodCapacity, 1)
 	org.blood = math.max(tonumber(org.blood) or org.maxblood, 0)
 	local bloodBeforeLoss = org.blood
+	hg.organism.UpdateBleedAdrenaline(org, mulTime)
 	local adrenaline = math.Clamp(org.adrenaline or 0, 0, 2)
 	local isPlayer = owner:IsPlayer()
 	local now = CurTime()
@@ -641,6 +707,7 @@ module[2] = function(owner, org, mulTime)
 				local rate = bleed / mulTime * (wound.vessel and 1 or venous_type_mul[wound.woundType] or 1)
 				bleed = venous_bleed_cap * (1 - math.exp(-rate / venous_bleed_cap)) * mulTime
 			end
+			bleed = bleed * hg.organism.GetSurgeBleedMul(org, wound[4])
 			local compressionClotMul = heldClotMul * bandageClotMul * Lerp(math.Clamp(1 - tourniquetBleedMul, 0, 1), 1, 2.4)
 			local hemostasisDelta = getWoundHemostasisDelta(org, wound, mulTime, time, false, false, compressionClotMul, bandageClotMul > 1)
 			local visualWoundBleedRate = bleed / math.max(mulTime, 0.001)
@@ -714,6 +781,7 @@ module[2] = function(owner, org, mulTime)
 				* bandageBleedMul
 				* heldBleedMul
 				* (1 - bandageCoverage)
+				* hg.organism.GetSurgeBleedMul(org, wound[4])
 		end
 		woundBleedRate = woundBleedRate * bloodLeftK
 		bleedoutspeed2 = bleedoutspeed2 + woundBleedRate

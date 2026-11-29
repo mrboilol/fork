@@ -358,8 +358,11 @@ local function applyBoneTrauma(org, name, before)
 	local amount = delta * trauma.perDamage
 	if fractured then amount = amount + trauma.fracture end
 
+	local isRibs = name == "chest"
+	if isRibs then amount = amount * trauma.ribScale end
+
 	hg.SimpleHealth.AddDamage(org, "brute", amount * (trauma.limbScale[limb] or 1), limb)
-	if fractured then hg.SimpleHealth.AddFracture(org, limb) end
+	if fractured and not isRibs then hg.SimpleHealth.AddFracture(org, limb) end
 end
 
 SoftTissue.InputWrappers = SoftTissue.InputWrappers or {}

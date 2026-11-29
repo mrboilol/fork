@@ -118,6 +118,7 @@ SoftTissue.Config = {
 		minDelta = 0.04,
 		perDamage = 35,
 		fracture = 22,
+		ribScale = 0.15,
 		limbScale = {head = 0.35, torso = 0.4},
 	},
 

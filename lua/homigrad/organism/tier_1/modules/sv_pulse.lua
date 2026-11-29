@@ -4,6 +4,29 @@ local Clamp, Approach, Remap = math.Clamp, math.Approach, math.Remap
 hg.organism.module.pulse = {}
 local module = hg.organism.module.pulse
 
+hg.organism.AdrenalineRhythm = {
+	rateHold = 0.35,
+	fibrillationRiskCut = 0.6,
+	arrestDelay = 20,
+	minArrestDelay = 10,
+}
+
+hg.organism.AdrenalineHypoxia = {
+	start = 0.3,
+	full = 2.5,
+	oxygenUseCut = 0.2,
+	oxygenDebtCut = 0.35,
+	brainOxygenBoost = 0.2,
+	brainDamageCut = 0.45,
+	myocardialBoost = 0.3,
+}
+
+function hg.organism.GetAdrenalineHypoxiaMul(org, key)
+	local config = hg.organism.AdrenalineHypoxia
+	local guard = math.Clamp(((tonumber(org.adrenaline) or 0) - config.start) / (config.full - config.start), 0, 1)
+	return 1 - guard * config[key]
+end
+
 local terminalHeartRate = 300
 local peaDuration = 6
 hg.organism.TERMINAL_HEART_RATE = terminalHeartRate
@@ -424,11 +447,16 @@ function hg.organism.UpdatePerfusion(owner, org, timeValue)
 	local o2Range = math.max(tonumber(org.o2.range) or 30, 1)
 	local oxygenReserve = Clamp((tonumber(org.o2[1]) or 0) / o2Range, 0, 1)
 	local effectiveCirculation = max(hg.organism.GetCirculatoryOxygenReserve(org.pulse, org.bloodPressure, org.blood), hg.organism.GetHypertensionPerfusionFloor(org))
-	local cerebralPerfusion = max(effectiveCirculation * Clamp(tonumber(org.cerebralFlowMul) or 1, 0.4, 1.2), hg.organism.GetSupportedCirculationFloor(org))
+	local surge = Clamp(tonumber(org.bleedVasoconstriction) or 0, 0, 1)
+	local centralFlow = min(effectiveCirculation * (1 + surge * hg.organism.BleedSurge.cerebralBoost), max(effectiveCirculation, 1))
+	local cerebralPerfusion = max(centralFlow * Clamp(tonumber(org.cerebralFlowMul) or 1, 0.4, 1.2), hg.organism.GetSupportedCirculationFloor(org))
 	local peripheralPerfusion = effectiveCirculation * Clamp(1 - (org.sympatheticCompensation or 0) * 0.45, 0.55, 1)
+		* (1 - surge * hg.organism.BleedSurge.peripheralLoss)
 	local neckPenalty = Clamp(tonumber(org.neckBrainOxygenPenalty) or 0, 0, 0.8)
 	local convulsionPenalty = org.convulsing and hg.organism.convulsionConfig.hypoxiaPenalty or 0
-	local brainTarget = math.max((org.heartstop and oxygenReserve or math.min(oxygenReserve, cerebralPerfusion)) - neckPenalty - convulsionPenalty, 0)
+	local brainOxygenBoost = 2 - hg.organism.GetAdrenalineHypoxiaMul(org, "brainOxygenBoost")
+	local brainSupply = org.heartstop and oxygenReserve or min(min(oxygenReserve, cerebralPerfusion) * brainOxygenBoost, 1)
+	local brainTarget = math.max(brainSupply - neckPenalty - convulsionPenalty, 0)
 	local bodyTarget = org.heartstop and oxygenReserve or math.min(oxygenReserve, peripheralPerfusion)
 
 	org.perfusion = Approach(tonumber(org.perfusion) or 1, effectiveCirculation, timeValue * 0.9)
@@ -446,7 +474,8 @@ function hg.organism.UpdatePerfusion(owner, org, timeValue)
 		org.consciousness = math.min(org.consciousness or 1, 0.15 + org.brainoxygen / 0.28 * 0.55)
 	end
 	if org.brainoxygen < 0.08 then
-		org.brain = math.min((org.brain or 0) + timeValue * (0.08 - org.brainoxygen) / 0.08 * hg.organism.convulsionConfig.hypoxiaBrainRate, 1)
+		org.brain = math.min((org.brain or 0) + timeValue * (0.08 - org.brainoxygen) / 0.08 * hg.organism.convulsionConfig.hypoxiaBrainRate
+			* hg.organism.GetAdrenalineHypoxiaMul(org, "brainDamageCut"), 1)
 	end
 
 	local hypoperfusion = Clamp((0.8 - org.cerebralPerfusion) / 0.4, 0, 1)
@@ -1229,6 +1258,8 @@ module[2] = function(owner, org, timeValue)
 	)
 	local coronaryReserveAdequacy = Clamp((math.min(oxygenation, coronaryPerfusion, bloodVolume) - 0.7) / 0.3, 0, 1)
 	cardiacSupply = cardiacSupply * (1 + 0.9 * coronaryReserveDrive * coronaryReserveAdequacy)
+	cardiacSupply = cardiacSupply * (1 + (org.bleedVasoconstriction or 0) * hg.organism.BleedSurge.coronaryBoost)
+	cardiacSupply = cardiacSupply * (2 - hg.organism.GetAdrenalineHypoxiaMul(org, "myocardialBoost"))
 	local oxygenMismatch = Clamp((cardiacDemand - cardiacSupply) / math.max(cardiacDemand, 1), 0, 1)
 	local myocardialTarget = Clamp(cardiacSupply / math.max(cardiacDemand, 1), 0, 1)
 	if org.heartstop and defibGrace then myocardialTarget = math.max(myocardialTarget, 0.25) end
@@ -1296,6 +1327,8 @@ module[2] = function(owner, org, timeValue)
 		0, 1
 	)
 	cardiacCompensationRate = math.max(cardiacCompensationRate + (tonumber(org.metabolicHeartRate) or 0), getHemorrhageRateFloor(bloodNow))
+	local surgeRelief = (org.bleedVasoconstriction or 0) * hg.organism.BleedSurge.heartRateRelief
+	cardiacCompensationRate = math.max(cardiacCompensationRate - surgeRelief, 70)
 	org.compensationHeartRateTarget = cardiacCompensationRate
 	local lowVolumeInfluence = 1 - preloadReserve
 	if cardiacCompensationRate < compensationRate then
@@ -1323,6 +1356,7 @@ module[2] = function(owner, org, timeValue)
 	heartbeat = heartbeat + sympatheticCompensation * (10 + 30 * perfusionNeed)
 	heartbeat = heartbeat + myocardialTachycardia
 	heartbeat = heartbeat - 40 * math.min(org.analgesia / 2.5, 1)
+	heartbeat = heartbeat - math.min(surgeRelief, math.max(heartbeat - 70, 0))
 	heartbeat = heartbeat - 12 * Clamp(tonumber(org.streptokinase) or 0, 0, 2) + 35 * Clamp(tonumber(org.pulmonaryEmbolism) or 0, 0, 1)
 	heartbeat = heartbeat + 100 * math.Clamp(math.Remap(org.temperature, 40, 42, 0, 1), 0, 1)
 	heartbeat = heartbeat - 160 * (1 - math.Clamp(math.Remap(org.temperature, 28, 36.7, 0, 1), 0, 1))
@@ -1495,6 +1529,7 @@ module[2] = function(owner, org, timeValue)
 		end
 		chance = math.max(chance, highTachyK * hemorrhageDanger * 0.025)
 		if sustainedTachy then chance = math.max(chance, highTachyK * oxygenMismatch * 0.06) end
+		chance = chance * (1 - adrenalineRateTolerance * hg.organism.AdrenalineRhythm.fibrillationRiskCut)
 		chance = (chance * (1 + (org.despairHeart or 0) * 2) + (org.despairHeart or 0) * hemorrhageDanger * 0.01) * rhythmRiskMul
 
 		if chance > 0 and math.random() < chance then

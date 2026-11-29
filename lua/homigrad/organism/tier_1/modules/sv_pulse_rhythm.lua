@@ -181,11 +181,14 @@ function hg.organism.UpdateCardiacRhythm(owner, org, timeValue, s)
 		end
 	end
 
-	if not org.heartstop and bloodNow < normalBloodVolume and org.heartbeat >= terminalHeartRate - 10
-		and not restartCirculationActive then
+	local adrenalineRhythm = hg.organism.AdrenalineRhythm
+	local adrenalineHoldsRate = adrenalineRateTolerance >= adrenalineRhythm.rateHold
+
+	if not org.heartstop and not adrenalineHoldsRate and bloodNow < normalBloodVolume
+		and org.heartbeat >= terminalHeartRate - 10 and not restartCirculationActive then
 		org.heartstop = true
 		org.terminalRhythm = "terminal_tachycardia"
-	elseif not org.heartstop and org.heartbeat >= terminalHeartRate then
+	elseif not org.heartstop and not adrenalineHoldsRate and org.heartbeat >= terminalHeartRate then
 		org.terminalRhythm = "terminal_tachycardia"
 		hg.organism.StartFibrillation(org)
 	end
@@ -195,7 +198,9 @@ function hg.organism.UpdateCardiacRhythm(owner, org, timeValue, s)
 		local vfElapsed = CurTime() - (org.fibrillationStart or CurTime())
 		local minVF = math.max(tonumber(cfg.HEMORRHAGE_VF_MIN_SECONDS) or 6, 1)
 		local noUsefulOutput = (org.cardiacOutput or 0) < 0.08
-		if vfElapsed >= 24 - (org.despairHeart or 0) * 10 or (noUsefulOutput and vfElapsed >= minVF) then
+		local vfLimit = 24 + adrenalineRateTolerance * adrenalineRhythm.arrestDelay - (org.despairHeart or 0) * 10
+		minVF = minVF + adrenalineRateTolerance * adrenalineRhythm.minArrestDelay
+		if vfElapsed >= vfLimit or (noUsefulOutput and vfElapsed >= minVF) then
 			org.heartstop = true
 			org.terminalRhythm = "ventricular_fibrillation"
 		end

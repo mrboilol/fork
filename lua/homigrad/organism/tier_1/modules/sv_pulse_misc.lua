@@ -212,6 +212,18 @@ function hg.organism.UpdateFear(owner, org, timeValue)
 	org.fearadd = math.Approach(org.fearadd, 1, fearGainRate)
 end
 
+local TEMPERATURE_SHIFT_TIME = 15
+local FIRE_TEMPERATURE = 43
+local FIRE_HEAT_PER_SECOND = 0.25
+
+local function isBurning(owner)
+	if not IsValid(owner) then return false end
+	if owner:IsOnFire() then return true end
+	local character = hg.GetCurrentCharacter(owner)
+
+	return IsValid(character) and character:IsOnFire()
+end
+
 function hg.organism.UpdateBodyTemperature(owner, org, timeValue)
 	local heartbeat = org.heartstop and 0 or (tonumber(org.heartbeat) or 70)
 	local lowPulseCold = Clamp(getLowPulseSeverity(org.pulse) / (55 / 70), 0, 1) * (1 - Clamp((heartbeat - 110) / 60, 0, 1) * 0.6)
@@ -243,10 +255,14 @@ function hg.organism.UpdateBodyTemperature(owner, org, timeValue)
 			needed_temp = math.min(needed_temp, math.max(20, 36.7 - max(cold * (inWater and 0.4 or 0.25) - heat * (inWater and 0.5 or 1), 0)))
 		end
 	end
-	local changeRate = timeValue / 60
+	local changeRate = timeValue / TEMPERATURE_SHIFT_TIME
 	changeRate = changeRate * (org.temperature < needed_temp and math.Clamp(org.heatbuff / 60, 1, 2) or 1)
 	local equipmentChangeRate = hook.Run("ZC_BodyTemperature", owner, org, timeValue, changeRate, 1, 1)
 	changeRate = equipmentChangeRate or changeRate
+	if isBurning(owner) then
+		needed_temp = max(needed_temp, FIRE_TEMPERATURE)
+		changeRate = max(changeRate, timeValue * FIRE_HEAT_PER_SECOND)
+	end
 	if math.abs(org.tempchanging) < changeRate then
 		org.temperature = math.Approach(org.temperature, needed_temp, changeRate)
 	else

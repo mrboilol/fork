@@ -589,6 +589,13 @@ local function GetLootTakeDuration(tblIndex, thing)
     return math.Rand(0.5, 1.15)
 end
 
+local function IsAwakeVictim(looter, ent)
+    local target = hg.RagdollOwner(ent) or ent
+    if not IsValid(target) or target == looter or not target:IsPlayer() or not target:Alive() then return false end
+
+    return target.organism ~= nil and not target.organism.otrub
+end
+
 util.AddNetworkString("ZCityBackpackDrawStart")
 util.AddNetworkString("ZCityBackpackDrawCancel")
 util.AddNetworkString("ply_take_item_begin")
@@ -601,6 +608,7 @@ net.Receive("ply_take_item_begin", function(_, ply)
 
     if not IsValid(ent) or not IsValid(ply) then return end
     if ent:IsPlayer() and not IsValid(ent.FakeRagdoll) then return end
+    if IsAwakeVictim(ply, ent) then return end
     if ent:GetPos():Distance(ply:GetPos()) > 125 then return end
 
     local key = BuildLootTakeKey(ent, tblIndex, thing)
@@ -623,6 +631,7 @@ net.Receive("ply_take_item", function(len, ply)
     
     if !IsValid(ent) or !IsValid(ply) then return end
     if ent:IsPlayer() and not IsValid(ent.FakeRagdoll) then return end
+    if IsAwakeVictim(ply, ent) then return end
 
     if ent:GetPos():Distance(ply:GetPos()) > 125 then return end
     local key = BuildLootTakeKey(ent, tblIndex, thing)
@@ -646,6 +655,7 @@ function playerMeta:OpenInventory(ent)
     hook.Run("ZB_InventoryOpened",self,ent)
     if not IsValid(ent) then return end
     if ent:IsPlayer() and not IsValid(ent.FakeRagdoll) then return end
+    if IsAwakeVictim(self, ent) then return end
     if ent:IsPlayer() then hg.RenewInv(ent) end
     if self:IsPlayer() then hg.RenewInv(self) end
     self.cooldown_takeitem = CurTime() + 0.3
@@ -761,6 +771,7 @@ local function GetBodyFromEntity(ent)
 end
 
 local function TryOpenLoot(ply, ent)
+    if IsAwakeVictim(ply, ent) then return false end
     local hookPly, hookEnt, canloot = hook.Run("ZB_CanLootInventory", ply, ent)
     if canloot ~= nil and canloot == false then
         if not ply.keypressed and IsValid(ent) and hookPly == ply and hookEnt == ent and IsSearchableContainer(ent) and hg.TryZManipInteract then

@@ -50,6 +50,8 @@ local COLLISION_STUMBLE_SLOWDOWN = 450
 local COLLISION_STUMBLE_TIME = 0.18
 local COLLISION_DAMAGE_MUL = 0.08
 local COLLISION_DAMAGE_TIME = 0.9
+local SHOVE_RECOVERY_DELAY = 2
+local SHOVE_STAGGER_POWER = 0.65
 local COLLISION_SOUNDS = {
     "raminto/ram1.wav",
     "raminto/ram2.wav",
@@ -137,6 +139,29 @@ local function ApplyTripInertia(ply, ragdoll, tripType, velocity, collisionTrace
     end
 
     PreserveRagdollMomentum(ragdoll, velocity)
+end
+
+function hg.TriggerSprintCollisionRagdoll(ply, trace, velocity)
+    if not IsValid(ply) or not ply:Alive() or ply:InVehicle() or IsValid(ply.FakeRagdoll) then return false end
+
+    hg.Fake(ply, nil, nil, nil, "shove")
+    local ragdoll = ply.FakeRagdoll
+    if not IsValid(ragdoll) then return false end
+
+    ApplyTripInertia(ply, ragdoll, "ragdoll", velocity, trace)
+    ply.fakecd = CurTime() + SHOVE_RECOVERY_DELAY
+    ply.nextTumbleCheck = CurTime() + TUMBLE_COOLDOWN
+    ply.hgNextCollisionTrip = CurTime() + TUMBLE_COOLDOWN
+
+    return true
+end
+
+function hg.TriggerSprintCollisionStumble(ply, direction, power)
+    if not IsValid(ply) or not ply:Alive() or IsValid(ply.FakeRagdoll) then return false end
+
+    StumbleFromCollision(ply)
+
+    return hg.StartStagger(ply, direction or -ply:GetForward(), power or SHOVE_STAGGER_POWER)
 end
 
 local function ScaleTripChance(ply, org, tripChance, ignorePanic)

@@ -17,6 +17,7 @@ local MODE_ORGANS = SimpleHealth.MODE_ORGANS
 
 local NET_INTERVAL = 0.25
 local NET_KEEPALIVE = 5
+local AED_HEAL_STEPS = 64
 local BURN_TYPES = bit.bor(DMG_BURN, DMG_SLOWBURN, DMG_PLASMA, DMG_ENERGYBEAM)
 local TOXIN_TYPES = bit.bor(DMG_POISON, DMG_NERVEGAS, DMG_RADIATION, DMG_ACID, DMG_PARALYZE)
 local LUNG_KEYS = {"lungsL", "lungsR"}
@@ -78,6 +79,8 @@ function SimpleHealth.AddDamage(org, pool, amount, limb)
 
 		return applied
 	end
+
+	if pool == "oxy" then amount = amount * organism.GetAdrenalineHypoxiaMul(org, "oxygenDebtCut") end
 
 	state[pool] = math.min(before + amount, CONFIG.poolMax)
 
@@ -258,8 +261,11 @@ SimpleHealth.ModuleOverrides.pulse = function(owner, org, timeValue)
 		rhythmOutput = rhythmConfig.ectopyOutput
 	end
 
-	local fastPenalty = Lerp(rampUp(rate, heartConfig.fastStart, heartConfig.max), 1, heartConfig.fastOutputMin) * rhythmOutput
-	local output = state.fibrillating and 0 or math.min(rate / heartConfig.base, 1) * fastPenalty * heartEfficiency
+	local bloodLoss = rampUp(heartConfig.bloodStart - (tonumber(org.blood) or CONFIG.contamination.normalBlood), 0, heartConfig.bloodStart - CONFIG.deathBlood)
+	local fastOutput = Lerp(bloodLoss, heartConfig.fastOutputFull, heartConfig.fastOutputMin)
+	local fastPenalty = Lerp(rampUp(rate, heartConfig.fastStart, heartConfig.bloodMax), 1, fastOutput) * rhythmOutput
+	local capture = fastPenalty * Lerp(bloodLoss, 1, heartConfig.lowBloodOutputMin) * heartEfficiency
+	local output = state.fibrillating and 0 or math.min(rate / heartConfig.base, 1) * capture
 
 	local brainBefore = org.brain
 	local arrest = state.flatline or state.fibrillating
@@ -267,7 +273,7 @@ SimpleHealth.ModuleOverrides.pulse = function(owner, org, timeValue)
 	if arrest and istable(o2) and isnumber(o2.range) and o2.range > 0 then
 		o2[1] = math.max(o2.range * (1 - state.oxy / CONFIG.oxy.countdownStart), 0)
 	end
-	organism.MaintainSimplifiedCirculation(org, rate, state.fibrillating and 0 or rate * fastPenalty * heartEfficiency, heartConfig.pressure * output, arrest)
+	organism.MaintainSimplifiedCirculation(org, rate, state.fibrillating and 0 or rate * capture, heartConfig.pressure * output, arrest)
 	if arrest then SimpleHealth.ClearRemovedVitals(org) end
 	org.brain = brainBefore
 	org.cardiacOutput = output
@@ -332,6 +338,7 @@ function SimpleHealth.GetTargetHeartRate(org, state)
 
 	local compensation = rampUp(heartConfig.bloodClimbStart - blood, 0, heartConfig.bloodClimbStart - heartConfig.bloodClimbEnd)
 	rate = Lerp(compensation, rate, heartConfig.bloodMax)
+	rate = rate - (tonumber(org.bleedVasoconstriction) or 0) * organism.BleedSurge.heartRateRelief
 	rate = Lerp(rampUp(state.oxy, heartConfig.oxyPeak, CONFIG.oxy.countdownStart), rate, heartConfig.oxyCrashTo)
 
 	return math.Clamp(rate, 0, Lerp(compensation, heartConfig.max, heartConfig.bloodMax))
@@ -381,7 +388,7 @@ end
 function SimpleHealth.NeedleHoldsSoftCrit(org, state)
 	if (tonumber(org.needle) or 0) <= 0 then return false end
 
-	local softAt, hardAt = SimpleHealth.GetCritThresholds()
+	local softAt, hardAt = SimpleHealth.GetCritThresholds(state)
 
 	return state.health <= softAt and state.health > hardAt and not state.flatline and not state.fibrillating
 end
@@ -419,10 +426,13 @@ local function tickOxy(owner, org, state, timeValue)
 	local bradypnea = needleSoft and 0 or tonumber(org.bradyapnea) or 0
 	local bradypneaFloor = rampUp(bradypnea, oxyConfig.bradypneaStart, oxyConfig.bradypneaFull) * oxyConfig.bradypneaPool
 
+	local debtMul = organism.GetAdrenalineHypoxiaMul(org, "oxygenDebtCut")
+	if gain > 0 then gain = gain * debtMul end
+
 	local oxy = state.oxy
 	local softDying = crit == CRIT_SOFT and not needleSoft
 	if softDying then
-		oxy = oxy + oxyConfig.softCritGain * gainMul * timeValue
+		oxy = oxy + oxyConfig.softCritGain * gainMul * debtMul * timeValue
 		critGain = critGain + oxyConfig.softCritGain
 	end
 
@@ -431,17 +441,17 @@ local function tickOxy(owner, org, state, timeValue)
 	if gain <= 0 and not state.lethalCrit and not softDying and oxy > bradypneaFloor then
 		oxy = math.max(oxy - oxyConfig.regen * timeValue, bradypneaFloor)
 	elseif oxy < bradypneaFloor then
-		oxy = math.min(oxy + oxyConfig.bradypneaGain * gainMul * timeValue, bradypneaFloor)
+		oxy = math.min(oxy + oxyConfig.bradypneaGain * gainMul * debtMul * timeValue, bradypneaFloor)
 	end
 
 	state.oxy = math.Clamp(oxy, 0, CONFIG.poolMax)
-	state.critOxy = math.min(critOxy + critGain * gainMul * timeValue, state.oxy)
+	state.critOxy = math.min(critOxy + critGain * gainMul * debtMul * timeValue, state.oxy)
 	state.oxyGain = gain
 
 	if state.oxy > oxyConfig.brainDamageStart then
 		local range = math.max(oxyConfig.brainDamageFull - oxyConfig.brainDamageStart, 1)
 		local severity = math.Clamp((state.oxy - oxyConfig.brainDamageStart) / range, 0, 1)
-		org.brain = math.min((org.brain or 0) + oxyConfig.brainDamageRate * severity * timeValue, 1)
+		org.brain = math.min((org.brain or 0) + oxyConfig.brainDamageRate * severity * organism.GetAdrenalineHypoxiaMul(org, "brainDamageCut") * timeValue, 1)
 	end
 end
 
@@ -516,9 +526,15 @@ local function stopFlatline(owner, org, state)
 	return true
 end
 
+local function getAdrenalineTolerance(org)
+	local flatlineConfig = CONFIG.flatline
+
+	return rampUp(tonumber(org.adrenaline) or 0, flatlineConfig.adrenalineStart, flatlineConfig.adrenalineFull)
+end
+
 local function flatlineChance(org, state)
 	local flatlineConfig = CONFIG.flatline
-	local softAt, hardAt = SimpleHealth.GetCritThresholds()
+	local softAt, hardAt = SimpleHealth.GetCritThresholds(state)
 	local chance = 0
 
 	if state.health <= softAt then
@@ -533,12 +549,15 @@ local function flatlineChance(org, state)
 	if rate < flatlineConfig.rateLow then chance = chance + flatlineConfig.rateChance end
 	if (tonumber(org.temperature) or NORMAL_TEMPERATURE) < flatlineConfig.coldStart then chance = chance + flatlineConfig.coldChance end
 
-	return chance
+	local surgeProtection = (tonumber(org.bleedVasoconstriction) or 0) * organism.BleedSurge.flatlineProtection
+
+	return chance * (1 - getAdrenalineTolerance(org) * flatlineConfig.adrenalineRiskCut) * (1 - surgeProtection)
 end
 
 local function startFibrillation(owner, org, state)
 	state.fibrillating = true
 	state.fibrillationStart = CurTime()
+	state.fibrillationExtraTime = nil
 	hook.Run("hg/simplehealth/fibrillation-changed", owner, org, true)
 end
 
@@ -556,7 +575,10 @@ end
 
 local function tickFibrillation(owner, org, state, timeValue)
 	if state.fibrillating or state.flatline then return end
-	if (tonumber(org.blood) or CONFIG.contamination.normalBlood) <= CONFIG.deathBlood or state.heartRate >= CONFIG.flatline.certainRate then startFibrillation(owner, org, state) end
+	local fibrillationConfig = CONFIG.fibrillation
+	local rateLimit = CONFIG.flatline.certainRate
+	if getAdrenalineTolerance(org) >= fibrillationConfig.adrenalineHold then rateLimit = rateLimit + fibrillationConfig.adrenalineRateMargin end
+	if (tonumber(org.blood) or CONFIG.contamination.normalBlood) <= CONFIG.deathBlood or state.heartRate >= rateLimit then startFibrillation(owner, org, state) end
 end
 
 local function setRhythm(owner, org, state, rhythm)
@@ -603,6 +625,7 @@ local function tickRhythm(owner, org, state, timeValue)
 
 	local hypoxia = rampUp(state.oxy, CONFIG.heart.oxyStart, CONFIG.oxy.countdownStart)
 	local vtachRisk = rampUp(rate, rhythmConfig.vtachRate, CONFIG.flatline.certainRate) * (1 + hypoxia * rhythmConfig.vtachOxyMul + heartDamage * rhythmConfig.vtachHeartDamageMul)
+	vtachRisk = vtachRisk * (1 - getAdrenalineTolerance(org) * CONFIG.flatline.adrenalineRiskCut)
 	if vtachRisk > 0 and roll < vtachRisk * rhythmConfig.vtachChance * timeValue then
 		setRhythm(owner, org, state, math.Rand(0, 1) < rhythmConfig.torsadesShare and "torsades" or "vtach")
 
@@ -643,7 +666,7 @@ local function tickFlatline(owner, org, state, timeValue)
 
 	if (state.flatlineGraceUntil or 0) > CurTime() then return end
 	if math.Rand(0, 1) < flatlineChance(org, state) * timeValue then
-		state.healthFlatline = state.health <= SimpleHealth.GetCritThresholds() or nil
+		state.healthFlatline = state.health <= SimpleHealth.GetCritThresholds(state) or nil
 		startFlatline(owner, org, state)
 	end
 end
@@ -656,16 +679,19 @@ local function tickBrainPerfusion(owner, org, state, timeValue)
 		return
 	end
 
-	local perfusion = math.Clamp((tonumber(org.pulse) or 0) / perfusionConfig.pulseFull, 0, 1)
+	local surgeBoost = 1 + (tonumber(org.bleedVasoconstriction) or 0) * organism.BleedSurge.cerebralBoost
+	local perfusion = math.Clamp((tonumber(org.pulse) or 0) / perfusionConfig.pulseFull * surgeBoost, 0, 1)
 	state.brainPerfusion = perfusion
 
 	local severity = rampUp(perfusionConfig.damageBelow - perfusion, 0, perfusionConfig.damageBelow)
+	severity = severity * organism.GetAdrenalineHypoxiaMul(org, "brainDamageCut")
 	if severity > 0 then org.brain = math.min((tonumber(org.brain) or 0) + perfusionConfig.brainRate * severity * timeValue, 1) end
 end
 
 local function tickConsciousness(owner, org, state, timeValue)
 	local consciousnessConfig = CONFIG.consciousness
-	local softAt, hardAt = SimpleHealth.GetCritThresholds()
+	local softAt, hardAt = SimpleHealth.GetCritThresholds(state)
+	local otrubAt = CONFIG.hardCrit.otrubHealth + (state.moodShift or 0)
 	local blood = tonumber(org.blood) or CONFIG.contamination.normalBlood
 	local drain = 0
 	local held = 0
@@ -675,6 +701,7 @@ local function tickConsciousness(owner, org, state, timeValue)
 	end
 	if state.flatline or state.fibrillating then held = held + consciousnessConfig.flatlineDrain end
 	local tolerance = SimpleHealth.IsCritImmune(org) and ((tonumber(org.fury13) or 0) > 0 and 0.2 or 0.35) or 1
+	tolerance = tolerance * (1 - (tonumber(org.bleedVasoconstriction) or 0) * organism.BleedSurge.consciousnessProtection)
 	drain = drain + rampUp(consciousnessConfig.bleedStart - blood, 0, consciousnessConfig.bleedStart - CONFIG.deathBlood) * consciousnessConfig.bleedDrain * tolerance
 	held = held + rampUp(state.oxy, consciousnessConfig.oxyStart, consciousnessConfig.oxyFull) * consciousnessConfig.oxyDrain
 	if state.airwayBlocked then
@@ -689,7 +716,7 @@ local function tickConsciousness(owner, org, state, timeValue)
 		if state.health > hardAt then
 			ceiling = Lerp(rampUp(softAt - state.health, 0, softAt - hardAt), 1, softFloor)
 		else
-			local depth = rampUp(hardAt - state.health, 0, hardAt - CONFIG.hardCrit.otrubHealth)
+			local depth = rampUp(hardAt - state.health, 0, hardAt - otrubAt)
 			ceiling = Lerp(depth, softFloor, consciousnessConfig.hardCritFloor)
 		end
 	end
@@ -701,30 +728,15 @@ local function tickConsciousness(owner, org, state, timeValue)
 	local previousCap = state.consciousnessCap
 	local cap = previousCap + rate * timeValue
 	if cap > ceiling then cap = math.max(ceiling, math.min(cap, previousCap - consciousnessConfig.depthDrain * timeValue)) end
-	if state.health > hardAt and isBreathing(state) and blood >= consciousnessConfig.bleedStart then
-		cap = math.max(cap, math.min(previousCap + consciousnessConfig.recover * timeValue, softFloor))
+	if state.health > otrubAt and isBreathing(state) and blood >= consciousnessConfig.bleedStart then
+		local awakeFloor = state.health > hardAt and softFloor or consciousnessConfig.hardCritFloor
+		cap = math.max(cap, math.min(previousCap + consciousnessConfig.recover * timeValue, awakeFloor))
 	end
 
 	state.consciousnessCap = math.Clamp(cap, 0, 1)
 	org.consciousness = math.min(tonumber(org.consciousness) or 1, state.consciousnessCap)
 
 	if org.otrub and org.consciousness < consciousnessConfig.wakeAt then org.needotrub = true end
-end
-
-local function tickHardCritBlackout(owner, org, state, timeValue)
-	local _, hardAt = SimpleHealth.GetCritThresholds()
-	if org.otrub or state.health > hardAt or SimpleHealth.IsCritImmune(org) then return end
-
-	local hardConfig = CONFIG.hardCrit
-	local depth = rampUp(hardAt - state.health, 0, hardAt - hardConfig.otrubHealth)
-	local chance = hardConfig.blackoutChance + depth * hardConfig.blackoutDepthChance
-	if math.Rand(0, 1) >= chance * timeValue then return end
-
-	local knockoutUntil = CurTime() + math.Rand(hardConfig.blackoutMinTime, hardConfig.blackoutMaxTime)
-	org.postureOtrubUntil = math.max(org.postureOtrubUntil or 0, knockoutUntil)
-	org.needotrub = true
-	org.needfake = true
-	org.consciousness = math.min(tonumber(org.consciousness) or 1, 0.04)
 end
 
 table.insert(SimpleHealth.Tickers, tickInternalBleed)
@@ -737,7 +749,6 @@ table.insert(SimpleHealth.Tickers, tickRhythm)
 table.insert(SimpleHealth.Tickers, tickFlatline)
 table.insert(SimpleHealth.Tickers, tickBrainPerfusion)
 table.insert(SimpleHealth.Tickers, tickConsciousness)
-table.insert(SimpleHealth.Tickers, tickHardCritBlackout)
 
 for _, ticker in ipairs({tickOxy, tickRegen, tickTemperature}) do
 	SimpleHealth.PoolTickers[ticker] = true
@@ -747,7 +758,7 @@ local function reverseHealthCrit(org, state)
 	local critOxy = math.min(state.critOxy or 0, state.oxy)
 	state.critOxy = critOxy
 
-	local softAt = SimpleHealth.GetCritThresholds()
+	local softAt = SimpleHealth.GetCritThresholds(state)
 	if SimpleHealth.GetHealth(state) + critOxy <= softAt then return end
 
 	state.oxy = state.oxy - critOxy
@@ -755,24 +766,50 @@ local function reverseHealthCrit(org, state)
 	if state.healthFlatline then stopFlatline(org.owner, org, state) end
 end
 
+function SimpleHealth.GetKnockdownHealth(org)
+	local config = CONFIG.knockdown
+	local softAt = SimpleHealth.GetCritThresholds(SimpleHealth.GetState(org))
+	if (tonumber(org.berserk) or 0) > 0 or (tonumber(org.fury13) or 0) > 0 then return softAt - config.maxShift end
+
+	local shift = math.Clamp(tonumber(org.adrenaline) or 0, 0, config.adrenalineCap) * config.adrenaline
+	shift = shift + math.Clamp(tonumber(org.noradrenaline) or 0, 0, 1) * config.noradrenaline
+	local painRelief = (tonumber(org.analgesia) or 0) + (tonumber(org.painkiller) or 0) * 0.3
+	shift = shift + math.Clamp(painRelief, 0, 1) * config.analgesia
+
+	return softAt - math.min(shift, config.maxShift)
+end
+
+local function getMoodShift(org, state)
+	if (state.aedResistUntil or 0) > CurTime() then return 0 end
+
+	local config = CONFIG.mood
+	local depression = rampUp(tonumber(org.depression) or 0, config.depressionStart, config.depressionFull)
+	local mood = math.max(depression, tonumber(org.desolation) or 0, tonumber(org.suicidal) or 0)
+
+	return math.Clamp(mood, 0, 1) * config.maxShift
+end
+
 local function updateCrit(org, state)
 	local previous = state.crit
+	state.moodShift = getMoodShift(org, state)
 	reverseHealthCrit(org, state)
 	state.health = SimpleHealth.GetHealth(state)
 
 	local critImmune = SimpleHealth.IsCritImmune(org)
 	state.critImmune = critImmune
-	local healthCrit = critImmune and SimpleHealth.CRIT_NONE or SimpleHealth.GetCritState(state.health)
+	local healthCrit = critImmune and SimpleHealth.CRIT_NONE or SimpleHealth.GetCritState(state.health, state)
 	local severe = state.flatline or state.fibrillating or healthCrit == CRIT_HARD
 	local needleSoft = healthCrit == CRIT_SOFT and SimpleHealth.NeedleHoldsSoftCrit(org, state)
 	state.crit = severe and CRIT_HARD or healthCrit
 	org.critical = state.crit == CRIT_HARD
 	state.lethalCrit = severe or (org.otrub and healthCrit == CRIT_SOFT and not needleSoft and not isBreathing(state))
 	state.lethalFromHealth = state.lethalCrit and healthCrit ~= CRIT_NONE and not state.fibrillating and (not state.flatline or state.healthFlatline) or nil
-	org.simpleControlMul = state.crit == CRIT_SOFT and CONFIG.softCritControlMul or nil
+	org.simpleControlMul = state.crit == CRIT_HARD and CONFIG.hardCritControlMul or state.crit == CRIT_SOFT and CONFIG.softCritControlMul or nil
 
-	if state.crit == CRIT_HARD then org.needfake = true end
-	if healthCrit == CRIT_HARD and state.health <= CONFIG.hardCrit.otrubHealth then
+	if state.crit == CRIT_HARD or state.crit == CRIT_SOFT and state.health <= SimpleHealth.GetKnockdownHealth(org) then
+		org.needfake = true
+	end
+	if healthCrit == CRIT_HARD and state.health <= CONFIG.hardCrit.otrubHealth + state.moodShift then
 		org.needotrub = true
 		org.consciousness = math.min(tonumber(org.consciousness) or 1, CONFIG.consciousness.wakeAt * 0.5)
 	end
@@ -814,7 +851,12 @@ local function updateCountdown(owner, org, state)
 	local counting = state.countdownStart ~= nil
 	state.countdownChoked = counting and (state.countdownChoked or state.airwayBlocked) or nil
 
-	local duration = state.fibrillating and CONFIG.fibrillation.deathTime or state.countdownChoked and oxyConfig.airwayCountdownTime or state.countdownBleed and bleedConfig.time or oxyConfig.countdownTime
+	if state.fibrillating then
+		local extraTime = getAdrenalineTolerance(org) * CONFIG.fibrillation.adrenalineExtraTime
+		state.fibrillationExtraTime = math.max(state.fibrillationExtraTime or 0, extraTime)
+	end
+
+	local duration = state.fibrillating and CONFIG.fibrillation.deathTime + state.fibrillationExtraTime or state.countdownChoked and oxyConfig.airwayCountdownTime or state.countdownBleed and bleedConfig.time or oxyConfig.countdownTime
 	state.countdownDuration = duration
 
 	if counting ~= wasCounting then
@@ -845,7 +887,7 @@ local function updateCountdown(owner, org, state)
 	local wasLeadIn = state.leadIn
 	state.leadIn = counting and not org.incapacitated or nil
 	if state.leadIn then org.simpleControlMul = math.min(org.simpleControlMul or 1, consciousnessConfig.leadInControlMul) end
-	if state.leadIn ~= wasLeadIn and IsValid(owner) and owner:IsPlayer() then owner.ChatWhisper = state.leadIn or state.crit == CRIT_SOFT end
+	if state.leadIn ~= wasLeadIn and IsValid(owner) and owner:IsPlayer() then owner.ChatWhisper = state.leadIn or state.crit ~= CRIT_NONE end
 
 	return counting and elapsed >= duration
 end
@@ -908,7 +950,7 @@ function SimpleHealth.WouldCrit(org, damage, damageType, limb)
 	dmgInfo:SetDamageType(damageType)
 	local brute = damage * SoftTissue.GetDamageProfile(dmgInfo) * damageConfig.bruteScale * (damageConfig.limbHealth[limb] or 1)
 
-	return SimpleHealth.GetCritState(SimpleHealth.GetHealth(state) - brute) ~= CRIT_NONE
+	return SimpleHealth.GetCritState(SimpleHealth.GetHealth(state) - brute, state) ~= CRIT_NONE
 end
 
 function SimpleHealth.Suicide(org)
@@ -960,27 +1002,6 @@ local function classifyDamage(dmgInfo)
 	if dmgInfo:IsDamageType(BURN_TYPES) then return "burn" end
 
 	return "brute"
-end
-
-local function registerSpike(org, state, applied)
-	local spikeConfig = CONFIG.spike
-	local now = CurTime()
-
-	if now - (state.spikeTime or 0) > spikeConfig.window then state.spikeAmount = 0 end
-	state.spikeTime = now
-	state.spikeAmount = (state.spikeAmount or 0) + applied
-
-	if state.spikeAmount < spikeConfig.minDamage then return end
-
-	local _, hardAt = SimpleHealth.GetCritThresholds()
-	if SimpleHealth.GetHealth(state) > hardAt then return end
-
-	local severity = rampUp(state.spikeAmount, spikeConfig.minDamage, spikeConfig.fullDamage)
-	local knockoutUntil = now + Lerp(severity, spikeConfig.minTime, spikeConfig.maxTime)
-	if knockoutUntil > (org.postureOtrubUntil or 0) then org.postureOtrubUntil = knockoutUntil end
-	org.needotrub = true
-	org.needfake = true
-	org.consciousness = math.min(tonumber(org.consciousness) or 1, 0.04)
 end
 
 SimpleHealth.ClassifyDamage = classifyDamage
@@ -1073,7 +1094,6 @@ hook.Add("HomigradDamage", "hg/simplehealth/damage-pools", function(victim, dmgI
 
 	if LIMB_POOLS[pool] then
 		SoftTissue.OnLimbDamaged(org, limb, applied, dmgInfo)
-		registerSpike(org, state, applied)
 	end
 end)
 
@@ -1349,14 +1369,31 @@ function SimpleHealth.ShouldAEDShock(org)
 	return state ~= nil and (state.flatline or state.fibrillating or state.rhythm == "vtach" or state.rhythm == "torsades" or state.oxy >= CONFIG.oxy.aedShockAt)
 end
 
+local function healUpTo(org, state, target)
+	local first, second = "brute", "burn"
+	if state.burn > state.brute then first, second = second, first end
+
+	for _, pool in ipairs({first, second, "toxin"}) do
+		for _ = 1, AED_HEAL_STEPS do
+			local need = target - SimpleHealth.GetHealth(state)
+			if need <= 0 then return end
+
+			local before = LIMB_POOLS[pool] and SoftTissue.Total(org, pool) or state[pool]
+			SimpleHealth.Heal(org, pool, math.max(need * 0.5, 0.5))
+			local after = LIMB_POOLS[pool] and SoftTissue.Total(org, pool) or state[pool]
+			if after >= before then break end
+		end
+	end
+end
+
 function SimpleHealth.OnAEDShock(org)
 	local state = SimpleHealth.GetState(org)
 	if not state then return end
 
 	local oxyConfig = CONFIG.oxy
-	for _, pool in ipairs(SimpleHealth.POOLS) do
-		SimpleHealth.Heal(org, pool, state[pool] or 0)
-	end
+	SimpleHealth.Heal(org, "oxy", state.oxy)
+	state.critOxy = 0
+	healUpTo(org, state, oxyConfig.aedHealTo)
 
 	state.countdownStart = nil
 	state.countdownChoked = nil
@@ -1591,7 +1628,7 @@ end
 function SimpleHealth.IsWhisperForced(ply)
 	local state = IsValid(ply) and SimpleHealth.GetState(ply.organism)
 
-	return state and (state.crit == CRIT_SOFT or state.leadIn) or false
+	return state and (state.crit ~= CRIT_NONE or state.leadIn) or false
 end
 
 local function stateThought(owner, key, text)
@@ -1603,9 +1640,9 @@ end
 hook.Add("hg/simplehealth/crit-changed", "hg/simplehealth/chat", function(owner, org, crit, previous)
 	if not IsValid(owner) or not owner:IsPlayer() then return end
 
-	if crit == CRIT_SOFT or previous == CRIT_SOFT then owner.ChatWhisper = crit == CRIT_SOFT end
+	owner.ChatWhisper = crit ~= CRIT_NONE
 
-	if crit == CRIT_SOFT and previous == CRIT_NONE then
+	if crit == CRIT_SOFT and previous == CRIT_NONE and org.needfake then
 		hg.ChatLog.Emit("softcrit", owner)
 		stateThought(owner, "softcrit", "I can't get up...")
 	elseif crit == CRIT_HARD then
@@ -1693,7 +1730,7 @@ local HEALTH_THOUGHTS = {
 
 local function healthThoughtLevel(org, state, current)
 	local chatConfig = CONFIG.chat
-	local softAt, hardAt = SimpleHealth.GetCritThresholds()
+	local softAt, hardAt = SimpleHealth.GetCritThresholds(state)
 	local health = state.health
 	local thresholds = {
 		chatConfig.healthThoughtLow,

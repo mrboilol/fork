@@ -483,16 +483,11 @@ local VirtualItems = {
         })
     end
 
-    -- standing: RMB + E, in fake: ALT + SHIFT
+    -- in fake: ALT + SHIFT
     hook.Add("Player Think", "loot-fellows", function(ply)
-        if !ply:Alive() then return end
+        if !ply:Alive() or !IsValid(ply.FakeRagdoll) then return end
 
-        local use
-        if IsValid(ply.FakeRagdoll) then
-            use = ply:KeyDown(IN_WALK) and ply:KeyDown(IN_SPEED) and !ply:KeyDown(IN_ATTACK) and !ply:KeyDown(IN_ATTACK2)
-        else
-            use = ply:KeyDown(IN_ATTACK2) and ply:KeyDown(IN_USE)
-        end
+        local use = ply:KeyDown(IN_WALK) and ply:KeyDown(IN_SPEED) and !ply:KeyDown(IN_ATTACK) and !ply:KeyDown(IN_ATTACK2)
 
         if !use then ply.keypressed = false return end
         if ply.keypressed then return end

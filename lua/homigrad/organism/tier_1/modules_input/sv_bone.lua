@@ -17,6 +17,17 @@ local bluntTuning = {
 	brainStart = 0.5,
 	brainSlope = 0.55,
 	brainMax = 0.5,
+	contactMul = 0.75,
+	contactBones = {
+		["ValveBiped.Bip01_L_UpperArm"] = "larmup",
+		["ValveBiped.Bip01_R_UpperArm"] = "rarmup",
+		["ValveBiped.Bip01_L_Forearm"] = "larmdown",
+		["ValveBiped.Bip01_R_Forearm"] = "rarmdown",
+		["ValveBiped.Bip01_L_Thigh"] = "llegup",
+		["ValveBiped.Bip01_R_Thigh"] = "rlegup",
+		["ValveBiped.Bip01_L_Calf"] = "llegdown",
+		["ValveBiped.Bip01_R_Calf"] = "rlegdown",
+	},
 }
 
 function bluntTuning.retention(dmgInfo)
@@ -1624,6 +1635,16 @@ input_list.llegdown = function(org, bone, dmg, dmgInfo, boneindex, dir, hit, ric
 input_list.spine1 = function(org, bone, dmg, dmgInfo, boneindex, dir, hit, ricochet) return spine(org, bone, dmg, dmgInfo, 1, boneindex, dir, hit, ricochet) end
 input_list.spine2 = function(org, bone, dmg, dmgInfo, boneindex, dir, hit, ricochet) return spine(org, bone, dmg, dmgInfo, 2, boneindex, dir, hit, ricochet) end
 input_list.spine3 = function(org, bone, dmg, dmgInfo, boneindex, dir, hit, ricochet) return spine(org, bone, dmg, dmgInfo, 3, boneindex, dir, hit, ricochet) end
+
+function hg.organism.BluntLimbImpact(org, boneName, dmgInfo, hit, impact)
+	local name = bluntTuning.contactBones[boneName or ""]
+	if not name or org.superfighter or impact.limbBoneHit or not dmgInfo:IsDamageType(DMG_CLUB) then return end
+	local inflictor = dmgInfo:GetInflictor()
+	if not IsValid(inflictor) or not inflictor.MeleeBoneMul then return end
+	local damage = dmgInfo:GetDamage()
+	input_list[name](org, 1, damage / 25 * bluntTuning.contactMul, dmgInfo, nil, vector_origin, hit, false, impact)
+	dmgInfo:SetDamage(damage)
+end
 
 local function spineThresholds(name)
 	if name == "spine3" then return 1, hg.organism.fake_spine3 or 0.75 end

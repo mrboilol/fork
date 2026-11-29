@@ -100,7 +100,7 @@ if SERVER then
 	local function softCritLimb(org)
 		local SimpleHealth = hg.SimpleHealth
 		local state = SimpleHealth.GetState(org)
-		if not state or SimpleHealth.GetHealth(state) > (SimpleHealth.GetCritThresholds()) then return end
+		if not state or SimpleHealth.GetHealth(state) > (SimpleHealth.GetCritThresholds(state)) then return end
 
 		local amounts = hg.Medicine.Items.weapon_bruicekit.amount
 		local weights = SimpleHealth.Config.damage.limbHealth

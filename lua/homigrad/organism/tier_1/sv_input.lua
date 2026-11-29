@@ -363,6 +363,7 @@ local function Trace_Bullet(box, hit, ricochet, impact, org, organs, dmg, dmgInf
 		if isBrainLobe and impact.organContact == "direct" then impact.brainPenetrated = true end
 		local oldSkull = name == "skull" and org.skull or 0
 		local resistance = func(org, bone, dmg, dmgInfo, box[6], dir, hit, ricochet, impact, organ)
+		if string.find(name, "^[rl][al][re][mg][ud]") then impact.limbBoneHit = true end
 		if name == "skull" and (org.skull or 0) > oldSkull then impact.skullHit = true end
 		local hitSoundLevel = isBrainLobe and (org[name] or 0) > oldBrainLobe and 3 or hg.organism.HitSoundOrgans[name]
 		if hitSoundLevel then impact.hitSoundLevel = math.max(impact.hitSoundLevel or 0, hitSoundLevel) end
@@ -2177,6 +2178,7 @@ hook.Add("EntityTakeDamage", "homigrad-damage", function(ent, dmgInfo)
 	if tr.HGHeadContact then
 		hitgroup = HITGROUP_HEAD
 	end
+	if meleeContact then hg.organism.BluntLimbImpact(org, bonename, dmgInfo, dmgPos, impact) end
 	if meleeContact and hitgroup == HITGROUP_HEAD and hg.organism.aaneckhurts then
 		hg.organism.aaneckhurts(org, attacker, meleeContact, dmg_before, impact.rawDamageType, dmgPos, dirCool)
 	end

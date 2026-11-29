@@ -48,19 +48,20 @@ SimpleHealth.Config = {
 	hardCritHealth = -50,
 	hardCrit = {
 		otrubHealth = -75,
-		blackoutChance = 0.02,
-		blackoutDepthChance = 0.08,
-		blackoutMinTime = 6,
-		blackoutMaxTime = 15,
+	},
+	knockdown = {
+		adrenaline = 10,
+		adrenalineCap = 3,
+		noradrenaline = 15,
+		analgesia = 8,
+		maxShift = 40,
+	},
+	mood = {
+		depressionStart = 0.25,
+		depressionFull = 0.9,
+		maxShift = 20,
 	},
 	deathHealth = -100,
-	spike = {
-		window = 2,
-		minDamage = 30,
-		fullDamage = 80,
-		minTime = 6,
-		maxTime = 20,
-	},
 	deathBlood = 2500,
 	bleedCountdown = {
 		start = 2750,
@@ -70,6 +71,7 @@ SimpleHealth.Config = {
 	},
 	brainDeath = hg.organism.BRAIN_DEATH,
 	softCritControlMul = 0.55,
+	hardCritControlMul = 0.25,
 	recentDamageTime = 3,
 
 	damage = {
@@ -84,7 +86,7 @@ SimpleHealth.Config = {
 		passiveBurnRegen = 0.08,
 		brokenChestAt = 1,
 		brokenChestBleedMul = 1.75,
-		ribBrute = 2,
+		ribBrute = 0.4,
 		meleeHitHealth = 0.55,
 		fracture = {tissue = 6, permanent = 4, permanentMax = 40},
 		limbHealth = {head = 1.75, torso = 1.5, larm = 0.3, rarm = 0.3, lleg = 0.3, rleg = 0.3},
@@ -122,7 +124,9 @@ SimpleHealth.Config = {
 		systolic = 120,
 		diastolic = 80,
 		fastStart = 140,
-		fastOutputMin = 0.45,
+		fastOutputFull = 0.75,
+		fastOutputMin = 0.3,
+		lowBloodOutputMin = 0.6,
 	},
 
 	flatline = {
@@ -140,12 +144,18 @@ SimpleHealth.Config = {
 		aedCprRestartChance = 0.6,
 		aedCprWindow = 20,
 		cprRestartChance = 0.02,
+		adrenalineStart = 0.5,
+		adrenalineFull = 2.5,
+		adrenalineRiskCut = 0.6,
 	},
 
 	fibrillation = {
 		rate = 300,
 		jitter = 40,
 		deathTime = 45,
+		adrenalineHold = 0.25,
+		adrenalineRateMargin = 20,
+		adrenalineExtraTime = 30,
 	},
 
 	rhythm = {
@@ -247,10 +257,7 @@ SimpleHealth.Config = {
 		cprHeal = 0.5,
 		cprHealTo = 10,
 		aedShockAt = 40,
-		aedShockClear = 30,
-		aedToxinFraction = 0.1,
-		aedCritToxinHeal = 8,
-		aedCritTissueHeal = 12,
+		aedHealTo = 10,
 		sedativeGain = 1,
 		lungGain = 1.5,
 		bradypneaStart = 0.15,
@@ -431,14 +438,15 @@ function SimpleHealth.GetHealth(state)
 	return config.maxHealth - (state.brute or 0) - (state.burn or 0) - (state.toxin or 0) - (state.oxy or 0)
 end
 
-function SimpleHealth.GetCritThresholds()
+function SimpleHealth.GetCritThresholds(state)
 	local config = SimpleHealth.Config
+	local shift = state and state.moodShift or 0
 
-	return config.softCritHealth, config.hardCritHealth
+	return config.softCritHealth + shift, config.hardCritHealth + shift
 end
 
-function SimpleHealth.GetCritState(health)
-	local softAt, hardAt = SimpleHealth.GetCritThresholds()
+function SimpleHealth.GetCritState(health, state)
+	local softAt, hardAt = SimpleHealth.GetCritThresholds(state)
 	if health <= hardAt then return SimpleHealth.CRIT_HARD end
 	if health <= softAt then return SimpleHealth.CRIT_SOFT end
 
@@ -447,7 +455,7 @@ end
 
 function SimpleHealth.GetCritDepth(state)
 	local startAt = SimpleHealth.Config.effects.critDepthStart
-	local _, hardAt = SimpleHealth.GetCritThresholds()
+	local _, hardAt = SimpleHealth.GetCritThresholds(state)
 
 	return math.Clamp((startAt - SimpleHealth.GetHealth(state)) / (startAt - hardAt), 0, 1)
 end

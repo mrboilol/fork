@@ -461,7 +461,7 @@ local function UpdateCritLoop(org)
         or (rate > 0 and rate < 30)
         or (tonumber(org.bloodPressure) or 92) < 35
     local otrubLoop = nearFlatline or org.otrub == true
-
+    if rhythm == "asystole" then active = false end
     FadeCritLoop(SOUND_CRITLOOP, (active and not otrubLoop) and 1 or 0)
     FadeCritLoop(SOUND_CRITLOOP_OTRUB, (active and otrubLoop) and 1 or 0)
 end

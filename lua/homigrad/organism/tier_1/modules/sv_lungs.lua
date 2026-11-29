@@ -797,6 +797,7 @@ module[2] = function(owner, org, timeValue)
 	org.airPressureRatio = altitudeO2K
 	local coldOxygenUseMul = (1 + shiveringO2Demand) * (1 - coldMetabolicPreservation)
 	local losing_oxy = timeValue * math.Clamp(org.o2[1] / 30, 0.25, 1) * coldOxygenUseMul * (org.hopelessO2Mul or 1) * (1 + (org.feverK or 0) * 0.2)
+		* hg.organism.GetAdrenalineHypoxiaMul(org, "oxygenUseCut")
 
 	org.losing_oxy = losing_oxy
 
@@ -1552,7 +1553,7 @@ kaz
 	local staminaMax = org.stamina and math.max(org.stamina.max or 180, 1) or 180
 	local tissueFraction = tissueO2 / math.max(o2.range, 1)
 	local tissueHypoxia = math.Clamp((0.84 - tissueFraction) / 0.84, 0, 1)
-	local healthFraction = IsValid(owner) and math.Clamp(owner:Health() / math.max(owner:GetMaxHealth(), 1), 0, 1) or 1
+	local healthFraction = not org.simpleMode and IsValid(owner) and math.Clamp(owner:Health() / math.max(owner:GetMaxHealth(), 1), 0, 1) or 1
 	local lowHealthHypoxia = math.Clamp((0.55 - healthFraction) / 0.55, 0, 1)
 	local functionalLoss = math.max(tissueHypoxia, lowHealthHypoxia) ^ (1.45 + resilience * 0.35)
 	if functionalLoss > 0 then
