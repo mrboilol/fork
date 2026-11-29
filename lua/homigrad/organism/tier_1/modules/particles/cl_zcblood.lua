@@ -27,6 +27,24 @@ local landFloorZ = 0.7
 local landMemory = 4
 local landings = {}
 
+local stainCell = 32
+local stainCap = 4000
+local stains, stainCount = {}, 0
+
+local function addStain(pos)
+	if stainCount >= stainCap then stains, stainCount = {}, 0 end
+
+	local key = math.floor(pos.x / stainCell) .. " " .. math.floor(pos.y / stainCell)
+	local list = stains[key]
+	if not list then
+		list = {}
+		stains[key] = list
+	end
+
+	list[#list + 1] = pos
+	stainCount = stainCount + 1
+end
+
 local engineDecal = util.ZCBloodEngineDecal or util.Decal
 util.ZCBloodEngineDecal = engineDecal
 
@@ -36,8 +54,10 @@ function util.Decal(name, start, finish, filter)
 		name = mapped
 
 		local normal = (start - finish):GetNormalized()
-		if IsValid(filter) and normal.z > landFloorZ then
-			landings[filter] = {pos = (start + finish) * 0.5, time = CurTime()}
+		if normal.z > landFloorZ then
+			local pos = (start + finish) * 0.5
+			addStain(pos)
+			if IsValid(filter) then landings[filter] = {pos = pos, time = CurTime()} end
 		end
 	end
 
@@ -46,14 +66,17 @@ end
 
 local poolShapes = 6
 local poolBaseMat = "zcblood/pools/blood"
-local poolWetMat = "zcblood/wet/puddle_human"
 local poolMinSize, poolMaxSize = 5, 80
 local poolSizePerMl = 0.6
 local poolSpreadRate, poolSpreadShare = 25, 0.5
 local poolStillSpeed, poolStillTime = 5, 3
 local poolMoveBreak = 64
 local poolDieScale = 100
-local poolAlpha, poolWetAlpha = 255, 225
+local poolAlpha = 255
+local poolLift = 0.2
+local poolEatReach = 0.8
+local poolEatStep = 0.5
+local poolEatVolume = 3
 local poolLife, poolFade = 300, 10
 local poolCap = 160
 local poolFallbackBone = "ValveBiped.Bip01_Spine"
@@ -114,16 +137,15 @@ local function bleedingPos(ent, wounds, arterial)
 end
 
 local function removePool(pool)
-	for _, particle in ipairs(pool.particles) do
-		particle:SetLifeTime(0)
-		particle:SetDieTime(0.05)
-		particle:SetStartSize(0)
-		particle:SetEndSize(0)
-	end
+	local particle = pool.particle
+	particle:SetLifeTime(0)
+	particle:SetDieTime(0.05)
+	particle:SetStartSize(0)
+	particle:SetEndSize(0)
 	pool.dead = true
 end
 
-local function addLayer(emitter, mat, pos, ang, size, alpha, lit)
+local function addLayer(emitter, mat, pos, ang, size, alpha)
 	local particle = emitter:Add(mat, pos)
 	particle:SetStartSize(0)
 	particle:SetEndSize(size)
@@ -132,12 +154,35 @@ local function addLayer(emitter, mat, pos, ang, size, alpha, lit)
 	particle:SetStartAlpha(alpha)
 	particle:SetEndAlpha(alpha)
 	particle:SetAngles(ang)
-	if lit then particle:SetLighting(true) end
+	particle:SetLighting(true)
 	return particle
 end
 
 local function poolRadius(pool)
 	return math.min(math.sqrt(pool.shown) * poolSizePerMl, pool.size)
+end
+
+local function eatStains(pool, radius)
+	local reach = radius * poolEatReach
+	local reachSqr = reach * reach
+	local center = pool.pos
+	local eaten = 0
+
+	for x = math.floor((center.x - reach) / stainCell), math.floor((center.x + reach) / stainCell) do
+		for y = math.floor((center.y - reach) / stainCell), math.floor((center.y + reach) / stainCell) do
+			local list = stains[x .. " " .. y]
+			for i = list and #list or 0, 1, -1 do
+				local pos = list[i]
+				if math.abs(pos.z - center.z) < dropPoolHeight and pos:DistToSqr(center) < reachSqr then
+					table_remove(list, i)
+					eaten = eaten + 1
+				end
+			end
+		end
+	end
+
+	stainCount = stainCount - eaten
+	pool.volume = pool.volume + eaten * poolEatVolume
 end
 
 local function poolAt(pos)
@@ -161,13 +206,12 @@ local function startPool(ent, from)
 
 	local emitter = ParticleEmitter(trace.HitPos, true)
 	local shape = math.random(poolShapes)
-	local base = addLayer(emitter, poolBaseMat .. shape, trace.HitPos + trace.HitNormal * 0.1, ang, size, poolAlpha, true)
-	local wet = addLayer(emitter, poolWetMat .. shape, trace.HitPos + trace.HitNormal * 0.2, ang, size, poolWetAlpha)
+	local particle = addLayer(emitter, poolBaseMat .. shape, trace.HitPos + trace.HitNormal * poolLift, ang, size, poolAlpha)
 	emitter:Finish()
 
 	if #pools >= poolCap then removePool(table_remove(pools, 1)) end
 
-	local pool = {particles = {base, wet}, pos = trace.HitPos, size = size, volume = 0, shown = 0, grown = CurTime()}
+	local pool = {particle = particle, pos = trace.HitPos, size = size, volume = 0, shown = 0, grown = CurTime(), ate = 0}
 	pools[#pools + 1] = pool
 	return pool
 end
@@ -306,13 +350,17 @@ local function holdPools(dt)
 			local frac = math.min(math.sqrt(pool.shown) * poolSizePerMl / pool.size, 0.999)
 			local fade = age > poolLife and 1 - (age - poolLife) / poolFade or 1
 
-			for n, particle in ipairs(pool.particles) do
-				particle:SetLifeTime(frac * poolDieScale)
-				if fade < 1 then
-					local alpha = (n == 1 and poolAlpha or poolWetAlpha) * fade
-					particle:SetStartAlpha(alpha)
-					particle:SetEndAlpha(alpha)
-				end
+			local particle = pool.particle
+			particle:SetLifeTime(frac * poolDieScale)
+			if fade < 1 then
+				particle:SetStartAlpha(poolAlpha * fade)
+				particle:SetEndAlpha(poolAlpha * fade)
+			end
+
+			local radius = poolRadius(pool)
+			if radius - pool.ate >= poolEatStep then
+				pool.ate = radius
+				eatStains(pool, radius)
 			end
 		end
 	end
@@ -454,6 +502,7 @@ local function clearBlood()
 	tracking = {}
 	landings = {}
 	spots, spotCount = {}, 0
+	stains, stainCount = {}, 0
 	floorPrints = {}
 
 	for _, ply in player.Iterator() do

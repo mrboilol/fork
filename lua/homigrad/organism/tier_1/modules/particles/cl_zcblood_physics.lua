@@ -57,16 +57,18 @@ end
 local mat_huy = Material("effects/blood_core")
 local lightcolor = Color(0, 0, 0, 255)
 local streamColor = Color(0, 0, 0, 255)
-local glossColor = Color(0, 0, 0, 255)
 local arterialTint = {175, 12, 8}
 local venousTint = {95, 5, 4}
-local glossTint = {255, 150, 140}
-local glossAlpha = 120
 local streamWidth = {arterial = 1.7, venous = 1}
 local streamMinLength = 0.6
 local streamLink = 9
 local streamLookback = 4
 local runWidth = 0.7
+local streakThinLength = 6
+local streakMinWidth = 0.55
+local lightRefresh = 0.2
+local maxStep = 0.1
+local lastStep
 
 local function tint(col, rgb, light, alpha)
 	col.r = math.min(rgb[1] * light[1], 255)
@@ -76,7 +78,7 @@ local function tint(col, rgb, light, alpha)
 	return col
 end
 
-function ZCBlood.DrawDrops(anim_pos)
+function ZCBlood.DrawDrops()
 	local drawDistance = GetConVar("hg_blood_draw_distance")
 	local int = drawDistance and drawDistance:GetInt() or 1024
 	local dstsqr = int * int
@@ -84,16 +86,22 @@ function ZCBlood.DrawDrops(anim_pos)
 	local fwd = EyeAngles():Forward()
 	local recent = {}
 	local linkSqr = streamLink * streamLink
+	local time = CurTime()
 
 	for i = 1, #hg.bloodparticles1 do
 		local part = hg.bloodparticles1[i]
 		if not part or part.hidden then continue end
 
-		local pos = LerpVector(anim_pos, part[2], part[1])
+		local pos = part[2]
 		local toPart = pos - eye
 		if toPart:Dot(fwd) < -16 or toPart:LengthSqr() > dstsqr then continue end
 
-		local light = render.GetLightColor(pos) + render.ComputeLighting(pos, vector_up) + render.ComputeDynamicLighting(pos, vector_up)
+		local light = part.light
+		if not light or time >= part.nextLight then
+			light = render.GetLightColor(pos) + render.ComputeLighting(pos, vector_up) + render.ComputeDynamicLighting(pos, vector_up)
+			part.light = light
+			part.nextLight = time + lightRefresh * math.Rand(0.75, 1.25)
+		end
 
 		if part.kishki then
 			render_SetMaterial(part[4])
@@ -103,18 +111,18 @@ function ZCBlood.DrawDrops(anim_pos)
 		end
 
 		local col = tint(streamColor, part.artery and arterialTint or venousTint, light)
-		local gloss = tint(glossColor, glossTint, light, glossAlpha)
 		local width = (part.artery and streamWidth.arterial or streamWidth.venous) * math.Clamp((part[5] or 2) / 2, 0.6, 1.5)
 		if part.run then width = width * runWidth end
 
-		local streak = (part[2] - part[1]) * 0.5
-		if streak:LengthSqr() < streamMinLength * streamMinLength then
-			streak = streak:LengthSqr() > 0 and streak:GetNormalized() * streamMinLength or vector_up * streamMinLength
+		local streak = pos - part[1]
+		local length = streak:Length()
+		if length < streamMinLength * 2 then
+			streak = length > 0 and streak * (streamMinLength * 2 / length) or vector_up * (streamMinLength * 2)
 		end
-		local tail, head = pos - streak, pos + streak
+		local thin = length > streakThinLength and math.max(math.sqrt(streakThinLength / length), streakMinWidth) or 1
 
 		render_SetMaterial(mat_huy)
-		render_DrawBeam(tail, head, width, 0, 1, col)
+		render_DrawBeam(pos - streak, pos, width * thin, 0, 1, col)
 
 		if not part.run then
 			local owner = part.owner or part
@@ -135,17 +143,14 @@ function ZCBlood.DrawDrops(anim_pos)
 
 			if best then
 				render_DrawBeam(best.pos, pos, (best.width + width) * 0.45, 0, 1, col)
-				render_DrawBeam(best.pos, pos, (best.width + width) * 0.12, 0, 1, gloss)
 			end
 
 			chain[#chain + 1] = {pos = pos, width = width, artery = part.artery}
 		end
-
-		render_DrawBeam(tail, head, width * 0.3, 0, 1, gloss)
 	end
 end
 
-local dropDrag = 0.003
+local dropDrag = 0.0015
 local ceilingZ = -0.3
 local splashSpeed = 220
 local splashCount = 3
@@ -232,9 +237,12 @@ local function stepRun(part, mul)
 	return run.left > 0
 end
 
-function ZCBlood.Physics(mul)
+function ZCBlood.Physics(interval)
 	local grav = math.max(gravity:GetFloat(), 0)
 	local time = CurTime()
+	local mul = math.Clamp(time - (lastStep or time - interval), 0, maxStep)
+	lastStep = time
+	if mul <= 0 then return end
 
 	for i = #hg.bloodparticles1, 1, -1 do
 		local part = hg.bloodparticles1[i]

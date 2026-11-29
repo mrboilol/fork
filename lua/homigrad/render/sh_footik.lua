@@ -180,16 +180,11 @@ local function applyMatrix(ent, bone, matrix)
 	local original = ent:GetBoneMatrix(bone)
 	local inverse = original and original:GetInverse()
 	if not inverse then return end
-	local transform = matrix * inverse
-	local function moveChildren(parent)
-		for _, child in ipairs(ent:GetChildBones(parent)) do
-			local childMatrix = ent:GetBoneMatrix(child)
-			if childMatrix then ent.matrices[child] = transform * childMatrix end
-			moveChildren(child)
-		end
-	end
-	moveChildren(bone)
+	local edits = ent.edits
+	local count = #edits + 1
+	edits[count] = {bone = bone, transform = matrix * inverse}
 	ent.matrices[bone] = matrix
+	ent.applied[bone] = count
 end
 
 local function getBones(ply)
@@ -1385,26 +1380,58 @@ function hg.CaptureIKPose(ent)
 	ent.hg_IKPose = {frame = FrameNumber(), origin = ent:GetPos(), model = ent:GetModel(), matrices = matrices}
 end
 
+local serverPose = {chains = {}}
+serverPose.__index = serverPose
+
+function serverPose:GetBoneChain(bone)
+	local chains = self.chains[self.model]
+	if not chains then
+		chains = {}
+		self.chains[self.model] = chains
+	end
+	local chain = chains[bone]
+	if not chain then
+		chain = {}
+		local current = bone
+		while current and current >= 0 and not chain[current] do
+			chain[current] = true
+			current = self.ply:GetBoneParent(current)
+		end
+		chains[bone] = chain
+	end
+	return chain
+end
+
+function serverPose:GetBoneMatrix(bone)
+	local matrix = self.matrices[bone]
+	if not matrix then
+		local original = self.ply:GetBoneMatrix(bone)
+		if not original then return end
+		matrix = Matrix(original)
+		self.matrices[bone] = matrix
+		self.applied[bone] = 0
+	end
+	local edits = self.edits
+	local count = #edits
+	local applied = self.applied[bone]
+	if applied < count then
+		local chain = self:GetBoneChain(bone)
+		for i = applied + 1, count do
+			local edit = edits[i]
+			if chain[edit.bone] then matrix = edit.transform * matrix end
+		end
+		self.matrices[bone] = matrix
+		self.applied[bone] = count
+	end
+	return matrix
+end
+
 local function updateServerPose(ply)
 	local origin = ply:GetPos()
 	local pose = ply.hg_IKPose
 	if pose and pose.frame == FrameNumber() and pose.model == ply:GetModel() and pose.origin:DistToSqr(origin) < 0.0001 then return pose end
 	if ply.SetupBones then ply:SetupBones() end
-	pose = {frame = FrameNumber(), origin = origin, model = ply:GetModel(), matrices = {}}
-	function pose:GetBoneMatrix(bone)
-		local matrix = self.matrices[bone]
-		if not matrix then
-			local original = ply:GetBoneMatrix(bone)
-			if original then
-				matrix = Matrix(original)
-				self.matrices[bone] = matrix
-			end
-		end
-		return matrix
-	end
-	function pose:GetChildBones(bone)
-		return ply:GetChildBones(bone)
-	end
+	pose = setmetatable({ply = ply, frame = FrameNumber(), origin = origin, model = ply:GetModel(), matrices = {}, applied = {}, edits = {}}, serverPose)
 	ply.hg_IKPose = pose
 	hg.FootIK(pose, ply)
 	return pose
@@ -1428,7 +1455,7 @@ function hg.GetIKBoneMatrix(ent, bone)
 	end
 	local pose = updateServerPose(ent)
 	if pose and pose.frame == FrameNumber() and pose.model == ent:GetModel() and pose.origin:DistToSqr(ent:GetPos()) < 0.0001 then
-		return pose.matrices[bone] or ent:GetBoneMatrix(bone)
+		return pose:GetBoneMatrix(bone) or ent:GetBoneMatrix(bone)
 	end
 	return ent:GetBoneMatrix(bone)
 end
