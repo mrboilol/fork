@@ -64,7 +64,7 @@ if SERVER then
 	local function needsSetting(org, key)
 		if BONE_THRESHOLDS[key] then return (tonumber(org[key]) or 0) >= BONE_THRESHOLDS[key] end
 
-		return hg.IsLimbFractured(org, key)
+		return hg.IsLimbBoneFractured(org, key)
 	end
 
 	local function pickBone(org, bone)
@@ -90,7 +90,7 @@ if SERVER then
 			if step.kind == "muscle" then
 				muscle = math.max(muscle - step.heal, 0)
 			else
-				soft = soft - math.min(step.heal, SoftTissue.Get(org, step.kind, limb))
+				soft = soft - math.min(step.heal, SoftTissue.GetHealable(org, step.kind, limb))
 			end
 		end
 
@@ -106,7 +106,7 @@ if SERVER then
 		local weights = SimpleHealth.Config.damage.limbHealth
 		local best, bestGain = nil, 0
 		for _, limb in ipairs(hg.SoftTissue.LIMBS) do
-			local gain = (math.min(hg.SoftTissue.Get(org, "brute", limb), amounts.brute)
+			local gain = (math.min(hg.SoftTissue.GetHealable(org, "brute", limb), amounts.brute)
 				+ math.min(hg.SoftTissue.Get(org, "burn", limb), amounts.burn)) * (weights[limb] or 1)
 			if gain > bestGain then best, bestGain = limb, gain end
 		end

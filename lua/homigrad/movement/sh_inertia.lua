@@ -916,7 +916,7 @@ hook.Add("PlayerSpawn", "HG/Movement/SurfaceTraction", resetSurfaceFriction)
 			ply.eyeAnglesOld = eyeAngles
 
 			local slipChance = ply.GetTraitMultiplier and ply:GetTraitMultiplier("slip_chance", 1) or 1
-			if (velLen > 200 and math.Rand(0, 1) < slipChance and (math.random(150) == 1 or cosine <= 0.99)) then
+			if (velLen > 200 and math.Rand(0, 1) < slipChance and (math.random(500) == 1 or cosine <= 0.97)) then
 				local b1 = ply:TranslateBoneToPhysBone(ply:LookupBone("ValveBiped.Bip01_L_Calf"))
 				local phys1 = hg.IdealMassPlayer["ValveBiped.Bip01_L_Calf"]
 

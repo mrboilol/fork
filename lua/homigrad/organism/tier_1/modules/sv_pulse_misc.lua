@@ -1,10 +1,6 @@
 local max = math.max
 local Clamp = math.Clamp
 
-local function getLowPulseSeverity(pulse)
-	return Clamp((70 - max(tonumber(pulse) or 0, 0)) / 70, 0, 1)
-end
-
 local ADRENALINE_OVERDOSE_START = 4
 local ADRENALINE_DIZZY_START = 3.5
 local ADRENALINE_SLIGHT_DIZZY = 0.3
@@ -20,12 +16,10 @@ local SYNCOPE_FIGHT_MUL = 0.5
 
 local ENCLOSURE_SAMPLE_INTERVAL = 2
 local ENCLOSURE_TRACE_LEN = 32768
-local ENCLOSURE_INDOOR_COLD = 0.35
-local ENCLOSURE_ROCK_COLD = 1.9
 local ENCLOSURE_ROCK_FULL = 768
 local ALTITUDE_COLD_START = 400
-local ALTITUDE_HEIGHT_COLD = 0.004
-local ALTITUDE_HEIGHT_COLD_MAX = 12
+local ALTITUDE_HEIGHT_COLD = 0.008
+local ALTITUDE_HEIGHT_COLD_MAX = 24
 local ALTITUDE_DEPTH_COLD = 0.003
 local ALTITUDE_DEPTH_COLD_MAX = 6
 local enclosureUp =Vector(0, 0, ENCLOSURE_TRACE_LEN)
@@ -53,15 +47,15 @@ local function measureOverheadRock(start)
 	return rock, enclosed
 end
 
-local function getEnclosureCold(ent)
+local function getShelterRock(ent)
 	local now = CurTime()
-	if (ent.hgEnclosureColdNext or 0) > now then return ent.hgEnclosureCold or 0 end
-	ent.hgEnclosureColdNext = now + ENCLOSURE_SAMPLE_INTERVAL
+	if (ent.hgShelterNext or 0) > now then return ent.hgShelterRock end
+	ent.hgShelterNext = now + ENCLOSURE_SAMPLE_INTERVAL
 
 	local rock, enclosed = measureOverheadRock(ent:WorldSpaceCenter())
-	local cold = enclosed and ENCLOSURE_INDOOR_COLD + Clamp(rock / ENCLOSURE_ROCK_FULL, 0, 1) * ENCLOSURE_ROCK_COLD or 0
-	ent.hgEnclosureCold = cold
-	return cold
+	ent.hgShelterRock = enclosed and Clamp(rock / ENCLOSURE_ROCK_FULL, 0, 1) or nil
+
+	return ent.hgShelterRock
 end
 
 local hypertensionCrisisThoughts = {
@@ -212,9 +206,64 @@ function hg.organism.UpdateFear(owner, org, timeValue)
 	org.fearadd = math.Approach(org.fearadd, 1, fearGainRate)
 end
 
-local TEMPERATURE_SHIFT_TIME = 15
+local BLOOD_COLD = {start = 4000, full = 2000, drop = 5.7, perSecond = 0.015, clothingFull = 0.5, classFull = 25, warmRange = 6, heartHeatFade = 4}
+local HYPERTHERMIA = {gain = 0.012, shed = 0.012, shelterShed = 0.025, waterShed = 0.08, waterCooling = 2, clothingShield = 0.6}
 local FIRE_TEMPERATURE = 43
 local FIRE_HEAT_PER_SECOND = 0.25
+local NORMAL_TEMPERATURE = 36.7
+local WEATHER = {default = 22, bodySafe = 37.8, heatPerDegree = 0.15, heatMax = 4, windCover = 4, waterPenalty = 6}
+local SHELTER = {temp = 22, blend = 0.75, rockDrop = 3}
+local COLD_CURVE = {
+	{ambient = -40, body = 20, cool = 0.07, drain = 5},
+	{ambient = -17.8, body = 22, cool = 0.035, drain = 3},
+	{ambient = 4.4, body = 29, cool = 0.008, drain = 1},
+	{ambient = 10, body = 33.5, cool = 0.004, drain = 0.7},
+	{ambient = 18.3, body = 35.4, cool = 0.0025, drain = 0.4},
+	{ambient = 21, body = NORMAL_TEMPERATURE, cool = 0.002, drain = 0.25},
+}
+local COMFORT_AMBIENT = COLD_CURVE[#COLD_CURVE].ambient
+local HEAT_BUFFER = {max = 180, gain = 2, fireGain = 6, waterDrainMul = 2}
+local REWARM = {perSecond = 0.025, insulationGain = 1, warmGain = 1, warmRange = 16}
+local BODY_WARMTH = {heart = 3, demand = 4, demandMax = 5, shiver = 2, starve = 4}
+local CLASS_WARMTH = {Gordon = 45, furry = 35, Combine = 35, Metrocop = 25}
+
+local function getWeatherTemperature()
+	if not (StormFox2 and StormFox2.Loaded and StormFox2.Setting.SFEnabled()) then return end
+
+	return StormFox2.Temperature.Get()
+end
+
+local FIRE_WARMTH = {
+	radius = 450,
+	interval = 1,
+	proximityGain = 2,
+	baseStrength = 0.45,
+	strengthGain = 2,
+	coverGain = 1.5,
+	ambient = 28,
+	heatPerSecond = 0.12,
+}
+local CLOTHING = {degrees = 24, wetKeep = 0.3, coolSlow = 0.4}
+local FIRE_CLASSES = {vfire = true, entityflame = true}
+
+local function getFireWarmth(ent)
+	local now = CurTime()
+	if (ent.hgFireWarmthNext or 0) > now then return ent.hgFireWarmth or 0 end
+	ent.hgFireWarmthNext = now + FIRE_WARMTH.interval
+
+	local pos = ent:WorldSpaceCenter()
+	local best = 0
+	for _, fire in ipairs(ents.FindInSphere(pos, FIRE_WARMTH.radius)) do
+		if not FIRE_CLASSES[fire:GetClass()] or fire:GetParent() == ent then continue end
+		local proximity = Clamp((1 - pos:Distance(fire:GetPos()) / FIRE_WARMTH.radius) * FIRE_WARMTH.proximityGain, 0, 1)
+		local life = (fire.life or 0) / (vFireMaxLife or 1)
+		local strength = Clamp(FIRE_WARMTH.baseStrength + life * FIRE_WARMTH.strengthGain, 0, 1)
+		best = max(best, proximity * strength)
+	end
+	ent.hgFireWarmth = best
+
+	return best
+end
 
 local function isBurning(owner)
 	if not IsValid(owner) then return false end
@@ -224,48 +273,130 @@ local function isBurning(owner)
 	return IsValid(character) and character:IsOnFire()
 end
 
+local function sampleColdCurve(ambient)
+	local low = COLD_CURVE[1]
+	if ambient <= low.ambient then return low.body, low.cool, low.drain end
+
+	for i = 2, #COLD_CURVE do
+		local high = COLD_CURVE[i]
+		if ambient <= high.ambient then
+			local k = (ambient - low.ambient) / (high.ambient - low.ambient)
+			return Lerp(k, low.body, high.body), Lerp(k, low.cool, high.cool), Lerp(k, low.drain, high.drain)
+		end
+		low = high
+	end
+
+	return low.body, low.cool, low.drain
+end
+
+local function getClassWarmth(owner)
+	local class = owner.PlayerClassName
+	if class == "Gordon" and not (owner.GetNetVar and owner:GetNetVar("HEVSuit")) then return 0 end
+
+	return CLASS_WARMTH[class] or 0
+end
+
+local function getExposure(owner, character, insulation)
+	local weather = getWeatherTemperature()
+	local ambient = weather or WEATHER.default
+	local seaLevelSet = ZCityWind and ZCityWind.Config and (ZCityWind.Config.MapSeaLevelZ or 0) ~= 0
+	local altitude = seaLevelSet and ZCityWind.GetGameplayAltitude and ZCityWind.GetGameplayAltitude(owner:GetPos().z) or 0
+	local rock = getShelterRock(character)
+	local inWind = false
+	if rock then
+		local depthCold = Clamp(-altitude * ALTITUDE_DEPTH_COLD, 0, ALTITUDE_DEPTH_COLD_MAX)
+		local shelterTemp = SHELTER.temp - rock * SHELTER.rockDrop - depthCold
+		ambient = max(ambient, Lerp(SHELTER.blend, ambient, shelterTemp))
+	else
+		ambient = ambient - Clamp((altitude - ALTITUDE_COLD_START) * ALTITUDE_HEIGHT_COLD, 0, ALTITUDE_HEIGHT_COLD_MAX)
+		inWind = weather ~= nil and StormFox2.Wind.IsEntityInWind(character)
+		if weather and not inWind then ambient = ambient + WEATHER.windCover end
+	end
+
+	local submerged = character:WaterLevel() >= 2
+	if submerged and weather then ambient = math.min(ambient, weather - WEATHER.waterPenalty) end
+
+	local fireWarmth = submerged and 0 or getFireWarmth(character)
+	local fireCover = math.min(fireWarmth * FIRE_WARMTH.coverGain, 1)
+	ambient = Lerp(fireCover, ambient, max(ambient, FIRE_WARMTH.ambient))
+	ambient = ambient + insulation * CLOTHING.degrees * (submerged and CLOTHING.wetKeep or 1) + getClassWarmth(owner)
+
+	local outdoorHeat = 0
+	if inWind and not submerged then
+		outdoorHeat = Clamp((weather - WEATHER.bodySafe) * WEATHER.heatPerDegree, 0, WEATHER.heatMax)
+			* (1 - insulation * HYPERTHERMIA.clothingShield)
+	end
+
+	return ambient, fireWarmth, submerged, outdoorHeat, rock ~= nil
+end
+
 function hg.organism.UpdateBodyTemperature(owner, org, timeValue)
 	local heartbeat = org.heartstop and 0 or (tonumber(org.heartbeat) or 70)
-	local lowPulseCold = Clamp(getLowPulseSeverity(org.pulse) / (55 / 70), 0, 1) * (1 - Clamp((heartbeat - 110) / 60, 0, 1) * 0.6)
-	local temperature = tonumber(org.temperature) or 36.7
+	local bloodLoss = org.heartstop and 1 or Clamp((BLOOD_COLD.start - (tonumber(org.blood) or 5000)) / (BLOOD_COLD.start - BLOOD_COLD.full), 0, 1)
+	local insulation = IsValid(owner) and hg.GetClothingInsulation and hg.GetClothingInsulation(owner) or 0
+	local temperature = tonumber(org.temperature) or NORMAL_TEMPERATURE
 	local fever = tonumber(org.fever) or 0
-	local heartHeat = Clamp((heartbeat - 100) / 80, 0, 1)
+	local thermalHeartRate = (tonumber(org.feverHeartRate) or 0) + 100 * Clamp((temperature - 40) / 2, 0, 1)
+	local heartHeat = Clamp((heartbeat - thermalHeartRate - 100) / 80, 0, 1) * Clamp(1 - bloodLoss * BLOOD_COLD.heartHeatFade, 0, 1)
 	local shiver = org.otrub and 0 or Clamp((35.5 - temperature) / 2.5, 0, 1) * (1 - Clamp((32 - temperature) / 4, 0, 1))
 	local fuel = Clamp(tonumber(org.metabolicFuel) or 1, 0, 1)
-	local heat = (0.3 + heartHeat * 1.5 + Clamp(((tonumber(org.metabolicDemand) or 1) - 1) * 1.5, 0, 2) + shiver * 1.2 + max(fever, 0) * 0.5) * fuel
+	local demand = tonumber(org.metabolicDemand) or 1
+	local heat = (0.3 + heartHeat * 1.5 + Clamp((demand - 1) * 1.5, 0, 2) + shiver * 1.2 + max(fever, 0) * 0.5) * fuel
 	org.heatProduction = heat
 	org.shivering = shiver
-	local needed_temp = math.min(36.7 - lowPulseCold * 5.7, org.lowBloodTemperatureTarget or 36.7) + (fever + heartHeat * 0.8) * fuel - (1 - fuel) * 2
+
+	local ambient, fireWarmth, submerged, outdoorHeat, indoors = COMFORT_AMBIENT, 0, false, 0, false
 	if IsValid(owner) then
 		local character = hg.GetCurrentCharacter(owner)
 		if not IsValid(character) then character = owner end
-		local envCold = getEnclosureCold(character)
-		local altitude = ZCityWind and ZCityWind.GetGameplayAltitude and ZCityWind.GetGameplayAltitude(owner:GetPos().z) or 0
-		local depthCold = envCold > 0 and Clamp(-altitude * ALTITUDE_DEPTH_COLD, 0, ALTITUDE_DEPTH_COLD_MAX) or 0
-		local heightCold = envCold > 0 and 0 or Clamp((altitude - ALTITUDE_COLD_START) * ALTITUDE_HEIGHT_COLD, 0, ALTITUDE_HEIGHT_COLD_MAX)
-		envCold = envCold + depthCold + heightCold
-		if envCold > 0 then needed_temp = math.min(needed_temp, 36.7 - max(envCold - heat, 0)) end
+		ambient, fireWarmth, submerged, outdoorHeat, indoors = getExposure(owner, character, insulation)
 	end
-	if StormFox2 and StormFox2.Loaded and StormFox2.Setting.SFEnabled() and IsValid(owner) then
-		local character = hg.GetCurrentCharacter(owner)
-		if not IsValid(character) then character = owner end
-		local inWater = character:WaterLevel() > 0
-		if inWater or StormFox2.Wind.IsEntityInWind(character) then
-			local cold = math.max(10 - StormFox2.Temperature.Get(), 0)
-			needed_temp = math.min(needed_temp, math.max(20, 36.7 - max(cold * (inWater and 0.4 or 0.25) - heat * (inWater and 0.5 or 1), 0)))
+	ambient = ambient + heartHeat * BODY_WARMTH.heart + Clamp((demand - 1) * BODY_WARMTH.demand, 0, BODY_WARMTH.demandMax)
+		+ shiver * BODY_WARMTH.shiver - (1 - fuel) * BODY_WARMTH.starve
+
+	local shield = math.min(fireWarmth * FIRE_WARMTH.coverGain, 1)
+	if not org.heartstop then
+		local warmDay = Clamp(((getWeatherTemperature() or WEATHER.default) - WEATHER.default) / BLOOD_COLD.warmRange, 0, 1)
+		local classCover = IsValid(owner) and Clamp(getClassWarmth(owner) / BLOOD_COLD.classFull, 0, 1) or 0
+		shield = max(shield, indoors and 1 or 0, Clamp(insulation / BLOOD_COLD.clothingFull, 0, 1), warmDay, classCover)
+	end
+	local circulationDrop = bloodLoss * BLOOD_COLD.drop * (1 - shield)
+	local chilled = ambient < COMFORT_AMBIENT
+	local coldTarget, coolPerSecond, bufferDrain = sampleColdCurve(ambient)
+	local needed_temp = math.min(NORMAL_TEMPERATURE - circulationDrop, org.lowBloodTemperatureTarget or NORMAL_TEMPERATURE)
+		+ (fever + heartHeat * 0.8) * fuel + outdoorHeat
+	if chilled then needed_temp = math.min(needed_temp, coldTarget + fever * fuel) end
+	if submerged and needed_temp > NORMAL_TEMPERATURE then
+		needed_temp = max(NORMAL_TEMPERATURE, needed_temp - HYPERTHERMIA.waterCooling)
+	end
+
+	local bufferChange = chilled and -bufferDrain * (submerged and HEAT_BUFFER.waterDrainMul or 1) or HEAT_BUFFER.gain
+	bufferChange = bufferChange + HEAT_BUFFER.fireGain * fireWarmth
+	org.heatbuff = Clamp((org.heatbuff or HEAT_BUFFER.max) + bufferChange * timeValue, 0, HEAT_BUFFER.max)
+	if org.heatbuff > 0 and circulationDrop <= 0 then
+		needed_temp = max(needed_temp, math.min(temperature, NORMAL_TEMPERATURE))
+	end
+
+	local changeRate = timeValue * HYPERTHERMIA.gain
+	if temperature < needed_temp then
+		if temperature < NORMAL_TEMPERATURE then
+			local warmBoost = Clamp((ambient - COMFORT_AMBIENT) / REWARM.warmRange, 0, 1) * REWARM.warmGain
+			changeRate = timeValue * REWARM.perSecond * (1 + insulation * REWARM.insulationGain) * (1 + warmBoost)
+			changeRate = max(changeRate, timeValue * FIRE_WARMTH.heatPerSecond * fireWarmth)
 		end
+	elseif temperature > NORMAL_TEMPERATURE then
+		local shed = submerged and HYPERTHERMIA.waterShed or indoors and HYPERTHERMIA.shelterShed or HYPERTHERMIA.shed
+		changeRate = timeValue * shed
+	else
+		local perSecond = chilled and coolPerSecond or BLOOD_COLD.perSecond
+		if temperature > NORMAL_TEMPERATURE - circulationDrop then perSecond = max(perSecond, BLOOD_COLD.perSecond) end
+		changeRate = timeValue * perSecond * (1 - insulation * CLOTHING.coolSlow)
+		changeRate = hook.Run("ZC_BodyTemperature", owner, org, timeValue, changeRate, 1, 1) or changeRate
 	end
-	local changeRate = timeValue / TEMPERATURE_SHIFT_TIME
-	changeRate = changeRate * (org.temperature < needed_temp and math.Clamp(org.heatbuff / 60, 1, 2) or 1)
-	local equipmentChangeRate = hook.Run("ZC_BodyTemperature", owner, org, timeValue, changeRate, 1, 1)
-	changeRate = equipmentChangeRate or changeRate
 	if isBurning(owner) then
 		needed_temp = max(needed_temp, FIRE_TEMPERATURE)
 		changeRate = max(changeRate, timeValue * FIRE_HEAT_PER_SECOND)
 	end
-	if math.abs(org.tempchanging) < changeRate then
-		org.temperature = math.Approach(org.temperature, needed_temp, changeRate)
-	else
-		org.needed_temp = needed_temp
-	end
+	org.needed_temp = needed_temp
+	org.temperature = math.Approach(temperature, needed_temp, changeRate)
 end

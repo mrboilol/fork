@@ -963,6 +963,7 @@ function SWEP:Think()
 
         if self:GetFists() and (owner:KeyDown(IN_ATTACK2) or (self.ForceBlockUntil or 0) > CurTime()) and (self:GetNextSecondaryFire() < CurTime()) and owner.PlayerClassName ~= "sc_infiltrator" and hg.HasUsableArm(owner.organism) and not owner:KeyDown(IN_USE) and not self.Charging and (self.SpecialAttackUntil or 0) <= CurTime() and (self.ShoveEnd or 0) <= CurTime() then
 		self:SetNextPrimaryFire(CurTime() + .5)
+		if not self:GetBlocking() then self:SetStartedBlocking(CurTime()) end
 		self:SetBlocking(true)
 	else
 		self:SetBlocking(false)

@@ -20,21 +20,33 @@ end)
 
 local stack, stackCount = {}, 0
 local maxSpotLayers = 12
+local floorZ = 0.7
 
-local function decalBlood(pos, normal, trace, artery, owner, quiet)
-	if quiet then
-		util.Decal(artery and "Arterial.Blood21" or "Normal.Blood21", pos + normal, pos - normal, owner)
-		return
-	end
-
+local function stackLayer(pos)
 	stackCount = stackCount + 1
 	if stackCount > 40000 then stack, stackCount = {}, 0 end
 
 	local key = math.Round(pos[1]) .. " " .. math.Round(pos[2]) .. " " .. math.Round(pos[3])
 	local count = (stack[key] or 0) + 1
 	stack[key] = count
+	return count
+end
 
-	if count < maxSpotLayers then
+local function decalBlood(pos, normal, trace, part, quiet)
+	local artery, owner = part.artery, part.owner
+	if quiet then
+		util.Decal(artery and "Arterial.Blood21" or "Normal.Blood21", pos + normal, pos - normal, owner)
+		return
+	end
+
+	local count
+	if trace.HitWorld and normal.z >= floorZ then
+		count = not ZCBlood.LandDrop(pos, part.volume or 1, owner) and 1
+	else
+		count = stackLayer(pos)
+	end
+
+	if count and count < maxSpotLayers then
 		local tier = math.Clamp(artery and count or count + math_random(0, 2), 1, 5)
 		util.Decal((artery and "Arterial.Blood2" or "Normal.Blood2") .. tier, pos + normal, pos - normal, owner)
 	end
@@ -134,7 +146,6 @@ function ZCBlood.DrawDrops(anim_pos)
 end
 
 local dropDrag = 0.003
-local floorZ = 0.7
 local ceilingZ = -0.3
 local splashSpeed = 220
 local splashCount = 3
@@ -190,7 +201,7 @@ local function stepRun(part, mul)
 	tr.collisiongroup = COLLISION_GROUP_WORLD
 	local ahead = util_TraceLine(tr)
 	if ahead.Hit and ahead.HitNormal.z >= floorZ then
-		decalBlood(ahead.HitPos, ahead.HitNormal, ahead, part.artery, part.owner)
+		decalBlood(ahead.HitPos, ahead.HitNormal, ahead, part)
 		return false
 	end
 
@@ -215,7 +226,7 @@ local function stepRun(part, mul)
 	run.trail = run.trail + moved
 	if run.trail >= runTrailStep then
 		run.trail = 0
-		decalBlood(wall.HitPos, wall.HitNormal, wall, part.artery, part.owner, true)
+		decalBlood(wall.HitPos, wall.HitNormal, wall, part, true)
 	end
 
 	return run.left > 0
@@ -287,10 +298,10 @@ function ZCBlood.Physics(mul)
 			splash(part, hitPos, normal, speed)
 
 			if normal.z >= floorZ or normal.z <= ceilingZ or part.kishki then
-				decalBlood(hitPos, normal, result, part.artery, part.owner)
+				decalBlood(hitPos, normal, result, part)
 				table_remove(hg.bloodparticles1, i)
 			else
-				decalBlood(hitPos, normal, result, part.artery, part.owner)
+				decalBlood(hitPos, normal, result, part)
 				startRun(part, hitPos, normal)
 			end
 
@@ -299,13 +310,13 @@ function ZCBlood.Physics(mul)
 
 		if (part.nextput or 0) < time then
 			part.nextput = time + 1
-			decalBlood(hitPos, normal, result, part.artery, part.owner)
+			decalBlood(hitPos, normal, result, part)
 		end
 
 		vel:Sub(normal * vel:Dot(normal))
 		vel:Mul(bodyGrip)
 		if vel:LengthSqr() < bodyRest * bodyRest then
-			decalBlood(hitPos, normal, result, part.artery, part.owner)
+			decalBlood(hitPos, normal, result, part)
 			table_remove(hg.bloodparticles1, i)
 			continue
 		end

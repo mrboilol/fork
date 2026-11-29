@@ -65,7 +65,7 @@ function hg.organism.ApplyBandageBoneTreatment(org, key, amount, splinting)
 	if not org or not key then return 0 end
 	local isLimb = key == "lleg" or key == "rleg" or key == "larm" or key == "rarm"
 	if isLimb then hg.organism.SyncLimbSegments(org, key) end
-	if isLimb and not splinting and hg.IsLimbFractured(org, key)
+	if isLimb and not splinting and hg.IsLimbBoneFractured(org, key)
 		and not (hg.IsLimbSplinted and IsValid(org.owner) and hg.IsLimbSplinted(org.owner, key)) then
 		return 0
 	end
@@ -80,7 +80,7 @@ function hg.organism.ApplyBandageBoneTreatment(org, key, amount, splinting)
 		target = current >= 1 and 0.99 or math.max(current - (amount or 0.25), 0)
 		org.bandagedchest = true
 	else
-		target = isLimb and hg.IsLimbFractured(org, key) and current * 0.99 or current >= 1 and 0.99 or math.max(current - (amount or 0.25), 0)
+		target = isLimb and hg.IsLimbBoneFractured(org, key) and current * 0.99 or current >= 1 and 0.99 or math.max(current - (amount or 0.25), 0)
 	end
 
 	org[key] = target
@@ -284,7 +284,7 @@ local function limbBleed(org, limb)
 end
 
 Medicine.Measures = {
-	brute = function(org, limb) return SoftTissue.Get(org, "brute", limb) end,
+	brute = function(org, limb) return SoftTissue.GetHealable(org, "brute", limb) end,
 	burn = function(org, limb) return SoftTissue.Get(org, "burn", limb) end,
 	muscle = function(org, limb) return SoftTissue.GetMuscle(org, limb) end,
 	bleeding = limbBleed,

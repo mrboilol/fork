@@ -198,8 +198,12 @@ hook.Add("HUDPaint", "HG_MoodleBase", function()
 	if hg.HudEdit and hg.HudEdit.Offset then offsetX, offsetY = hg.HudEdit.Offset("moodles") end
 
 	local startY = ScrH() * layout.y + offsetY
-	local limitY = ScrH() - layout.bottomMargin
-	local x, y, columnW = layout.x + offsetX, startY, 0
+	local startX = layout.x + offsetX
+	local scale = hg.HudEdit and hg.HudEdit.Scale and hg.HudEdit.Scale("moodles") or 1
+	local limitY = startY + (ScrH() - layout.bottomMargin - startY) / scale
+	local x, y, columnW = startX, startY, 0
+	local right, bottom = startX, startY
+	local pushed = hg.HudEdit and hg.HudEdit.PushScale and hg.HudEdit.PushScale("moodles", startX, startY)
 
 	for _, entry in ipairs(list) do
 		local _, entryH = measure(entry)
@@ -210,6 +214,12 @@ hook.Add("HUDPaint", "HG_MoodleBase", function()
 
 		local w, h = drawEntry(x, y, entry)
 		columnW = math.max(columnW, w)
+		right, bottom = math.max(right, x + w), math.max(bottom, y + h)
 		y = y + h + layout.gap
+	end
+
+	if pushed then cam.PopModelMatrix() end
+	if hg.HudEdit and hg.HudEdit.Rect then
+		hg.HudEdit.Rect("moodles", startX, startY, (right - startX) * scale, (bottom - startY) * scale)
 	end
 end)

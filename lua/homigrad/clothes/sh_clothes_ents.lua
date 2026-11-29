@@ -20,7 +20,7 @@ local function register()
             Skin = 0,
             Bodygroups = "0000000000000"
         },
-        WarmSave = 0.15
+        WarmSave = 0.5
     },
     suit_coat1 = {
         PrintName = "Black Warm Suit Coat",
@@ -39,7 +39,8 @@ local function register()
             HideSubMaterails = {"models/humans/female/group01/players_sheet"},
             Skin = 0,
             Bodygroups = "0000000000000"
-        }
+        },
+        WarmSave = 0.35
     },
     suit_pants1 = {
         PrintName = "Black Warm Suit Coat Pants",
@@ -58,7 +59,8 @@ local function register()
             HideSubMaterails = {"distac/gloves/pants", "distac/gloves/cross"},
             Skin = 0,
             Bodygroups = "0000000000000"
-        }
+        },
+        WarmSave = 0.25
     },
 
     suit_coat2 = {
@@ -78,7 +80,8 @@ local function register()
             HideSubMaterails = {"models/humans/female/group01/players_sheet"},
             Skin = 0,
             Bodygroups = "0000000000000"
-        }
+        },
+        WarmSave = 0.25
     },
     suit_pants2 = {
         PrintName = "White Suit Coat Pants",
@@ -97,7 +100,8 @@ local function register()
             HideSubMaterails = {"distac/gloves/pants", "distac/gloves/cross"},
             Skin = 0,
             Bodygroups = "0000000000000"
-        }
+        },
+        WarmSave = 0.15
     },
 
     suit_coat3 = {
@@ -117,7 +121,8 @@ local function register()
             HideSubMaterails = {"models/humans/female/group01/players_sheet"},
             Skin = 1,
             Bodygroups = "0000000000000"
-        }
+        },
+        WarmSave = 0.25
     },
     suit_pants3 = {
         PrintName = "Black Suit Coat Pants",
@@ -136,7 +141,8 @@ local function register()
             HideSubMaterails = {"distac/gloves/pants", "distac/gloves/cross"},
             Skin = 1,
             Bodygroups = "0000000000000"
-        }
+        },
+        WarmSave = 0.15
     },
     mountaineering_jacket1 = {
         PrintName = "White Mountaineering jacket",
@@ -158,7 +164,7 @@ local function register()
             Skin = 2,
             Bodygroups = "0000000000000"
         },
-        WarmSave = 0.75
+        WarmSave = 0.8
     },
 
     mountaineering_jacket2 = {
@@ -181,7 +187,7 @@ local function register()
             Skin = 3,
             Bodygroups = "0000000000000"
         },
-        WarmSave = 0.75
+        WarmSave = 0.8
     },
 
 
@@ -251,7 +257,7 @@ local function register()
             Skin = 0,
             Bodygroups = "0000000000000"
         },
-        WarmSave = 0.25
+        WarmSave = 0.45
     },
 
     jacket2 = {
@@ -272,7 +278,7 @@ local function register()
             Skin = 0,
             Bodygroups = "0000000000000"
         },
-        WarmSave = 0.05
+        WarmSave = 0.2
     },
 
     jacket3 = {
@@ -293,7 +299,7 @@ local function register()
             Skin = 0,
             Bodygroups = "0000000000000"
         },
-        WarmSave = 0.07
+        WarmSave = 0.3
     },
 
     jacket4 = {
@@ -314,7 +320,7 @@ local function register()
             Skin = 0,
             Bodygroups = "0000000000000"
         },
-        WarmSave = 0.07
+        WarmSave = 0.3
     },
 
     cargo_pants1 = {
@@ -335,7 +341,7 @@ local function register()
             Skin = 0,
             Bodygroups = "0000000000000"
         },
-        WarmSave = 0.1
+        WarmSave = 0.2
     },
 }
 --ModelSubMaterials = {[""] = ""},

@@ -355,7 +355,7 @@ end )
 painMat = Material("effects/shaders/zb_grain")
 noiseMat = Material("effects/shaders/zb_grainwhite")
 vignetteMat = Material("effects/shaders/zb_vignette")
-local hg_vignette_scale = CreateClientConVar("hg_vignette_scale", "1", true, false, "Tunnel vision / vignette strength multiplier", 0, 1)
+local hg_vignette_scale = CreateClientConVar("hg_vignette_scale", "1", true, false, "lowers vignettes from certain effects like pain0", 0, 1)
 local vignetteJoinTime = 0
 hook.Add("InitPostEntity", "HG_VignetteJoinGrace", function() vignetteJoinTime = CurTime() end)
 local function scaleVignette(value)

@@ -376,7 +376,8 @@ local function nildoy()
 	if hook.Run("HUDShouldDraw", "HGSimpleHealthFace") == false then return end
 
 	local faceConfig = CONFIG.face
-	local size = math.floor(ScrH() * faceConfig.size)
+	local scale = hg.HudEdit and hg.HudEdit.Scale("face") or 1
+	local size = math.floor(ScrH() * faceConfig.size * scale)
 	local x, y = getFaceAnchor(size)
 	if hg.HudEdit then
 		local ox, oy = hg.HudEdit.Offset("face")

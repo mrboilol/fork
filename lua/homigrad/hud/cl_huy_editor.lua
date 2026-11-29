@@ -6,6 +6,8 @@ local SAVE_FILE = "hg_hud_layout.txt"
 local RECT_MAX_AGE = 0.25
 local SNAP_DIST = 14
 local WIGGLE_LIMIT = 45
+local MIN_SCALE, MAX_SCALE = 0.5, 2
+local SCALE_STEP = 0.05
 
 HudEdit.offsets = HudEdit.offsets or {}
 HudEdit.rects = HudEdit.rects or {}
@@ -96,7 +98,7 @@ local function addPreset(state)
 
 	state.offsets = {}
 	for id, offset in pairs(HudEdit.offsets) do
-		state.offsets[id] = {x = (offset.x or 0) / ScrW(), y = (offset.y or 0) / ScrH()}
+		state.offsets[id] = {x = (offset.x or 0) / ScrW(), y = (offset.y or 0) / ScrH(), s = offset.s}
 	end
 
 	if IsValid(hg.chat) and hg.BigChatEnabled() then
@@ -161,6 +163,27 @@ function HudEdit.Offset(id)
 	if not limit then return x, y end
 
 	return math.Clamp(x, limit.minX, limit.maxX), math.Clamp(y, limit.minY, limit.maxY)
+end
+
+function HudEdit.Scale(id)
+	local source = forcedOffsets() or HudEdit.offsets
+	local entry = source[id]
+
+	return math.Clamp(entry and tonumber(entry.s) or 1, MIN_SCALE, MAX_SCALE)
+end
+
+function HudEdit.PushScale(id, anchorX, anchorY)
+	local scale = HudEdit.Scale(id)
+	if scale == 1 then return false end
+
+	local anchor = Vector(anchorX, anchorY, 0)
+	local matrix = Matrix()
+	matrix:Translate(anchor)
+	matrix:Scale(Vector(scale, scale, 1))
+	matrix:Translate(-anchor)
+	cam.PushModelMatrix(matrix, true)
+
+	return true
 end
 
 function HudEdit.Rect(id, x, y, w, h)
@@ -233,6 +256,27 @@ local function hitTest(mx, my)
 	end
 end
 
+local function offsetEntry(id)
+	local offset = HudEdit.offsets[id]
+	if not offset then
+		offset = {x = 0, y = 0}
+		HudEdit.offsets[id] = offset
+	end
+
+	return offset
+end
+
+local function resizeElement(id, steps)
+	if id == "chat" then
+		if hg.ScaleChat then hg.ScaleChat(1 + steps * SCALE_STEP) end
+
+		return
+	end
+
+	local scale = HudEdit.Scale(id) + steps * SCALE_STEP
+	offsetEntry(id).s = math.Clamp(math.Round(scale, 2), MIN_SCALE, MAX_SCALE)
+end
+
 local function moveElement(id, dx, dy)
 	if id == "chat" then
 		if hg.MoveChat then hg.MoveChat(dx, dy) end
@@ -240,11 +284,7 @@ local function moveElement(id, dx, dy)
 		return
 	end
 
-	local offset = HudEdit.offsets[id]
-	if not offset then
-		offset = {x = 0, y = 0}
-		HudEdit.offsets[id] = offset
-	end
+	local offset = offsetEntry(id)
 	offset.x, offset.y = offset.x + dx, offset.y + dy
 end
 
@@ -277,7 +317,11 @@ function HudEdit.Open()
 				local active = hovered == element.id or (drag and drag.id == element.id)
 				surface.SetDrawColor(255, 255, 255, active and 255 or 140)
 				surface.DrawOutlinedRect(x, y, rw, rh, active and 2 or 1)
-				draw.SimpleText(element.label, "HomigradFontSmall", x + 4, y - 2, color_white, TEXT_ALIGN_LEFT, TEXT_ALIGN_BOTTOM)
+				local label = element.label
+				if element.id ~= "chat" then
+					label = label .. " " .. math.Round(HudEdit.Scale(element.id) * 100) .. "%"
+				end
+				draw.SimpleText(label, "HomigradFontSmall", x + 4, y - 2, color_white, TEXT_ALIGN_LEFT, TEXT_ALIGN_BOTTOM)
 			end
 		end
 
@@ -291,7 +335,7 @@ function HudEdit.Open()
 			if drag.lineY then surface.DrawRect(0, math.Clamp(math.floor(drag.lineY), 0, h - 1), w, 1) end
 		end
 
-		draw.SimpleText("Hud editor: drag elements with left mouse, right click an element to erase it, Esc to finish", "HomigradFontMedium", w * 0.5, 14, color_white, TEXT_ALIGN_CENTER)
+		draw.SimpleText("Hud editor: left drag to move, mouse wheel to resize, right click to erase, Esc to finish", "HomigradFontMedium", w * 0.5, 14, color_white, TEXT_ALIGN_CENTER)
 	end
 
 	local function snapAxis(pos, size, screen)
@@ -345,6 +389,19 @@ function HudEdit.Open()
 			local toggle = toggleFor(id)
 			if toggle then setToggle(toggle, false) end
 		end
+	end
+
+	function panel:OnMouseWheeled(delta)
+		if drag or forcedOffsets() then return end
+
+		local id = hitTest(self:CursorPos())
+		if not id then return end
+
+		resizeElement(id, delta)
+		save()
+		syncHostLayout()
+
+		return true
 	end
 
 	function panel:OnMouseReleased()
@@ -485,7 +542,7 @@ function HudEdit.Open()
 		for _, child in ipairs(rulePanels) do
 			child:SetVisible(rules)
 		end
-		reset:SetText(rules and "Allow all" or "Reset positions")
+		reset:SetText(rules and "Allow all" or "Reset layout")
 	end
 
 	showTab()

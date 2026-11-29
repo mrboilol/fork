@@ -184,6 +184,24 @@ if SERVER then
 		ply.cooldown_grab = CurTime() + 0.1
 	end)
 
+	local function runFromSpawnmenu(orig, ...)
+		hg.SpawningFromMenu = true
+		local ok, err = pcall(orig, ...)
+		hg.SpawningFromMenu = nil
+
+		if not ok then ErrorNoHalt(err, "\n") end
+	end
+
+	local function GuardSpawnSWEP()
+		local orig = hg.spawnSWEPOrig or concommand.GetTable()["gm_spawnswep"]
+		if not isfunction(orig) then return end
+		hg.spawnSWEPOrig = orig
+
+		concommand.Add("gm_spawnswep", function(ply, cmd, args, argStr)
+			runFromSpawnmenu(orig, ply, cmd, args, argStr)
+		end)
+	end
+
 	local function GuardGiveSWEP()
 		local orig = hg.giveSWEPOrig or concommand.GetTable()["gm_giveswep"]
 		if not isfunction(orig) then return end
@@ -195,13 +213,15 @@ if SERVER then
 			local force, instant = ply.force_pickup, ply.hgInstantSwitch
 			ply.force_pickup = true
 			ply.hgInstantSwitch = true
-			local ok, err = pcall(orig, ply, cmd, args, argStr)
+			runFromSpawnmenu(orig, ply, cmd, args, argStr)
 			ply.force_pickup = force
 			ply.hgInstantSwitch = instant
-
-			if not ok then ErrorNoHalt(err, "\n") end
 		end)
 	end
+
+	GuardSpawnSWEP()
+	hook.Add("InitPostEntity", "homigrad-guard-spawnswep", GuardSpawnSWEP)
+	hook.Add("HomigradRun", "homigrad-guard-spawnswep", GuardSpawnSWEP)
 
 	GuardGiveSWEP()
 	hook.Add("InitPostEntity", "homigrad-guard-giveswep", GuardGiveSWEP)

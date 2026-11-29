@@ -81,11 +81,28 @@ SoftTissue.Config = {
 		headKnockoutMax = 6,
 	},
 
+	permanent = {
+		at = 100,
+		amount = 50,
+		pain = 40,
+		immobilization = 20,
+		adrenaline = 0.5,
+		fear = 0.5,
+	},
+
 	deep = {
 		at = 40,
 		mul = 1.5,
 		max = 200,
-		thiamineClear = 2,
+		clear = 2,
+	},
+
+	repair = {
+		power = {thiamine = 1, fury13 = 2, furry = 2, berserk = 2, noradrenaline = 1},
+		tissue = 0.2,
+		muscle = 1 / 300,
+		structure = 1 / 240,
+		brain = 1 / 960,
 	},
 
 	regen = {
@@ -155,6 +172,23 @@ function SoftTissue.Get(org, kind, limb)
 	local values = org and org[SoftTissue.FIELDS[kind]]
 
 	return values and values[limb] or 0
+end
+
+function SoftTissue.GetPermanent(org, limb)
+	local values = org and org.permTissue
+
+	return values and values[limb] or 0
+end
+
+function SoftTissue.IsDisabled(org, limb)
+	return SoftTissue.GetPermanent(org, limb) > 0
+end
+
+function SoftTissue.GetHealable(org, kind, limb)
+	local value = SoftTissue.Get(org, kind, limb)
+	if kind ~= "brute" then return value end
+
+	return math.max(value - SoftTissue.GetPermanent(org, limb), 0)
 end
 
 function SoftTissue.GetDeep(org, kind, limb)

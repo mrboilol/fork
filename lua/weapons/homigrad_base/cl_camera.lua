@@ -204,7 +204,8 @@ function SWEP:Camera(eyePos, eyeAng, view, vellen, ply)
 	
 	if lastPosSelected + 0.1 * (inpain and 0.1 or 1) < CurTime() then
 		lastPosSelected = CurTime()
-		randomPos = (inpain and 1.5 - (1 * painmul) or 1) * ((lastzoom - CurTime() + tta) < 0 and ply.organism and ply.organism.holdingbreath and 0.25 or 1) * 0.5 * Vector(math.random(2) == 1 and math.Rand(-0.25, -0.35) or math.Rand(0.25, 0.35), math.random(2) == 1 and math.Rand(-0.75, -0.5) or math.Rand(0.5, 0.75), math.Rand(-0.1, 0.45))
+		local scopeSway = self:GetAimCalmMul(ply) + self:GetBoneInjurySway(ply) * 1.5
+		randomPos = (inpain and 1.5 - (1 * painmul) or 1) * scopeSway * 0.5 * Vector(math.random(2) == 1 and math.Rand(-0.25, -0.35) or math.Rand(0.25, 0.35), math.random(2) == 1 and math.Rand(-0.75, -0.5) or math.Rand(0.5, 0.75), math.Rand(-0.1, 0.45))
 	end
 
 	randomPosL = LerpFT(0.05 * (inpain and 25 - (24 * painmul) or 1), randomPosL, randomPos)
@@ -264,7 +265,10 @@ function SWEP:Camera(eyePos, eyeAng, view, vellen, ply)
 		+ ((handling - 1) * 0.5)
 		+ (support.oneHanded and not self.IgnoreOneArmPenalties and 0.08 or 0)) / 4
 
-	local addview = AngleRand(-shakeMul - 0.02, shakeMul + 0.02) * ((organism.holdingbreath and 0.1 + (((rarm > 0.1 and (rarm - 0.1)) or 0)) / 4) or 1)
+	local calm = self:GetAimCalmMul(ply)
+	local boneSway = self:GetBoneInjurySway(ply)
+	local shake = shakeMul * Lerp(math.min(boneSway, 1), calm, 1.25) + 0.02 * calm + boneSway * 0.03
+	local addview = AngleRand(-shake, shake)
 	addview[3] = 0
 
 	if ply == LocalPlayer() then
@@ -272,7 +276,7 @@ function SWEP:Camera(eyePos, eyeAng, view, vellen, ply)
 	end
 
 	local k4 = ((organism.adrenaline or 0) * 0.01)
-	local angRand = AngleRand(-k4 * 2, k4 * 2) * 0.2
+	local angRand = AngleRand(-k4 * 2, k4 * 2) * 0.2 * self:GetAimCalmFraction(ply)
 	lerpedAdren:Add(angRand)
 	lerpedAdren = LerpFT(0.1, lerpedAdren, angle_zero)
 	--ViewPunch(angRand)

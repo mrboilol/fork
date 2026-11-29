@@ -42,8 +42,9 @@ function SWEP:InitializeAdd()
 	}
 
 	if SERVER then
-		local roll = math.random(100)
-		if self.SpawnWithSaline or roll <= 10 then
+		local salineRoll = 10
+		local roll = math.random(hg.SpawningFromMenu and salineRoll + 1 or 1, 100)
+		if self.SpawnWithSaline or roll <= salineRoll then
 			self.bloodtype = "saline"
 			self.modeValues[1] = math.min(500 / self.BagVolume, 1)
 			self:SetNetVar("mode", 1)

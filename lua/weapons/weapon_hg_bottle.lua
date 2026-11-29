@@ -135,32 +135,47 @@ function SWEP:CreateBottle(pos)
 	SafeRemoveEntityDelayed(bottle, 15)
 end
 
-function SWEP:PrimaryAttackAdd(ent,trace)
-    if ent and math.random(1, 2) == 2 then
-		self:CreateBottle(trace.HitPos)
+function SWEP:BreakBottle(pos)
+	local owner = self:GetOwner()
+	if self.Broken or not IsValid(owner) then return end
+	self.Broken = true
 
-		local owner = self:GetOwner()
-		owner:EmitSound("physics/glass/glass_pottery_break"..math.random(1,4)..".wav")
-        owner:Give("weapon_hg_bottlebroken")
-        owner:SelectWeapon("weapon_hg_bottlebroken")
-        self:Remove()
-    end
+	self:CreateBottle(pos)
+	owner:EmitSound("physics/glass/glass_pottery_break" .. math.random(1, 4) .. ".wav")
+
+	local broken = owner:GetWeapon("weapon_hg_bottlebroken")
+	if not IsValid(broken) then
+		local forcePickup = owner.force_pickup
+		owner.force_pickup = true
+		broken = owner:Give("weapon_hg_bottlebroken")
+		owner.force_pickup = forcePickup
+	end
+
+	if IsValid(broken) then
+		local instantSwitch = owner.hgInstantSwitch
+		owner.hgInstantSwitch = true
+		owner:SelectWeapon("weapon_hg_bottlebroken")
+		owner:SetActiveWeapon(broken)
+		owner.hgInstantSwitch = instantSwitch
+	end
+
+	self:Remove()
+end
+
+function SWEP:PrimaryAttackAdd(ent, trace)
+	if ent and math.random(1, 2) == 2 then
+		self:BreakBottle(trace.HitPos)
+	end
 end
 
 function SWEP:CanSecondaryAttack()
     return true
 end
 
-function SWEP:SecondaryAttackAdd(ent,trace)
-    if ent and math.random(1, 2) == 2 then
-        self:CreateBottle(trace.HitPos)
-
-		local owner = self:GetOwner()
-		owner:EmitSound("physics/glass/glass_pottery_break"..math.random(1,4)..".wav")
-        owner:Give("weapon_hg_bottlebroken")
-        owner:SelectWeapon("weapon_hg_bottlebroken")
-        self:Remove()
-    end
+function SWEP:SecondaryAttackAdd(ent, trace)
+	if ent and math.random(1, 2) == 2 then
+		self:BreakBottle(trace.HitPos)
+	end
 end
 
 SWEP.AttackTimeLength = 0.15

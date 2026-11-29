@@ -584,7 +584,7 @@ end
 local function IsBandageKeyBroken(org, key)
 	local damage = tonumber(org[key]) or 0
 	if key == "skull" then return damage >= 0.6 end
-	if bandageKeyBones[key] then return hg.IsLimbFractured(org, key) end
+	if bandageKeyBones[key] then return hg.IsLimbBoneFractured(org, key) end
 	return damage >= 1
 end
 

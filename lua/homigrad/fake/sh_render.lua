@@ -185,6 +185,7 @@ local IsValid, math_Clamp = IsValid, math.Clamp
 
 		if hg.DrawPickupHandoff then hg.DrawPickupHandoff(ent, ply) end
 		if hg.CaptureIKPose then hg.CaptureIKPose(ent) end
+		if hg.CaptureTPIKArmPose then hg.CaptureTPIKArmPose(ent, ply) end
 
 		local armors = ply:GetNetVar("Armor") or ent.PredictedArmor
 		local hideArmorRender = ply:GetNetVar("HideArmorRender", false) or ent.PredictedHideArmorRender
@@ -229,7 +230,15 @@ local IsValid, math_Clamp = IsValid, math.Clamp
 			--local _, ang = LocalToWorld(vector_origin, angfuck, vector_origin, mat:GetAngles())
 			--mat:SetAngles(ang)
 
-			if mat then hg.bone_apply_matrix(ent, lkp, mat) end
+			if mat then
+				hg.bone_apply_matrix(ent, lkp, mat)
+
+				if hideHead then
+					for _, child in ipairs(hg.get_children(ent, lkp)) do
+						ent:SetBoneMatrix(child, mat)
+					end
+				end
+			end
 		--end
 
 		--hg.CoolGloves(ent, ply, wep)

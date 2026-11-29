@@ -28,7 +28,7 @@ if CLIENT then
 		superCheap  = ConVarExists("hg_supercheapblood") and GetConVar("hg_supercheapblood") or CreateClientConVar("hg_supercheapblood", "0", true, false, "0 = advanced blood, 1 = cheapest old Z-City blood, 2 = ZCici blood (1 and 2 turn AdvancedBlood off)", 0, 2),
 		quality     = CreateClientConVar("abl_quality", "3", true, false, "0 = low, 1 = medium, 2 = high, 3 = ultra, 4 = extreme.", 0, 4),
 		budget      = CreateClientConVar("abl_budget_ms", "2.5", true, false, "Target CPU milliseconds per frame for the blood simulation.", 0.3, 20),
-		gpu         = CreateClientConVar("abl_gpu", "1", true, false, "Simulate floor/wall pools and relief-following trickles on the GPU with ABL's own shaders (0 = CPU pool and runoff simulation).", 0, 1),
+		gpu         = CreateClientConVar("abl_gpu", "0", true, false, "Simulate floor/wall pools and relief-following trickles on the GPU with ABL's own shaders (0 = CPU pool and runoff simulation).", 0, 1),
 		simHz       = CreateClientConVar("abl_sim_hz", "165", true, false, "Target update rate (Hz) of high-priority blood (near, visible); lowered automatically when over abl_budget_ms.", 30, 240),
 		maxDrops    = CreateClientConVar("abl_max_droplets", "1000", true, false, "Hard cap: simulated droplets.", 16, 4000),
 		maxBlobs    = CreateClientConVar("abl_max_blobs", "120", true, false, "Hard cap: body-surface blobs.", 8, 1000),
@@ -63,6 +63,10 @@ if CLIENT then
 			if cv and cv:GetInt() == old then RunConsoleCommand(name, cv:GetDefault()) end
 		end
 		cookie.Set("abl_caps_v", "1")
+	end
+	if cookie.GetNumber("abl_gpu_v", 0) < 1 then
+		RunConsoleCommand("abl_gpu", "0")
+		cookie.Set("abl_gpu_v", "1")
 	end
 end
 

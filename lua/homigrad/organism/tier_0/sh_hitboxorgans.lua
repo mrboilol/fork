@@ -52,6 +52,7 @@ function hg.organism.ShootMatrix(ent, organs)
 		if not matrix then continue end
 		pos = matrix:GetTranslation()
 		ang = matrix:GetAngles()
+		local boneScale = hg.organism.GetBoneHitboxScale and hg.organism.GetBoneHitboxScale(ent, nameBone, bone)
 		for key, organ in pairs(organs) do
 			--print(key,organ[1])
 			local additional = organ[7]
@@ -72,9 +73,13 @@ function hg.organism.ShootMatrix(ent, organs)
 			end
 			local adjusted = hg.GetZCityArmorHitBoxes and hg.GetZCityArmorHitBoxes(wearer, organ)
 			for _, current in ipairs(adjusted or {organ}) do
-				mins = -current[5]
+				local offset, half = current[3], current[5]
+				if boneScale and not adjusted then
+					offset, half = hg.organism.ScaleHitbox(offset, current[4], half, boneScale)
+				end
+				mins = -half
 				maxs = -mins
-				local boxPos, boxAng = LocalToWorld(current[3], current[4], pos, ang)
+				local boxPos, boxAng = LocalToWorld(offset, current[4], pos, ang)
 				local center, disOfCenter = getTransform(adjusted and boxPos or pos, adjusted and boxAng or ang, mins, maxs, obbCenter)
 				if disOfCenter > sphereChunk then sphereChunk = disOfCenter end
 				boxs[#boxs + 1] = {boxPos, boxAng, mins, maxs, center, nameBone, key, adjusted and current or nil}

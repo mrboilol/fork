@@ -1433,7 +1433,8 @@ local function drawMoodles()
 		clearMoodleDrawState()
 		local simple = GetConVar("hg_simplehealth")
 		if simple and simple:GetInt() > 0 then return end
-		local size = (HUD and HUD.status_effects_size or 62) * uiScale()
+		local hudScale = hg.HudEdit and hg.HudEdit.Scale("moodles") or 1
+		local size = (HUD and HUD.status_effects_size or 62) * uiScale() * hudScale
 		local edgeMargin = ui(16)
 		local x, y = edgeMargin, ScrH() - edgeMargin - size
 		local deceased = {name = "deceased", level = 4, mood = "bad"}
@@ -1482,8 +1483,9 @@ local function drawMoodles()
 		if not active[name] then appearances[name], lastLevels[name] = nil, nil end
 	end
 
-	local baseSize = (HUD and HUD.status_effects_size or 62) * uiScale()
-	local spacing = math.max((HUD and HUD.status_effects_spacing or 59) * uiScale(), baseSize + ui(4))
+	local hudScale = hg.HudEdit and hg.HudEdit.Scale("moodles") or 1
+	local baseSize = (HUD and HUD.status_effects_size or 62) * uiScale() * hudScale
+	local spacing = math.max((HUD and HUD.status_effects_spacing or 59) * uiScale() * hudScale, baseSize + ui(4))
 	local gap = spacing - baseSize
 	local edgeMargin = ui(16)
 	local rowMargin = edgeMargin

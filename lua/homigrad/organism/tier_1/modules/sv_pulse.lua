@@ -1011,8 +1011,7 @@ module[1] = function(org)
 	org.vitalHealthCeiling = nil
 	org.vitalHealthDamageCarry = 0
 
-	org.tempchanging = 0
-	org.heatbuff = 30 -- seconds of heat supply
+	org.heatbuff = 180
 	org.needed_temp = 36.7
 	org.lowBloodTemperatureTarget = 36.7
 end
@@ -1359,7 +1358,7 @@ module[2] = function(owner, org, timeValue)
 	heartbeat = heartbeat - math.min(surgeRelief, math.max(heartbeat - 70, 0))
 	heartbeat = heartbeat - 12 * Clamp(tonumber(org.streptokinase) or 0, 0, 2) + 35 * Clamp(tonumber(org.pulmonaryEmbolism) or 0, 0, 1)
 	heartbeat = heartbeat + 100 * math.Clamp(math.Remap(org.temperature, 40, 42, 0, 1), 0, 1)
-	heartbeat = heartbeat - 160 * (1 - math.Clamp(math.Remap(org.temperature, 28, 36.7, 0, 1), 0, 1))
+	heartbeat = heartbeat - 160 * (1 - math.Clamp(math.Remap(org.temperature, 28, 35, 0, 1), 0, 1))
 
 	-- Neurologic injury, oxygen starvation, myocardial damage, and cold each
 	-- suppress the sinus node differently. This creates bradycardia first, then

@@ -242,10 +242,10 @@ hg.settings:AddOpt("Optimization","hg_tpik_distance", "TPIK Render Distance", tr
 
 hg.settings:AddOpt("Blood","hg_blood_draw_distance", "Blood Draw Distance")
 hg.settings:AddOpt("Blood","hg_blood_fps", "Blood FPS")
-hg.settings:AddOpt("Blood","hg_blood_sprites", "Blood Sprites (DISABLED FOR EVERYONE)")
-hg.settings:AddOpt("Blood","abl_gpu", "GPU blood (off = CPU advanced blood)")
-hg.settings:AddOpt("Blood","hg_supercheapblood", "Cheap blood: 0 = advanced; 1 = old Z-City; 2 = ZCici blood", nil, nil, "int")
-hg.settings:AddOpt("Blood","hg_old_blood", "Old Z-City stains (super cheap blood only)")
+hg.settings:AddOpt("Blood","hg_blood_sprites", "uses gmod sprites instead of decals (means less blood too)")
+hg.settings:AddOpt("Blood","abl_gpu", "turning this on will make the blood be mostly supported by your gpu, turn it off if you have shit pc or lag")
+hg.settings:AddOpt("Blood","hg_supercheapblood", "if 1 it turns off the advanced blood for the cheap version, if 2 its another style if you like it", nil, nil, "int")
+hg.settings:AddOpt("Blood","hg_old_blood", "old blood decals instead of new realism ones")
 
 hg.settings:AddOpt("UI","hg_font", "Change Custom Font", false, true)
 

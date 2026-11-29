@@ -11,19 +11,29 @@ FG.HITCH_TIME = 0.25
 FG.SLOW_CALL_TIME = 0.05
 FG.MSG_FREEZE = 0
 FG.MSG_HELLO = 1
-FG.MSG_RESULT = 2
+
+local CVAR_FLAGS = {FCVAR_ARCHIVE, FCVAR_REPLICATED}
+local cvFreeze = CreateConVar("hg_freezeguard", "1", CVAR_FLAGS, "Freeze, hitch and timeout reports", 0, 1)
+local cvCrash = CreateConVar("hg_crashguard", "1", CVAR_FLAGS, "Detect and report sessions that ended in a crash", 0, 1)
+
+function FG.FreezeEnabled()
+	return cvFreeze:GetBool()
+end
+
+function FG.CrashEnabled()
+	return cvCrash:GetBool()
+end
+
+local function Active()
+	return cvFreeze:GetBool() or cvCrash:GetBool()
+end
 
 local MAX_EVENTS = 80
 local MAX_NET = 15
-local MAX_LOGS = 25
 local MAX_ERROR_KEYS = 500
 local TOP_CLASSES = 10
 local SUSPECT_SHARE = 0.5
 local SUSPECT_SLACK = 0.1
-local WATCHDOG_LIMIT = 5
-local WATCHDOG_COUNT = 100000
-local WATCHDOG_IDLE = 2
-local ARM_TIME = 15
 local ERROR_REPORT_COUNTS = {[1] = true, [10] = true, [100] = true, [1000] = true}
 local ORGANISM_KEYS = {"alive", "otrub", "consciousness", "blood", "pain", "heartbeat", "o2", "brain", "stamina"}
 local LOG_COLOR = Color(255, 90, 90)
@@ -32,7 +42,6 @@ FG.events = FG.events or {}
 FG.netRing = FG.netRing or {}
 FG.errorCounts = FG.errorCounts or {}
 FG.errorKeys = FG.errorKeys or 0
-FG.beatId = FG.beatId or 0
 FG.sessionState = FG.sessionState or "running"
 
 local function Push(list, entry, max)
@@ -49,6 +58,8 @@ function FG.Event(msg)
 end
 
 hook.Add("OnLuaError", "hg_freezeguard", function(err, realm, stack, addon)
+	if not Active() then return end
+
 	if FG.errorKeys > MAX_ERROR_KEYS then
 		FG.errorCounts = {}
 		FG.errorKeys = 0
@@ -80,6 +91,8 @@ local wrappedNet = setmetatable({}, {__mode = "k"})
 local function WrapReceiver(name, fn)
 	local label = "net " .. name
 	local wrapper = function(len, ply)
+		if not Active() then return fn(len, ply) end
+
 		local entry = {at = SysTime(), name = name, bytes = math.floor(len / 8)}
 		Push(FG.netRing, entry, MAX_NET)
 		fn(len, ply)
@@ -92,14 +105,14 @@ local function WrapReceiver(name, fn)
 end
 
 function FG.WrapNet()
+	if not Active() then return end
+
 	for name, fn in pairs(net.Receivers) do
 		if isfunction(fn) and not wrappedNet[fn] then net.Receivers[name] = WrapReceiver(name, fn) end
 	end
 end
 
 function FG.Suspect(gap, now)
-	if FG.hangTrace then return "a Lua hang, broken by the watchdog (stack below)" end
-
 	local slow = FG.lastSlow
 	FG.lastSlow = nil
 	local inWindow = slow and slow.at >= now - gap - SUSPECT_SLACK
@@ -108,7 +121,7 @@ function FG.Suspect(gap, now)
 	end
 
 	return "nothing in tracked Lua was slow, so likely engine side (physics, rendering, disk). "
-		.. "Check the entity counts below; turn on the watchdog convar to catch Lua hangs"
+		.. "Check the entity counts below"
 end
 
 function FG.PlayerLines(ply, lines)
@@ -189,18 +202,9 @@ function FG.Report(header, extra)
 	return table.concat(lines, "\n")
 end
 
-function FG.SaveLog(kind, text)
-	file.CreateDir(FG.DIR)
-	local path = string.format("%s/%s_%s_%s.txt", FG.DIR, FG.REALM, os.date("%Y-%m-%d_%H-%M-%S"), kind)
-	file.Write(path, text)
-
-	local old = file.Find(FG.DIR .. "/" .. FG.REALM .. "_*.txt", "DATA", "datedesc")
-	for i = MAX_LOGS + 1, #old do file.Delete(FG.DIR .. "/" .. old[i]) end
-
-	MsgC(LOG_COLOR, "[FreezeGuard] ", color_white, "log saved to garrysmod/data/" .. path .. "\n")
+function FG.Dump(text)
+	MsgC(LOG_COLOR, "[FreezeGuard] ", color_white, "log dump\n")
 	for _, line in ipairs(string.Explode("\n", text)) do MsgN(line) end
-
-	return path
 end
 
 local function SessionPath()
@@ -208,11 +212,19 @@ local function SessionPath()
 end
 
 function FG.WriteSession()
+	if not FG.CrashEnabled() then
+		if file.Exists(SessionPath(), "DATA") then file.Delete(SessionPath()) end
+
+		return
+	end
+
 	file.CreateDir(FG.DIR)
 	file.Write(SessionPath(), "state=" .. FG.sessionState .. "\n" .. FG.Report("last heartbeat before the session ended"))
 end
 
 function FG.ReadPreviousSession()
+	if not FG.CrashEnabled() then return end
+
 	local text = file.Read(SessionPath(), "DATA")
 	if not text then return end
 
@@ -224,57 +236,12 @@ function FG.ReadPreviousSession()
 	return state, body
 end
 
-function FG.Beat()
-	FG.beatId = FG.beatId + 1
-end
-
-local seenId, seenAt, lastHookAt = -1, 0, 0
-
-local function Watchdog()
-	local now = SysTime()
-	if FG.beatId ~= seenId or now - lastHookAt > WATCHDOG_IDLE then
-		seenId, seenAt = FG.beatId, now
-	end
-	lastHookAt = now
-	if now - seenAt < WATCHDOG_LIMIT then return end
-
-	seenAt = now
-	FG.hangTrace = debug.traceback("stack of the hung code:", 2)
-	FG.Event("watchdog broke a Lua hang after " .. WATCHDOG_LIMIT .. "s without a frame")
-	error("[FreezeGuard] broke a Lua hang that ran " .. WATCHDOG_LIMIT .. "s without a frame", 2)
-end
-
-function FG.SetWatchdog(on)
-	local current = debug.gethook()
-	local ours = current ~= nil and current == FG.watchdogFn
-
-	if on and (current == nil or ours) then
-		FG.watchdogFn = Watchdog
-		debug.sethook(Watchdog, "", WATCHDOG_COUNT)
-	elseif on then
-		FG.Event("watchdog not started: debug.sethook is already used by another addon")
-	elseif ours then
-		debug.sethook()
-		FG.watchdogFn = nil
-	end
-end
-
-function FG.ArmWatchdog(duration)
-	FG.SetWatchdog(true)
-	timer.Create("hg_freezeguard_arm", duration, 1, function()
-		FG.SetWatchdog(FG.WatchdogWanted and FG.WatchdogWanted() or false)
-	end)
-end
-
 hook.Add("PreCleanupMap", "hg_freezeguard", function()
 	FG.Event("map cleanup started")
 	FG.WriteSession()
-	FG.ArmWatchdog(ARM_TIME)
 end)
 
 hook.Add("PostCleanupMap", "hg_freezeguard", function()
 	FG.Event("map cleanup finished")
 	FG.WriteSession()
-	timer.Remove("hg_freezeguard_arm")
-	FG.SetWatchdog(FG.WatchdogWanted and FG.WatchdogWanted() or false)
 end)

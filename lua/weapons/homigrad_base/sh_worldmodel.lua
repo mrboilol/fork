@@ -197,13 +197,15 @@ function SWEP:ChangeGunPos(dtime)
 	local reaction = Lerp(proficiency, 0.1, 0.035) * (1 + instability * 0.6)
 	local controlFreq = Lerp(proficiency, 6.5, 13) * strength
 	local controlDamping = Lerp(proficiency, 0.55, 1.05)
-	local tremor = 25 * (1 + instability * 4 + (self.recoilAimPenalty or 0) * 0.5) * (1 + armInjury * 0.6) * (1 - steady * 0.7)
-	local sway = 38 * (fatigueLoad + instability * 2)
+	local calm = self:GetAimCalmMul(ply)
+	local boneSway = self:GetBoneInjurySway(ply)
+	local tremor = 25 * (1 + instability * 4 + (self.recoilAimPenalty or 0) * 0.5) * (1 + armInjury * 0.6) * calm + boneSway * 90
+	local sway = 38 * (fatigueLoad + instability * 2) * calm + boneSway * 70
 	local K = hg.PsycheCombat
 	local psyPanic = combat and combat.panic or 0
 	local psyTraining = combat and combat.training or 0
-	local fineTremor = K.tremorForce * (combat and combat.tremor or 0) * (1 - steady * 0.5)
-	local breathAmp = K.breathForce * (1 + psyPanic * K.breathPanicAmp) * (ply.organism and ply.organism.holdingbreath and K.breathHoldMul or 1) * (1 - steady * K.breathBraceMul) * Lerp(psyTraining, 1, K.trainedShakeMul)
+	local fineTremor = K.tremorForce * (combat and combat.tremor or 0) * calm
+	local breathAmp = K.breathForce * (1 + psyPanic * K.breathPanicAmp) * (ply.organism and ply.organism.holdingbreath and K.breathHoldMul or 1) * (1 - steady * K.breathBraceMul) * self:GetAimCalmFraction(ply) * Lerp(psyTraining, 1, K.trainedShakeMul)
 	self.psycheBreathPhase = ((self.psycheBreathPhase or 0) + recoilDtime * K.breathRate * (1 + psyPanic * K.breathPanicRate) * math.pi * 2) % (math.pi * 2)
 	local breathPhase = self.psycheBreathPhase
 	local positionSpring = Lerp(proficiency, 55, 110) * 0.8 * strength
@@ -389,8 +391,9 @@ function SWEP:PosAngChanges(ply, desiredPos, desiredAng, bNoAdditional, closeani
 	local pranktime = CurTime() / 20
 	
 	if not (IsValid(lply) and lply:IsSuperAdmin() and hg_setzoompos:GetBool()) then
-		self.prankang[2] = 4 * math.cos(pranktime) * math.sin(pranktime - 2) * math.cos(pranktime + 1)
-		self.prankang[1] = 2 * math.sin(pranktime) * math.sin(pranktime - 5) * math.cos(pranktime + 15)
+		local drift = self:GetAimCalmMul(ply) + self:GetBoneInjurySway(ply)
+		self.prankang[2] = 4 * math.cos(pranktime) * math.sin(pranktime - 2) * math.cos(pranktime + 1) * drift
+		self.prankang[1] = 2 * math.sin(pranktime) * math.sin(pranktime - 5) * math.cos(pranktime + 15) * drift
 	end
 
 	if ply.posture == 7 or ply.posture == 8 then

@@ -2400,7 +2400,7 @@ hook.Add("EntityTakeDamage", "homigrad-damage", function(ent, dmgInfo)
 			end
 
 			local afr = ply.AddForceRag
-			if afr and afr[bone] and afr[bone][2] and afr[bone][2]:Length() > 4500 then
+			if not meleeContact and afr and afr[bone] and afr[bone][2] and afr[bone][2]:Length() > 4500 then
 				if afr[bone][2]:Length() > 7000 then
 					hg.StunPlayer(ply, 0.5)
 					hg.LightStunPlayer(ply, 2)
@@ -3176,6 +3176,13 @@ local function velocityDamage(ent, data)
 			ent.hgLimbImpact = {entity = data.HitEntity, limb = impactLimb, time = now, speed = normalSpeed}
 		end
 	end
+	ent.hgImpactCooldowns = ent.hgImpactCooldowns or {}
+	local regionCooldown = ent.hgImpactCooldowns[hitgroup]
+	if regionCooldown and regionCooldown.expires > CurTime()
+		and normalSpeed < regionCooldown.speed * K.ragdoll_impact_cooldown_override_mul then
+		return
+	end
+	ent.hgImpactCooldowns[hitgroup] = {expires = CurTime() + K.ragdoll_impact_cooldown, speed = normalSpeed}
 	if RagdollDamageBoneMul[hitgroup] then dmgInfo:ScaleDamage(RagdollDamageBoneMul[hitgroup]) end
 	if hitgroup == HITGROUP_HEAD and hg.RagdollTotalMass then
 		local bodyLoad = math.Clamp((hg.RagdollTotalMass(ent) / hg.RagdollTargetMass()) ^ 1.5, 0.5, 2.5)

@@ -353,6 +353,7 @@ local function InspectLines(ply, org)
 			elseif bruteRank > 0 then add("Your " .. name .. " is " .. config.wording.brute[brute] .. ".") end
 			if config.wording.burn[burn] then add("Your " .. name .. " is " .. config.wording.burn[burn] .. ".") end
 			if config.wording.muscle[muscle] then add("You have a " .. config.wording.muscle[muscle] .. " in your " .. name .. ".") end
+			if SoftTissue.IsDisabled(org, limb) then add("Part of your " .. name .. " is dead flesh that will never heal.") end
 		end
 	end
 

@@ -153,6 +153,8 @@ local function getBloodDecalScale(amount, particleSize, material)
 	return diameter / (math.max(material:Width(), material:Height(), 1) * materialScale)
 end
 
+local zcSplatTierSize = 6
+
 function hg.BigBloodSplat(pos, normal, target, diameter, artery)
 	if not isvector(pos) then return end
 	if not isvector(normal) or normal:LengthSqr() < 0.0001 then normal = vector_up end
@@ -160,6 +162,11 @@ function hg.BigBloodSplat(pos, normal, target, diameter, artery)
 	diameter = math.Clamp(diameter or 24, 4, 96)
 	if hg.BloodLandRedirect and hg.BloodLandRedirect(pos, normal, {}, artery, diameter * 0.3, diameter) then return end
 	if hg.BloodPoolCovers(pos, normal) then return end
+	if hg_supercheapblood:GetInt() == 2 then
+		local tier = math.Clamp(math.Round(diameter / zcSplatTierSize), 1, 5)
+		util.Decal((artery and "Arterial.Blood2" or "Normal.Blood2") .. tier, pos + normal, pos - normal)
+		return
+	end
 	if not IsValid(target) then target = game.GetWorld() end
 	if target == NULL or not isDecalExSafe(target) then return end
 	local decals = artery and oldArterialBloodDecals or oldBloodDecals

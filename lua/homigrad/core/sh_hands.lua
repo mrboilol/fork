@@ -8,9 +8,17 @@ function hg.GetLimbSegmentDamage(org, limb)
 	return math.Clamp(up or 0, 0, 1), math.Clamp(down or 0, 0, 1)
 end
 
-function hg.IsLimbFractured(org, limb)
+function hg.IsLimbBoneFractured(org, limb)
 	local up, down = hg.GetLimbSegmentDamage(org, limb)
 	return math.max(up, down) >= 1
+end
+
+local function isTissueDisabled(org, limb)
+	return hg.SoftTissue ~= nil and hg.SoftTissue.IsDisabled(org, limb)
+end
+
+function hg.IsLimbFractured(org, limb)
+	return hg.IsLimbBoneFractured(org, limb) or isTissueDisabled(org, limb)
 end
 
 function hg.IsLimbIncapacitated(org, limb)
@@ -52,6 +60,7 @@ function hg.GetLimbEffectiveness(org, limb, segment)
 	if org[limb .. "upamputated"] or (segment ~= "up" and (org[limb .. "amputated"] or org[extremity .. "amputated"])) then return 0 end
 
 	local up, down = hg.GetLimbSegmentDamage(org, limb)
+	if isTissueDisabled(org, limb) then down = 1 end
 	local upDislocated = org[limb .. "_up_disl"]
 	local downDislocated = org[limb .. "_down_disl"]
 	if (org[limb .. "dislocation"] or org[limb .. "dislocated"]) and not upDislocated and not downDislocated then upDislocated = true end

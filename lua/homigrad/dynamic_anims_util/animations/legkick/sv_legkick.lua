@@ -42,8 +42,11 @@ local CURB_JAW_DMG_MIN = 1.6
 local CURB_JAW_DMG_MAX = 2.8
 local KICK_BLOCK_FRONT_DOT = 0.2
 local KICK_DEFAULT_PARRY_WINDOW = 0.43
-local KICK_PARRY_STUN = 1
-local KICK_PARRY_PUSH = 160
+local KICK_PARRY_STUN = 2.25
+local KICK_PARRY_PUSH = 220
+local KICK_EXHAUSTED_STAMINA = 70
+local KICK_EXHAUSTED_STUN = 2
+local KICK_EXHAUSTED_PUSH = 90
 local KICK_PARRY_STAMINA_REWARD = 6
 local KICK_BLOCK_PUSH = 260
 local KICK_BLOCK_DISABLE = 0.8
@@ -53,6 +56,24 @@ local KICK_BLOCK_STUN = 0.75
 local function lightStunNextTick(ply, time)
     timer.Simple(0, function()
         if IsValid(ply) and ply:Alive() and hg.LightStunPlayer then hg.LightStunPlayer(ply, time) end
+    end)
+end
+
+local function dropKicker(ply, time, velocity)
+    timer.Simple(0, function()
+        if not IsValid(ply) or not ply:Alive() or not hg.LightStunPlayer then return end
+        ply:PlayCustomAnims("")
+        ply.InLegKick = 0
+        ply:SetNWFloat("InLegKick", 0)
+        hg.LightStunPlayer(ply, time)
+
+        local ragdoll = ply.FakeRagdoll
+        if not IsValid(ragdoll) then return end
+        ply.fakecd = math.max(ply.fakecd or 0, CurTime() + time)
+        for i = 0, ragdoll:GetPhysicsObjectCount() - 1 do
+            local phys = ragdoll:GetPhysicsObjectNum(i)
+            if IsValid(phys) then phys:AddVelocity(velocity) end
+        end
     end)
 end
 
@@ -90,8 +111,7 @@ local function resolveKickBlock(kicker, ent, hitPos, normal)
             stamina[1] = math.min(stamina.max or stamina[1], stamina[1] + KICK_PARRY_STAMINA_REWARD)
         end
 
-        kicker:SetVelocity(-normal * KICK_PARRY_PUSH)
-        lightStunNextTick(kicker, KICK_PARRY_STUN)
+        dropKicker(kicker, KICK_PARRY_STUN, -normal * KICK_PARRY_PUSH)
         return true
     end
 
@@ -406,6 +426,7 @@ function PLAYER:LegAttack()
     local isCrouchKick = (self:KeyDown(IN_DUCK) or self:Crouching()) and not isMidAir
     local isCurbstomp = anim == "curbstomp_base"
     local staminaCost = isMidAir and DROP_KICK_STAMINA_COST or (isCurbstomp and CURBSTOMP_STAMINA_COST or (isCrouchKick and CROUCH_KICK_STAMINA_COST or KICK_STAMINA_COST))
+    local exhausted = not org.superfighter and org.stamina[1] < KICK_EXHAUSTED_STAMINA
     org.stamina.subadd = org.stamina.subadd + staminaCost
     hg.organism.ConsumeLimbStamina(org, "legs", staminaCost * 0.6)
     local speedmul = (2 - (org.stamina[1] / org.stamina.max))
@@ -523,9 +544,6 @@ function PLAYER:LegAttack()
                     if !ent:IsPlayer() and not IsValid(phys) then continue end
 
 					local shieldTarget = hg.RagdollOwner(ent) or ent
-					-- Leg kicks are unarmed attacks. Resolve the current hands SWEP so
-					-- shield effects and damage attribution get a valid inflictor even
-					-- when the player has no active weapon.
 					local inflictor = hg.GetHandsWeapon and hg.GetHandsWeapon(self) or self
 					if not IsValid(inflictor) then
 						inflictor = self
@@ -604,6 +622,13 @@ function PLAYER:LegAttack()
                     end
                 end
             end
+        end,
+        [0.45] = function(self)
+            if not exhausted or hg.GetCurrentCharacter(self):IsRagdoll() then return end
+            local forward = self:EyeAngles():Forward()
+            forward.z = 0
+            forward:Normalize()
+            dropKicker(self, KICK_EXHAUSTED_STUN, forward * KICK_EXHAUSTED_PUSH)
         end
     })
     self.InLegKick = CurTime() + speed - animstopAdjust

@@ -272,7 +272,7 @@ if CLIENT then
     end)
 end
 SWEP.HeadTraceFallbackRadius = 10
-SWEP.HeadRagdollChance = 0.25
+SWEP.HeadRagdollChance = 0.12
 SWEP.HeadRagdollForceMul = 1.35
 SWEP.HeadRagdollUpMul = 1.2
 SWEP.HeadRagdollMinDamage = 20

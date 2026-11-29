@@ -35,8 +35,45 @@ module[1] = function(org)
 	org.muscle = newLimbTable()
 	org.deepBrute = newLimbTable()
 	org.deepBurn = newLimbTable()
+	org.permTissue = newLimbTable()
 	org.softLastDamage = 0
 	org.softPain = 0
+end
+
+local PAIN_REGIONS = {head = "head", lleg = "lower", rleg = "lower"}
+
+local function reactToDisabledTissue(org, limb)
+	local config = CONFIG.permanent
+	local region = PAIN_REGIONS[limb] or "body"
+	organism.AddPain(org, config.pain, region)
+	org.immobilization = (org.immobilization or 0) + config.immobilization
+	org.fearadd = (org.fearadd or 0) + config.fear
+
+	local owner = org.owner
+	if not IsValid(owner) or not owner:IsPlayer() or not owner:Alive() then return end
+
+	if owner.AddTraumaAdrenaline then owner:AddTraumaAdrenaline(config.adrenaline) end
+	if hg.QueuePainScream and organism.CanFeelPain(org, region) then hg.QueuePainScream(owner) end
+	if owner.Notify then
+		local name = string.lower(SoftTissue.LIMB_NAMES[limb])
+		owner:Notify("The flesh of my " .. name .. " is ruined. It won't heal on its own.", true, "dead_tissue" .. limb, 2)
+	end
+end
+
+local function tryDisableTissue(org, limb)
+	local permanent = org.permTissue
+	if not permanent or permanent[limb] > 0 then return end
+
+	local config = CONFIG.permanent
+	local brute, burn = org.softBrute[limb], org.softBurn[limb]
+	if brute + burn < config.at then return end
+
+	local converted = math.max(config.amount - brute, 0)
+	org.softBrute[limb] = brute + converted
+	org.softBurn[limb] = burn - converted
+	permanent[limb] = config.amount
+
+	reactToDisabledTissue(org, limb)
 end
 
 function SoftTissue.Add(org, kind, limb, amount)
@@ -50,13 +87,16 @@ function SoftTissue.Add(org, kind, limb, amount)
 	values[limb] = math.min(before + amount, CONFIG.limbMax)
 	org.softLastDamage = CurTime()
 
-	return values[limb] - before
+	local applied = values[limb] - before
+	tryDisableTissue(org, limb)
+
+	return applied
 end
 
-local function worstLimb(values, maxRank)
+local function worstLimb(org, kind, maxRank)
 	local worst, worstValue = nil, 0
 	for _, limb in ipairs(LIMBS) do
-		local value = values[limb]
+		local value = SoftTissue.GetHealable(org, kind, limb)
 		if value > worstValue and (not maxRank or SoftTissue.GetSeverityRank(value) <= maxRank) then
 			worst, worstValue = limb, value
 		end
@@ -71,7 +111,7 @@ function SoftTissue.GetWorstLimb(org, kinds, maxRank)
 		local value = 0
 		for _, kind in ipairs(kinds) do
 			local amount = kind == "muscle" and SoftTissue.GetMuscle(org, limb) * CONFIG.impairment.softFull
-				or SoftTissue.Get(org, kind, limb)
+				or SoftTissue.GetHealable(org, kind, limb)
 			if not maxRank or kind == "muscle" or SoftTissue.GetSeverityRank(amount) <= maxRank then
 				value = value + amount
 			end
@@ -89,12 +129,12 @@ function SoftTissue.Heal(org, kind, limb, amount, maxRank)
 
 	local healed = 0
 	while amount - healed > HEAL_EPSILON do
-		local target = limb or worstLimb(values, maxRank)
-		local current = target and values[target] or 0
+		local target = limb or worstLimb(org, kind, maxRank)
+		local current = target and SoftTissue.GetHealable(org, kind, target) or 0
 		if current <= 0 or (maxRank and SoftTissue.GetSeverityRank(current) > maxRank) then break end
 
 		local part = math.min(current, amount - healed)
-		values[target] = current - part
+		values[target] = values[target] - part
 		healed = healed + part
 		if limb then break end
 	end
@@ -128,11 +168,11 @@ local function getBandageMul(org, limb)
 	return math.min(hg.GetBandageRegenMultiplier(org.owner, BANDAGE_KEYS[limb] or limb) or 1, CONFIG.regen.bandageMaxMul)
 end
 
-local function regenValue(value, rate, mul)
-	if value <= 0 then return value end
+local function regenValue(value, rate, mul, floor)
+	if value <= floor then return value end
 	if value > CONFIG.lightWound then mul = mul * CONFIG.regen.heavyMul end
 
-	return math.max(value - rate * mul, 0)
+	return math.max(value - rate * mul, floor)
 end
 
 function SoftTissue.Regen(org, timeValue, bruteRate, burnRate)
@@ -141,8 +181,9 @@ function SoftTissue.Regen(org, timeValue, bruteRate, burnRate)
 	local mul = SoftTissue.GetRegenMul(org) * timeValue
 	for _, limb in ipairs(LIMBS) do
 		local limbMul = mul * getBandageMul(org, limb)
-		org.softBrute[limb] = regenValue(org.softBrute[limb], bruteRate, limbMul)
-		org.softBurn[limb] = regenValue(org.softBurn[limb], burnRate, limbMul)
+		local permanent = SoftTissue.GetPermanent(org, limb)
+		org.softBrute[limb] = regenValue(org.softBrute[limb], bruteRate, limbMul, permanent)
+		org.softBurn[limb] = regenValue(org.softBurn[limb], burnRate, limbMul, 0)
 	end
 
 	local muscleConfig = CONFIG.muscle
@@ -271,6 +312,72 @@ local function addWithDeep(org, kind, limb, amount)
 	return applied
 end
 
+local REPAIR_BONES = {"chest", "pelvis", "skull", "jaw"}
+local REPAIR_ORGANS = {"heart", "liver", "flank", "gut", "trachea", "eyeL", "eyeR"}
+local REPAIR_LUNGS = {"lungsL", "lungsR"}
+
+function organism.GetRepairPower(owner, org)
+	local sources = CONFIG.repair.power
+	local power = 0
+	if (tonumber(org.thiamine) or 0) > 0 then power = power + sources.thiamine end
+	if (tonumber(org.fury13) or 0) > 0 then power = power + sources.fury13 end
+	if (tonumber(org.noradrenaline) or 0) > 0 then power = power + sources.noradrenaline end
+
+	if IsValid(owner) and owner:IsPlayer() then
+		if owner.PlayerClassName == "furry" then power = power + sources.furry end
+		if owner.IsBerserk and owner:IsBerserk() then power = power + sources.berserk end
+	end
+
+	return power
+end
+
+local function lower(values, key, amount)
+	local value = tonumber(values[key]) or 0
+	if value > 0 then values[key] = math.max(value - amount, 0) end
+end
+
+local function repairPermanentTissue(org, amount)
+	local permanent = org.permTissue
+	if not permanent then return end
+
+	for _, limb in ipairs(LIMBS) do
+		local healed = math.min(permanent[limb] or 0, amount)
+		if healed > 0 then
+			permanent[limb] = permanent[limb] - healed
+			lower(org.softBrute, limb, healed)
+		end
+	end
+end
+
+local function repairPermanentDamage(org, time)
+	local config = CONFIG.repair
+	repairPermanentTissue(org, config.tissue * time)
+
+	for limb in pairs(CONFIG.muscle.limbs) do
+		lower(org.muscle, limb, config.muscle * time)
+	end
+
+	for _, key in ipairs(REPAIR_BONES) do
+		lower(org, key, config.structure * time)
+	end
+	if org.brokenribs then org.brokenribs = math.Round((org.chest or 0) * 12) end
+
+	lower(org, "brain", config.brain * time)
+	if org.simpleMode then return end
+
+	for _, key in ipairs(REPAIR_ORGANS) do
+		lower(org, key, config.structure * time)
+	end
+
+	for _, key in ipairs(REPAIR_LUNGS) do
+		local lung = org[key]
+		if lung then
+			lower(lung, 1, config.structure * time)
+			lower(lung, 2, config.structure * time)
+		end
+	end
+end
+
 local function clearDeep(org, amount)
 	for _, field in pairs(SoftTissue.DEEP_FIELDS) do
 		local values = org[field]
@@ -314,7 +421,12 @@ module[2] = function(owner, org, timeValue)
 		SoftTissue.Regen(org, timeValue, CONFIG.passiveRegen.brute, CONFIG.passiveRegen.burn)
 	end
 
-	if (tonumber(org.thiamine) or 0) > 0 then clearDeep(org, CONFIG.deep.thiamineClear * timeValue) end
+	local repairPower = organism.GetRepairPower(owner, org)
+	if repairPower > 0 then
+		local repairTime = repairPower * timeValue
+		clearDeep(org, CONFIG.deep.clear * repairTime)
+		repairPermanentDamage(org, repairTime)
+	end
 
 	SoftTissue.UpdateLimbUse(org, timeValue)
 	org.softPain = SoftTissue.GetPainLoad(org)

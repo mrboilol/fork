@@ -2054,6 +2054,7 @@ function SWEP:Think()
 
 	if self:GetFists() and owner:KeyDown(IN_ATTACK2) and (self:GetNextSecondaryFire() < CurTime()) and owner.PlayerClassName ~= "sc_infiltrator" and owner.PlayerClassName ~= "headcrabzombie" then
 		self:SetNextPrimaryFire(CurTime() + .5)
+		if not self:GetBlocking() then self:SetStartedBlocking(CurTime()) end
 		self:SetBlocking(true)
 	else
 		self:SetBlocking(false)

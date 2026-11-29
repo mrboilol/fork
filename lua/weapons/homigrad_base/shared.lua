@@ -403,9 +403,87 @@ function SWEP:GetAimSteadiness(owner)
 	owner = owner or self:GetOwner()
 	if not IsValid(owner) then return 0 end
 	if self:IsResting() then return 1 end
-	if IsValid(owner.FakeRagdoll) then return 0.6 end
-	if self:IsOwnerCrouching(owner) then return 0.55 end
+	if IsValid(owner.FakeRagdoll) then return 0.85 end
+	if self:IsOwnerCrouching(owner) then return 0.85 end
 	return 0
+end
+
+SWEP.AimCalm = {
+	base = 0.35,
+	rest = 0.08,
+	ragdoll = 0.15,
+	crouch = 0.15,
+	still = 0.2,
+	stillSpeed = 25,
+	holdBreath = 0.08,
+	settleRate = 8,
+	fullEffect = 0.35,
+}
+
+function SWEP:GetAimCalmTarget(owner)
+	local calm = self.AimCalm
+	local mul = calm.base
+	if self:IsResting() then
+		mul = mul * calm.rest
+	elseif IsValid(owner.FakeRagdoll) then
+		mul = mul * calm.ragdoll
+	elseif self:IsOwnerCrouching(owner) then
+		mul = mul * calm.crouch
+	elseif owner:GetVelocity():Length2D() < calm.stillSpeed then
+		mul = mul * calm.still
+	end
+	if owner.organism and owner.organism.holdingbreath then mul = mul * calm.holdBreath end
+
+	return mul
+end
+
+function SWEP:GetAimCalmMul(owner)
+	owner = owner or self:GetOwner()
+	if not IsValid(owner) then return self.AimCalm.base end
+
+	local target = self:GetAimCalmTarget(owner)
+	local now = CurTime()
+	local elapsed = math.Clamp(now - (self.aimCalmTime or now), 0, 0.5)
+	self.aimCalmTime = now
+	self.aimCalmValue = Lerp(1 - math.exp(-elapsed * self.AimCalm.settleRate), self.aimCalmValue or target, target)
+
+	return self.aimCalmValue
+end
+
+function SWEP:GetAimCalmFraction(owner)
+	return math.min(self:GetAimCalmMul(owner) / self.AimCalm.fullEffect, 1)
+end
+
+local BONE_SWAY = {start = 0.4,dislocated = 0.85, amputatedBrace = 0.6, braceMul = 0.7, spineMul = 0.7, cap = 2}
+
+function SWEP:GetBoneInjurySway(owner)
+	owner = owner or self:GetOwner()
+	local org = IsValid(owner) and owner.organism
+	if not org then return 0 end
+
+	local support = self:GetHandSupportState(owner)
+	local firingArm = support.firingArm or "rarm"
+	local total = 0
+	for _, arm in ipairs({"rarm", "larm"}) do
+		local firing = arm == firingArm
+		if not firing and (self.IgnoreOneArmPenalties or not support.wantsTwoHands) then continue end
+
+		local damage = math.Clamp(tonumber(org[arm]) or 0, 0, 1)
+		local severity = math.Clamp((damage - BONE_SWAY.start) / (1 - BONE_SWAY.start), 0, 1)
+		if hg.IsLimbFractured(org, arm) then severity = 1 end
+		if org[arm .. "dislocation"] or org[arm .. "dislocated"] then
+			severity = math.max(severity, BONE_SWAY.dislocated)
+		end
+		if org[arm .. "amputated"] and not firing then
+			severity = math.max(severity, BONE_SWAY.amputatedBrace)
+		end
+		total = total + severity * (firing and 1 or BONE_SWAY.braceMul)
+	end
+
+	local spine = math.max(tonumber(org.spine1) or 0, tonumber(org.spine2) or 0, tonumber(org.spine3) or 0)
+	total = total + math.Clamp((spine - BONE_SWAY.start) / (1 - BONE_SWAY.start), 0, 1) * BONE_SWAY.spineMul
+
+	return math.min(total, BONE_SWAY.cap)
 end
 
 function SWEP:GetPostureStabilityMul(aiming)
@@ -1642,6 +1720,7 @@ if CLIENT then
 			if not IsValid(wep) or not wep.Step then continue end
 			local owner = wep:GetOwner()
 			if not IsValid(owner) and wep:GetVelocity():LengthSqr() < 5 then continue end
+			if IsValid(owner) and not owner.GetActiveWeapon then continue end
 			--hook_Run("SWEPStep", wep)
 			if wep.NotSeen or not wep.shouldTransmit then continue end
 			local important = IsValid(owner) and owner:IsPlayer() and (owner == localPlayer or owner == spectated)
@@ -2602,9 +2681,10 @@ function SWEP:GetAdditionalValues()
 		self.AdditionalAng2[3] = self.AdditionalAng2[3] + angle_difference[2] * 0.5
 	end
 	
-	self.AdditionalPosPreLerp[2] = self.AdditionalPosPreLerp[2] + math.cos(pranktime) * math.sin(pranktime - 2) * math.cos(pranktime + 1) * 1 -- * (ply.organism and ply.organism.holdingbreath and 0 or 1)
-	self.AdditionalPosPreLerp[3] = self.AdditionalPosPreLerp[3] + math.sin(pranktime) * math.sin(pranktime) * math.cos(pranktime + 1) * 0.7 -- * (ply.organism and ply.organism.holdingbreath and 0 or 1)
-	
+	local idleSway = self:GetAimCalmMul(ply) + self:GetBoneInjurySway(ply)
+	self.AdditionalPosPreLerp[2] = self.AdditionalPosPreLerp[2] + math.cos(pranktime) * math.sin(pranktime - 2) * math.cos(pranktime + 1) * 1 * idleSway
+	self.AdditionalPosPreLerp[3] = self.AdditionalPosPreLerp[3] + math.sin(pranktime) * math.sin(pranktime) * math.cos(pranktime + 1) * 0.7 * idleSway
+
 	self.AdditionalPosPreLerp[2] = self.AdditionalPosPreLerp[2] - (ply:IsFlagSet(FL_ANIMDUCKING) and 1 or 0)
 
 	--self.AdditionalPosPreLerp[2] = self.AdditionalPosPreLerp[2] + (ply.Crouching and isCrouching(ply) and -1 or 0)

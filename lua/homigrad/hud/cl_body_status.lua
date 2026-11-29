@@ -1316,14 +1316,16 @@ local function drawArmor()
 end
 
 local function renderFigure()
-	local size = ScrH() * K.CFG.PANEL_SIZE_FRACTION * (focus.active and focus.scale or 1)
+	local hudScale = hg.HudEdit and hg.HudEdit.Scale("subrosa") or 1
+	local size = ScrH() * K.CFG.PANEL_SIZE_FRACTION * (focus.active and focus.scale or hudScale)
 	pixelScale = size / (K.CFG.FIGURE_EXTENT * K.DISPLAY_SPINE)
 	outlineWidth = math.max(K.SHAPE.OUTLINE_WIDTH * ScrH() / K.REFERENCE_SCREEN_HEIGHT, 1)
 	centerX = focus.active and focus.x or ScrH() * K.CFG.PANEL_MARGIN_FRACTION + size * 0.5
 	centerY = focus.active and focus.y or ScrH() * 0.5
 	if not focus.active and hg.MoodlesEnabled and not hg.MoodlesEnabled() then
 		local face = hg.SimpleHealth and hg.SimpleHealth.Config.face
-		local faceSize = ScrH() * (face and face.size or 0.075)
+		local faceScale = hg.HudEdit and hg.HudEdit.Scale("face") or 1
+		local faceSize = ScrH() * (face and face.size or 0.075) * faceScale
 		local margin = ScrH() * (face and face.y or 0.012)
 		centerX = ScrW() * 0.5
 		centerY = ScrH() - margin * 2 - faceSize - size * 0.5

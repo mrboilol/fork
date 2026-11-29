@@ -1458,6 +1458,20 @@ function hg.MoveChat(dx, dy)
 	SyncHatPanel(chat)
 end
 
+function hg.ScaleChat(factor)
+	local chat = hg.chat
+	if not IsValid(chat) then return end
+
+	local x, y = chat:GetPos()
+	local w, h = chat:GetSize()
+	x, y, w, h = ClampChatBounds(x, y, math.Round(w * factor), math.Round(h * factor))
+	chat:SetSize(w, h)
+	chat:SetPos(x, y)
+	chat:InvalidateLayout(true)
+	SaveChatBounds(chat)
+	SyncHatPanel(chat)
+end
+
 function hg.ResetChat()
 	local prefix = ChatStyle().cookiePrefix
 	for _, key in ipairs({"x", "y", "w", "h"}) do cookie.Delete(prefix .. key) end
@@ -1467,6 +1481,10 @@ end
 local popupLineHeight = 0
 
 local SPLIT_RIGHT, SPLIT_BOTTOM, SPLIT_WIDTH, SPLIT_LINES = 0.64, 0.34, 0.2, 5
+
+local function PopupScale()
+	return hg.HudEdit and hg.HudEdit.Scale("popups") or 1
+end
 
 local function SplitPopupAnchor()
 	local ox, oy = 0, 0
@@ -1479,7 +1497,7 @@ function hg.HiddenChatAnchor()
 	if hg.SplitChatEnabled() then
 		local right, bottom = SplitPopupAnchor()
 
-		return right, bottom, #popups * popupLineHeight
+		return right, bottom, #popups * popupLineHeight * PopupScale()
 	end
 
 	local x, y, w, h = GetSavedChatBounds()
@@ -1492,7 +1510,9 @@ local function RegisterSplitRect()
 
 	local scale = hg.UIScale and hg.UIScale() or 1
 	local right, bottom = SplitPopupAnchor()
-	local w, h = ScrW() * SPLIT_WIDTH, math.max(popupLineHeight, 24 * scale) * SPLIT_LINES
+	local popupScale = PopupScale()
+	local w = ScrW() * SPLIT_WIDTH * popupScale
+	local h = math.max(popupLineHeight, 24 * scale) * SPLIT_LINES * popupScale
 	hg.HudEdit.Rect("popups", right - w, bottom - h, w, h)
 end
 
@@ -1507,6 +1527,8 @@ local function DrawPopups(deathAlpha)
 	local _, lineHeight = surface.GetTextSize("Hg")
 	lineHeight = lineHeight + 4 * scale
 	popupLineHeight = lineHeight
+
+	local pushed = hg.SplitChatEnabled() and hg.HudEdit and hg.HudEdit.PushScale("popups", right, baseY)
 
 	for i = #popups, 1, -1 do
 		local popup = popups[i]
@@ -1532,6 +1554,8 @@ local function DrawPopups(deathAlpha)
 			end
 		end
 	end
+
+	if pushed then cam.PopModelMatrix() end
 end
 
 hook.Add("HUDPaint", "zChatHiddenPopups", function()

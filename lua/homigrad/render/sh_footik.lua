@@ -1411,6 +1411,10 @@ local function updateServerPose(ply)
 end
 
 function hg.GetIKBoneMatrix(ent, bone)
+	if ent.hg_ArmPose then
+		local armMatrix = hg.GetTPIKArmMatrix(ent, bone)
+		if armMatrix then return armMatrix end
+	end
 	if not ent:IsPlayer() then return ent:GetBoneMatrix(bone) end
 	if CLIENT then
 		local pose = ent.hg_IKPose

@@ -661,12 +661,14 @@ local function drawOutline(x, y, w, h, half)
 end
 
 local function panelRect()
-	local w, h = ScrH() * CFG.WIDTH_FRACTION, ScrH() * CFG.HEIGHT_FRACTION
+	local hudScale = hg.HudEdit and hg.HudEdit.Scale("subrosa") or 1
+	local w, h = ScrH() * CFG.WIDTH_FRACTION * hudScale, ScrH() * CFG.HEIGHT_FRACTION * hudScale
 	local x = ScrH() * K.CFG.PANEL_MARGIN_FRACTION + w * 0.5
 	local y = ScrH() * 0.5
 	if hg.MoodlesEnabled and not hg.MoodlesEnabled() then
 		local face = hg.SimpleHealth and hg.SimpleHealth.Config.face
-		local faceSize = ScrH() * (face and face.size or 0.075)
+		local faceScale = hg.HudEdit and hg.HudEdit.Scale("face") or 1
+		local faceSize = ScrH() * (face and face.size or 0.075) * faceScale
 		local margin = ScrH() * (face and face.y or 0.012)
 		x = ScrW() * 0.5
 		y = ScrH() - margin * 2 - faceSize - h * 0.5

@@ -36,8 +36,13 @@ local TUMBLE_SPEED_THRESHOLD = 250
 local TUMBLE_COOLDOWN = 2
 local GAP_CHECK_DIST = 30
 
-local BASE_TRIP_CHANCE = 0.1
-local MAX_TRIP_CHANCE = 0.8
+local BASE_TRIP_CHANCE = 0.05
+local MAX_TRIP_CHANCE = 0.6
+local CLUMSY_BODY_TRIP_CHANCE = 0.35
+local WALL_HIGH_TRIP_CHANCE = 0.6
+local WALL_LOW_TRIP_CHANCE = 0.15
+local GAP_TRIP_CHANCE = 0.2
+local SLIP_TRIP_CHANCE = 0.4
 local TRIP_BREAK_CHANCE = 0.15
 local GAP_CHECK_AHEAD = 18
 local COLLISION_TRACE_MINS = Vector(-15, -15, -16)
@@ -45,7 +50,6 @@ local COLLISION_TRACE_MAXS = Vector(15, 15, 24)
 local COLLISION_CONTACT_SKIN = 2
 local COLLISION_MIN_HEAD_ON = 0.5
 local COLLISION_COOLDOWN = 1
-local BODY_TRIP_SPRINT_RUN_MUL = 1.25
 local COLLISION_STUMBLE_SLOWDOWN = 450
 local COLLISION_STUMBLE_TIME = 0.18
 local COLLISION_DAMAGE_MUL = 0.08
@@ -289,7 +293,9 @@ local function CollisionTripCheck(ply, org, velocity)
         if IsValid(phys) and phys:GetMass() < 8 then return false end
     end
 
-    local tripType, trHighHit, tripChance = "ragdoll", false, BASE_TRIP_CHANCE + 0.5
+    if isBody and not (ply.HasTrait and ply:HasTrait("clumsy")) then return false end
+
+    local tripType, trHighHit, tripChance = "ragdoll", false, CLUMSY_BODY_TRIP_CHANCE
     if not isBody then
         local highStart = ply:GetPos() + Vector(0, 0, 35)
         trHighHit = util_TraceLine({
@@ -299,14 +305,10 @@ local function CollisionTripCheck(ply, org, velocity)
             mask = MASK_PLAYERSOLID
         }).Hit
         tripType = "wall"
-        tripChance = BASE_TRIP_CHANCE + math.Clamp((impactSpeed - 250) / 300, 0, 1) * (trHighHit and 1 or 0.3)
+        tripChance = BASE_TRIP_CHANCE + math.Clamp((impactSpeed - 250) / 300, 0, 1) * (trHighHit and WALL_HIGH_TRIP_CHANCE or WALL_LOW_TRIP_CHANCE)
     end
 
-    local canTrip = ply.hg_isSprinting
-    if isBody then
-        canTrip = (ply.HasTrait and ply:HasTrait("clumsy")) or (canTrip and speed >= ply:GetRunSpeed() * BODY_TRIP_SPRINT_RUN_MUL)
-    end
-    if canTrip and math.random() < ScaleTripChance(ply, org, tripChance) then
+    if (isBody or ply.hg_isSprinting) and math.random() < ScaleTripChance(ply, org, tripChance) then
         ExecuteTrip(ply, org, tripType, velocity, trWall, trHighHit, TRIP_BREAK_CHANCE)
     else
         StumbleFromCollision(ply)
@@ -366,7 +368,7 @@ hook.Add("Think", "stanleytumbler", function()
             if not trGround.Hit then
                 shouldTrip = true
                 tripType = "gap"
-                tripChance = tripChance + 0.4
+                tripChance = tripChance + GAP_TRIP_CHANCE
             end
         end
 
@@ -380,7 +382,7 @@ hook.Add("Think", "stanleytumbler", function()
                 if surfaceData and surfaceData.friction < 0.2 then
                     shouldTrip = true
                     tripType = "slip"
-                    tripChance = tripChance + 0.7
+                    tripChance = tripChance + SLIP_TRIP_CHANCE
                 end
             end
             ply.eyeAnglesOld = ply:EyeAngles()
@@ -400,9 +402,9 @@ hook.Add("Think", "stanleytumbler", function()
     end
 end)
 
-local STEP_TRIP_MIN_SPEED = 110
+local STEP_TRIP_MIN_SPEED = 160
 local STEP_STEEP_MIN_SPEED = 40
-local STEP_STEEP_SPEED_FLOOR = 0.5
+local STEP_STEEP_SPEED_FLOOR = 0.2
 local STEP_TRIP_FULL_SPEED = 300
 local STEP_TRIP_COOLDOWN = 0.6
 local STEP_HALF_WIDTH = 4.5
@@ -411,18 +413,18 @@ local STEP_UP_LIMIT = 18
 local STEP_LEDGE_DROP = 24
 local STEP_LEVEL_TOLERANCE = 2
 local STEP_UNEVEN_HEIGHT = 7
-local STEP_FLIGHT_RISK = 2.5
+local STEP_FLIGHT_RISK = 1
 local STEP_SPRINTER_MUL = 0.5
 local STEP_BREAK_CHANCE = 0.05
 local STEP_HULL_MINS = Vector(-2, -2, 0)
 local STEP_HULL_MAXS = Vector(2, 2, 2)
 local STEP_HAZARD_CHANCE = {
-    wall = 0.4,
-    gap = 0.35,
-    toe = 0.2,
-    steep = 0.55,
-    slope = 0.14,
-    uneven = 0.03,
+    wall = 0.15,
+    gap = 0.15,
+    toe = 0.07,
+    steep = 0.25,
+    slope = 0.05,
+    uneven = 0.01,
 }
 local STEP_SLOPE_FLAT_Z = 0.9
 local STEP_PLANE_DOT = 0.97
@@ -544,7 +546,7 @@ end
 local LIMP_TRIP_MIN_LIMP = 0.3
 local LIMP_TRIP_SAFE_SPEED = 105
 local LIMP_TRIP_FULL_SPEED = 230
-local LIMP_TRIP_CHANCE = 0.9
+local LIMP_TRIP_CHANCE = 0.55
 local LIMP_TRIP_COOLDOWN = 0.4
 
 local function LimpTripCheck(ply, stepIndex, speed, velocity, moveDir)
@@ -629,6 +631,7 @@ function hg.FootstepTripCheck(ply, stepIndex, rate, swingFraction)
         else
             ply:ViewPunch(Angle(2 + speedFactor * 3, 0, math.Rand(-2, 2)))
         end
+        if hazard == "slope" or hazard == "uneven" then return end
 
         hg.StartStagger(ply, moveDir, 0.3 + speedFactor * 0.6)
     end)
@@ -643,7 +646,7 @@ local SUPPORT_DROP = 20
 local SUPPORT_EDGE_RADIUS = 14
 local SUPPORT_LOSS_TIME = 0.3
 local SUPPORT_RETRY_TIME = 0.6
-local SUPPORT_TRIP_CHANCE = 0.45
+local SUPPORT_TRIP_CHANCE = 0.2
 local SUPPORT_TRIP_SPEED = 200
 local SUPPORT_PROBE_OFFSETS = {SUPPORT_TOE, SUPPORT_HEEL}
 local SUPPORT_EDGE_DIRECTIONS = {}

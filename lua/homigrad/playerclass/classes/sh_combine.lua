@@ -917,11 +917,6 @@ if CLIENT then
         return true
     end)
 
-    hook.Add("ZC_BodyTemperature","CombineSuitWarming",function(ply, org, timeValue, changeRate, MaxWarmMul, warmLoseMul)
-        if ply.PlayerClassName ~= "Combine" then return end
-        return changeRate, MaxWarmMul + 0.5, warmLoseMul - 0.4
-    end)
-
     hook.Add("PreDrawHalos","PNV_Light",function()
         local ply = LocalPlayer()
         if ply.PlayerClassName ~= "Combine" then return end

@@ -31,7 +31,7 @@ net.Receive("hg_gib_blood_decal", function()
 	if not pos or not normal or normal:LengthSqr() < 0.0001 then return end
 	if hg.BloodLandRedirect and hg.BloodLandRedirect(pos, -normal:GetNormalized(), nil, false, 4) then return end
 	if hg.BloodPoolCovers and hg.BloodPoolCovers(pos, -normal:GetNormalized()) then return end
-	hg.BigBloodSplat(pos, normal, nil, 28, false)
+	hg.BigBloodSplat(pos, -normal:GetNormalized(), nil, 28, false)
 end)
 
 --оставь это лучше выглядит

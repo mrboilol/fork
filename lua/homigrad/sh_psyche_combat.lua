@@ -88,7 +88,7 @@ hg.PsycheCombat = {
 	breathPanicRate = 1.6,
 	breathForce = 14,
 	breathPanicAmp = 2,
-	breathHoldMul = 0.15,
+	breathHoldMul = 0.02,
 	breathBraceMul = 0.6,
 	breathYaw = 0.35,
 

@@ -224,8 +224,8 @@ SimpleHealth.Config = {
 	},
 
 	temperature = {
-		coldStart = 35,
-		coldBurnPerDegree = 0.08,
+		coldStart = 34,
+		coldBurnPerDegree = 0.05,
 		heatStart = 39,
 		heatBurnPerDegree = 0.12,
 		deathColdBelow = 32,

@@ -1652,8 +1652,8 @@ local function spineThresholds(name)
 	return hg.organism["fake_" .. name] or 1
 end
 
-local function thiamineHealSpines(owner, org, timeValue)
-	if (tonumber(org.thiamine) or 0) <= 0 then return end
+local function repairSpines(owner, org, timeValue)
+	if hg.organism.GetRepairPower(owner, org) <= 0 then return end
 
 	local heal = timeValue / spine_thiamine_heal_time * hg.organism.RecoveryMul(org)
 	local crossed = false
@@ -1682,7 +1682,7 @@ end
 hook.Add("Org Think", "homigrad_spinal_cord", function(owner, org, timeValue)
 	if not org.alive then return end
 
-	thiamineHealSpines(owner, org, timeValue)
+	repairSpines(owner, org, timeValue)
 
 	local anyFull = false
 	for _, name in ipairs({"spine2", "spine3"}) do

@@ -102,15 +102,9 @@ ENT.NameAng = Angle(0,-90,0)
         return math.Clamp(coverage * (0.25 + math.Clamp(protection / 20, 0, 1) * 0.75), 0, 0.75)
     end
 
-    local function applyWarmSave(changeRate, MaxWarmMul, warmSave)
-        MaxWarmMul = MaxWarmMul + warmSave / 1.5
-        changeRate = changeRate * math.max(1 - warmSave, 0.1)
-
-        return changeRate, MaxWarmMul
-    end
-
-    hook.Add("ZC_BodyTemperature", "EquipmentSaveTemp", function(ply, org, timeValue, changeRate, MaxWarmMul, warmLoseMul)
-        local Equipment = ply:GetNetVar("zc_equipment", {})
+    local function collectWarmSaves(ply)
+        local saves = {}
+        local Equipment = ply.GetNetVar and ply:GetNetVar("zc_equipment", {}) or {}
 
         for i = 1, #Equipment do
             local Equip = Entity(Equipment[i])
@@ -126,7 +120,7 @@ ENT.NameAng = Angle(0,-90,0)
             end
 
             if warmSave and warmSave > 0 then
-                changeRate, MaxWarmMul = applyWarmSave(changeRate, MaxWarmMul, warmSave)
+                saves[#saves + 1] = warmSave
             end
         end
 
@@ -134,10 +128,19 @@ ENT.NameAng = Angle(0,-90,0)
             local armorData = hg.armor and hg.armor[placement] and hg.armor[placement][armor]
             local warmSave = armorData and armorWarmSave(armorData.protection, armorPlacementCoverage[placement]) or 0
             if warmSave > 0 then
-                changeRate, MaxWarmMul = applyWarmSave(changeRate, MaxWarmMul, warmSave)
+                saves[#saves + 1] = warmSave
             end
         end
 
-        return changeRate, MaxWarmMul, warmLoseMul
-    end)
+        return saves
+    end
+
+    function hg.GetClothingInsulation(ply)
+        local total = 0
+        for _, warmSave in ipairs(collectWarmSaves(ply)) do
+            total = total + warmSave
+        end
+
+        return math.Clamp(total, 0, 1)
+    end
 --//

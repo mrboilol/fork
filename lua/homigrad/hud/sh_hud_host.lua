@@ -14,6 +14,7 @@ local HOST_CVARS = {
 
 local OFFSET_IDS = {"subrosa", "face", "moodles", "popups"}
 local MAX_FRACTION = 2
+local MIN_SCALE, MAX_SCALE = 0.5, 2
 local MAX_PAYLOAD = 4096
 local REQUEST_COOLDOWN = 1
 
@@ -23,7 +24,14 @@ local function cleanPoint(point)
 	local x, y = tonumber(point.x), tonumber(point.y)
 	if not x or not y or x ~= x or y ~= y then return end
 
-	return {x = math.Clamp(x, -MAX_FRACTION, MAX_FRACTION), y = math.Clamp(y, -MAX_FRACTION, MAX_FRACTION)}
+	local s = tonumber(point.s)
+	if s and s == s then
+		s = math.Clamp(s, MIN_SCALE, MAX_SCALE)
+	else
+		s = nil
+	end
+
+	return {x = math.Clamp(x, -MAX_FRACTION, MAX_FRACTION), y = math.Clamp(y, -MAX_FRACTION, MAX_FRACTION), s = s}
 end
 
 local function cleanState(raw)

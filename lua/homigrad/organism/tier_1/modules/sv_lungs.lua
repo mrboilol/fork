@@ -130,6 +130,8 @@ module[1] = function(org)
 
 	org.lastCOBreathe = nil
 	org.exertionO2Debt = 0
+	org.breathHeldTime = 0
+	org.breathRecovery = 0
 	org.opioidRespiratoryDepression = 0
 	org.drugRespiratoryDepression = 0
 	org.bradyapnea = 0
@@ -500,7 +502,7 @@ local drugged = {
 
 local fireCOCheckInterval = 0.5
 local fireCORadius = 450
-local fireCOOpenAirMax = 5
+local fireCOOpenAirMax = 2
 local fireCOEnclosedMax = 10
 local fireCORampRate = 0.4
 
@@ -529,7 +531,30 @@ local function GetNearbyFireCOExposure(owner)
 		mask = MASK_SOLID_BRUSHONLY,
 	})
 
-	return exposure * (tr.HitSky and fireCOOpenAirMax or fireCOEnclosedMax)
+	local openAir = tr.HitSky or not tr.Hit
+
+	return exposure * (openAir and fireCOOpenAirMax or fireCOEnclosedMax)
+end
+
+local BREATH_RECOVERY = {minHold = 4, fullHold = 14, fadeTime = 12}
+local BREATH_HOLD_USE_MUL = 0.3
+
+function hg.organism.GetBreathHoldUseMul(org)
+	return org.holdingbreath and BREATH_HOLD_USE_MUL or 1
+end
+
+function hg.organism.UpdateBreathRecovery(org, timeValue)
+	if org.holdingbreath then
+		org.breathHeldTime = (org.breathHeldTime or 0) + timeValue
+		local strain = (org.breathHeldTime - BREATH_RECOVERY.minHold) / (BREATH_RECOVERY.fullHold - BREATH_RECOVERY.minHold)
+		org.breathRecovery = math.max(org.breathRecovery or 0, math.Clamp(strain, 0, 1))
+		return 0
+	end
+
+	org.breathHeldTime = 0
+	org.breathRecovery = math.Approach(org.breathRecovery or 0, 0, timeValue / BREATH_RECOVERY.fadeTime)
+
+	return org.breathRecovery
 end
 
 local bit_band,util_PointContents = bit.band,util.PointContents
@@ -635,9 +660,10 @@ local function updateCO2(owner, org, timeValue, ventilating, exerting, staminaVa
 	local paco2 = math.Clamp(tonumber(org.paco2) or cfg.normal, cfg.min, cfg.max) + spike / cfg.reperfusionCO2
 	if blowOff > 0.05 then
 		local target = math.Clamp(cfg.normal * production / blowOff, cfg.min, cfg.max)
-		paco2 = math.Approach(paco2, target, timeValue * (target > paco2 and cfg.upRate * production or cfg.downRate))
+		local downRate = cfg.downRate * (1 + (org.breathRecovery or 0) * 3)
+		paco2 = math.Approach(paco2, target, timeValue * (target > paco2 and cfg.upRate * production or downRate))
 	else
-		paco2 = paco2 + timeValue * cfg.upRate * production
+		paco2 = paco2 + timeValue * cfg.upRate * production * hg.organism.GetBreathHoldUseMul(org)
 	end
 	paco2 = math.Clamp(paco2, cfg.min, cfg.max)
 	org.paco2 = paco2
@@ -802,7 +828,7 @@ module[2] = function(owner, org, timeValue)
 	org.losing_oxy = losing_oxy
 
 	if not org.heartstop then
-		o2[1] = max(o2[1] - losing_oxy, 0)
+		o2[1] = max(o2[1] - losing_oxy * hg.organism.GetBreathHoldUseMul(org), 0)
 	end
 
 	local ent = hg.GetCurrentCharacter(owner)
@@ -983,7 +1009,8 @@ module[2] = function(owner, org, timeValue)
 	local arterialO2Target = math.min(o2.range * saturationReserve * altitudeSaturation, airwayO2Cap)
 	-- Desaturation/reoxygenation takes time instead of teleporting with one tick.
 	local currentBloodO2 = math.Clamp(tonumber(org.bloodO2Cap) or o2.range, 0, o2.range)
-	local arterialChangeRate = arterialO2Target < currentBloodO2 and 0.055 or 0.22
+	local breathRecovery = hg.organism.UpdateBreathRecovery(org, timeValue)
+	local arterialChangeRate = arterialO2Target < currentBloodO2 and 0.055 or 0.22 * (1 + breathRecovery * 2)
 	bloodO2Cap = math.Approach(currentBloodO2, arterialO2Target, timeValue * o2.range * arterialChangeRate)
 	org.bloodO2Cap = bloodO2Cap
 
@@ -1026,9 +1053,9 @@ module[2] = function(owner, org, timeValue)
 		local gasImpairment = 1 - math.Clamp(lungGasExchange * airwayGasExchange * thoracicGasExchange, 0, 1)
 		local retention = math.Clamp(bradyapnea * 0.6 + gasImpairment * 0.5, 0, 1)
 		local co2Target = 30 * retention
-		co2 = math.Approach(co2, co2Target, timeValue * (co2Target > co2 and 0.4 or 0.6))
+		co2 = math.Approach(co2, co2Target, timeValue * (co2Target > co2 and 0.4 or 0.6 * (1 + breathRecovery * 3)))
 	else
-		co2 = math.min(co2 + timeValue * 0.4, 30)
+		co2 = math.min(co2 + timeValue * 0.4 * hg.organism.GetBreathHoldUseMul(org), 30)
 	end
 	org.co2 = co2
 
@@ -1061,7 +1088,7 @@ module[2] = function(owner, org, timeValue)
 
 		if (org.fireCOExposure or 0) > 0 and not org.holdingbreath then
 			local breathMul = math.Clamp(regen / math.max(o2.regen or 4, 1), 0.25, 2)
-			org.CO = min(org.CO + timeValue * (0.45 + org.fireCOExposure * 0.125) * breathMul, 30)
+			org.CO = min(org.CO + timeValue * org.fireCOExposure * 0.17 * breathMul, 30)
 		end
 
 
@@ -1108,7 +1135,7 @@ module[2] = function(owner, org, timeValue)
 		end
 		local tracheaDamage = (berserkAirwayProtected or needleActive) and 0 or math.Clamp(org.trachea or 0, 0, 1)
 		local tracheaIntakeK = 1 - (tracheaDamage * 0.15 + tracheaDamage * tracheaDamage * 0.55)
-		regenerate = regenerate * math.Clamp(tracheaIntakeK, 0.3, 1)
+		regenerate = regenerate * math.Clamp(tracheaIntakeK, 0.3, 1) * (1 + (org.breathRecovery or 0) * 2)
 
 		local coldO2Cap = o2.range * Lerp(coldO2Stress, 1, 0.7)
 		-- Thin air reduces intake directly, while blood saturation falls more

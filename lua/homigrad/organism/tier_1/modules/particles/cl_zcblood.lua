@@ -60,9 +60,17 @@ local poolFallbackBone = "ValveBiped.Bip01_Spine"
 local arterialWeight = 3
 local landFallback = 5
 local poolJoinDist = 16
+local dropSpotSize = 8
+local dropSpotDrops = 5
+local dropSpotMemory = 60
+local dropSpotCap = 4000
+local dropPoolReach = 6
+local dropPoolHeight = 4
+local bodyFeedMemory = 1
 
 local pools = {}
 local tracking = {}
+local spots, spotCount = {}, 0
 
 local function isSolid(pos)
 	return bit.band(util.PointContents(pos), CONTENTS_SOLID) == CONTENTS_SOLID
@@ -164,6 +172,57 @@ local function startPool(ent, from)
 	return pool
 end
 
+local function poolUnder(pos)
+	for _, pool in ipairs(pools) do
+		if not pool.dead and math.abs(pool.pos.z - pos.z) < dropPoolHeight then
+			local reach = poolRadius(pool) + dropPoolReach
+			if pos:DistToSqr(pool.pos) < reach * reach then return pool end
+		end
+	end
+end
+
+local function dropSpot(pos)
+	local key = math.Round(pos[1] / dropSpotSize) .. " " .. math.Round(pos[2] / dropSpotSize) .. " " .. math.Round(pos[3] / dropSpotSize)
+	local spot = spots[key]
+	if spot and CurTime() - spot.time <= dropSpotMemory then return spot end
+
+	if spotCount >= dropSpotCap then spots, spotCount = {}, 0 end
+	spotCount = spotCount + 1
+	spot = {drops = 0, volume = 0, time = CurTime()}
+	spots[key] = spot
+	return spot
+end
+
+function ZCBlood.LandDrop(pos, volume, owner)
+	local time = CurTime()
+	if IsValid(owner) then landings[owner] = {pos = pos, time = time} end
+
+	local spot = dropSpot(pos)
+	spot.time = time
+	spot.drops = spot.drops + 1
+	local stacked = spot.drops >= dropSpotDrops
+
+	local pool = poolUnder(pos)
+	if not pool then
+		spot.volume = spot.volume + volume
+		if not stacked or spot.failed then return stacked end
+
+		pool = startPool(nil, pos)
+		if not pool then
+			spot.failed = true
+			return true
+		end
+		pool.volume = spot.volume
+		spot.volume = 0
+	elseif not pool.bodyFed or time - pool.bodyFed > bodyFeedMemory then
+		pool.volume = pool.volume + volume
+	end
+	pool.grown = time
+
+	local radius = poolRadius(pool)
+	return stacked or pos:DistToSqr(pool.pos) < radius * radius
+end
+
 local function recentLanding(ent, owner)
 	local best
 	for _, key in ipairs({ent, owner}) do
@@ -207,6 +266,7 @@ local function feedPool(ent, bleed, wounds, arterial, dt, owner)
 
 	pool.volume = pool.volume + bleed * dt
 	pool.grown = CurTime()
+	pool.bodyFed = pool.grown
 end
 
 local function mergePools()
@@ -393,6 +453,7 @@ local function clearBlood()
 	pools = {}
 	tracking = {}
 	landings = {}
+	spots, spotCount = {}, 0
 	floorPrints = {}
 
 	for _, ply in player.Iterator() do
