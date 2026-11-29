@@ -36,6 +36,7 @@ local function nativeSequenceDuration(model, sequence)
 
 	sequenceProbe:SetModel(model)
 	local index = sequenceProbe:LookupSequence(sequence)
+	if not index then return end
 	local duration = index >= 0 and sequenceProbe:SequenceDuration(index) or 0
 	sequenceDurations[key] = duration > 0 and duration or false
 	return duration > 0 and duration or nil
@@ -93,7 +94,11 @@ function SWEP:GetDrawAnim()
 	if not wm then return end
 	for _, name in ipairs(drawAnims) do
 		local sequence = self.AnimList[name]
-		if isstring(sequence) and wm:LookupSequence(sequence) >= 0 then return name end
+		if isstring(sequence) then
+			local index = wm:LookupSequence(sequence)
+			if not index then return nil, true end
+			if index >= 0 then return name end
+		end
 	end
 end
 
@@ -109,10 +114,11 @@ function SWEP:UpdateDrawAnim()
 	local key = self.holster or (self.deploy and -self.deploy)
 	if key == self.drawAnimKey then return end
 
+	local anim, loading = self:GetDrawAnim()
+	if loading then return end
+
 	local previous = self.drawAnimKey
 	self.drawAnimKey = key
-
-	local anim = self:GetDrawAnim()
 	if not anim then return end
 
 	local duration = self:GetDeployDuration()

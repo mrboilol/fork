@@ -399,6 +399,19 @@ local function tryCurbStompJaw(attacker, ent, inflictor, kickDir)
     ent:EmitSound("physics/flesh/flesh_bloody_break.wav", 65, math.random(95, 110))
 end
 
+local function isKickNearMiss(kicker, ent)
+    if not IsValid(ent) or not (ent:IsPlayer() or ent:IsNPC()) then return false end
+
+    local forward = Angle(0, kicker:EyeAngles().y, 0):Forward()
+    local toTarget = ent:WorldSpaceCenter() - kicker:WorldSpaceCenter()
+    toTarget.z = 0
+    local ahead = toTarget:Dot(forward)
+    if ahead <= 0 then return true end
+
+    local maxs = ent:OBBMaxs()
+    return (toTarget - forward * ahead):Length() > math.max(maxs.x, maxs.y)
+end
+
 function PLAYER:LegAttack()
     if not self:Alive() or hg.GetCurrentCharacter(self):IsRagdoll() or self:GetNWFloat("InLegKick",0) > CurTime() then return end
     if self.InLegKick and self.InLegKick > CurTime() then return end
@@ -504,7 +517,9 @@ function PLAYER:LegAttack()
             if hg.IsLimbFractured(org, "rleg") or org.rlegdislocation then
                 org.painadd = org.painadd + 20
             end
-            
+
+            if not isCurbstomp and isKickNearMiss(self, tr.Entity) then return end
+
             local entss = {}--ents.FindInBox( tr.HitPos + rad, tr.HitPos - rad )
             if !table.HasValue(entss, tr.Entity) then
                 entss[#entss+1] = tr.Entity
@@ -593,7 +608,8 @@ function PLAYER:LegAttack()
 					MaxPenLenGlobal = 1
                     hg.AddForceRag(ent, tr.PhysicsBone or 0, force, 0.25)
                     ent:TakeDamageInfo(dmginfo)
-                    
+                    hook.Run("HomigradLegKickHit", self, ent)
+
                     if IsValid(phys) then
                         phys:ApplyForceOffset(normal * hitDmg * propForceMul, tr.HitPos)
                     end

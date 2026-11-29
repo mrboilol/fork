@@ -79,152 +79,34 @@ hook.Add("HomigradDamage", "zcnpc_kick", function(victim, dmgInfo)
 	end)
 end)
 
--- Lambda turns teammate collision off so two HEV suits can occupy one doorway
--- (DisablePlayerCollide / NoCollideWithTeammates). Z-City's kick is a hull
--- trace. A trace that respects that flag goes through the friend and never
--- calls hg.Fake. The swing still happens; the connect is what we do here,
--- by who is standing in front, not by whether the engine let the hull touch.
-local KICK_REACH = 96
-local KICK_DOT = 0.35
-local KICK_FRAME = 0.38
-
-local function EnsureKickOrganism(ent)
-	if ZCNPC.HangOrganism then
-		return ZCNPC.HangOrganism(ent)
-	end
-
-	return ent.organism
-end
-
-local function KickVisible(from, ent)
-	if not (IsValid(from) and IsValid(ent)) then return false end
-
-	local start = from:EyePos()
-	local dest = ent:WorldSpaceCenter()
-	local tr = util.TraceLine({
-		start = start,
-		endpos = dest,
-		filter = {from, ent},
-	})
-
-	return not tr.Hit
-end
-
-local function InKickArc(ply, ent)
-	if not (IsValid(ply) and IsValid(ent)) then return false end
-
-	local start = ply:WorldSpaceCenter()
-	local dest = ent:WorldSpaceCenter()
-	local to = dest - start
-	local distSqr = to:LengthSqr()
-	if distSqr > KICK_REACH * KICK_REACH then return false end
-
-	local fwd = ply:GetAimVector()
-	fwd.z = 0
-	if fwd:LengthSqr() < 0.01 then return false end
-	fwd:Normalize()
-
-	-- Origin of an NPC is its feet. A cone from the eyes to that point, in
-	-- close, points almost straight down and misses every time. Flat XY is
-	-- the kick: who is in front of you, not who is under your chin.
-	to.z = 0
-	if to:LengthSqr() < 16 then return true end
-	to:Normalize()
-
-	return to:Dot(fwd) >= KICK_DOT
-end
-
-function ZCNPC.ConnectKick(ply)
+hook.Add("HomigradLegKickHit", "zcnpc_kick_connect", function(attacker, victim)
 	if not ZCNPC.Enabled() or not cfg.kick_ragdoll:GetBool() then return end
-	if not (IsValid(ply) and ply:Alive()) then return end
-	if ply:GetNWFloat("InLegKick", 0) <= CurTime() then return end
+	if not (IsValid(victim) and victim:IsNPC()) or ZCNPC.IsZombie(victim) then return end
 
-	local forward = ply:GetAimVector()
-	forward.z = 0
-	if forward:LengthSqr() < 0.01 then
-		forward = ply:GetAngles():Forward()
-		forward.z = 0
+	local class = victim:GetClass()
+	if cfg.Blacklist[class] then return end
+
+	local known = cfg.NativeClasses[class] or cfg.HumanClasses[class]
+	if not known and not victim.organism and ZCNPC.ShouldManage and not ZCNPC.ShouldManage(victim) then
+		if not (cfg.allnpcs and cfg.allnpcs:GetBool()) then return end
 	end
-	forward:Normalize()
 
-	local force = cfg.kick_force:GetFloat()
 	local downFor = cfg.kick_downtime:GetFloat()
+	local force = cfg.kick_force:GetFloat()
+	local forward = Angle(0, attacker:EyeAngles().y, 0):Forward()
 	local shove = forward * force + Vector(0, 0, force * 0.35)
 
-	local function Hit(ent)
-		if not IsValid(ent) or ent == ply then return end
-		if not InKickArc(ply, ent) then return end
+	timer.Simple(0.05, function()
+		if not IsValid(victim) or IsValid(victim.zcnpc_rag) then return end
 
-		local close = ply:WorldSpaceCenter():DistToSqr(ent:WorldSpaceCenter()) < (48 * 48)
-		if not close and not KickVisible(ply, ent) then return end
-
-		if ent:IsPlayer() then
-			if not ent:Alive() or IsValid(ent.FakeRagdoll) then return end
-			if isfunction(hg.Fake) then
-				hg.Fake(ent)
-			end
-			ent:SetVelocity(forward * 150)
-			return
+		local org = victim.organism
+		if ZCNPC.HangOrganism then
+			org = ZCNPC.HangOrganism(victim)
 		end
-
-		if not ent:IsNPC() then return end
-		if IsValid(ent.zcnpc_rag) then return end
-		if ZCNPC.IsZombie(ent) then return end
-
-		local class = ent:GetClass()
-		if cfg.Blacklist[class] then return end
-
-		-- No model is not a skip. Bones are missing on the same tick, so
-		-- ShouldManage is false; the class still says this is a body.
-		local known = cfg.NativeClasses[class] or cfg.HumanClasses[class]
-		if not known and not ent.organism then
-			if ZCNPC.ShouldManage and not ZCNPC.ShouldManage(ent) then
-				if not (cfg.allnpcs and cfg.allnpcs:GetBool()) then return end
-			end
-		end
-
-		local org = EnsureKickOrganism(ent)
 		if not org or org.alive == false then return end
 
-		ZCNPC.MakeUnconscious(ent, downFor, shove)
-	end
-
-	for _, tgt in ipairs(player.GetAll()) do
-		Hit(tgt)
-	end
-
-	for npc in pairs(ZCNPC.NPCs or {}) do
-		Hit(npc)
-	end
-end
-
-local PLAYER = FindMetaTable("Player")
-
-local function WrapKick()
-	if PLAYER == nil or PLAYER._ZCNPCKickWrap == true then
-		return PLAYER ~= nil and PLAYER._ZCNPCKickWrap == true
-	end
-	if not isfunction(PLAYER.LegAttack) then return false end
-
-	PLAYER._ZCNPCKickWrap = true
-	local oldKick = PLAYER.LegAttack
-	function PLAYER:LegAttack(...)
-		oldKick(self, ...)
-		if self:GetNWFloat("InLegKick", 0) <= CurTime() then return end
-
-		timer.Simple(KICK_FRAME, function()
-			if IsValid(self) then ZCNPC.ConnectKick(self) end
-		end)
-	end
-
-	return true
-end
-
-WrapKick()
-hook.Add("InitPostEntity", "zcnpc_kick_wrap", function() WrapKick() end)
-hook.Add("HomigradRun", "zcnpc_kick_wrap", function() WrapKick() end)
-timer.Create("zcnpc_kick_wrap", 1, 8, function()
-	if WrapKick() then timer.Remove("zcnpc_kick_wrap") end
+		ZCNPC.MakeUnconscious(victim, downFor, shove)
+	end)
 end)
 --//
 
