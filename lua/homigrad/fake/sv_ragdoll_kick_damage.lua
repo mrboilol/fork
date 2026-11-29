@@ -113,25 +113,24 @@ end
 
 -- Check if kick damage is on cooldown
 local function IsKickOnCooldown(attacker, target)
-    local key = GetHitKey(attacker, target)
-    local lastHit = kickHitTracker[key]
-    
-    if not lastHit then return false end
-    
-    return (CurTime() - lastHit) < KICK_DAMAGE_COOLDOWN
+    local expires = kickHitTracker[GetHitKey(attacker, target)]
+
+    return expires ~= nil and CurTime() < expires
 end
 
 -- Record kick damage hit
-local function RecordKickHit(attacker, target)
+local function RecordKickHit(attacker, target, duration)
     local key = GetHitKey(attacker, target)
-    kickHitTracker[key] = CurTime()
+    kickHitTracker[key] = math.max(kickHitTracker[key] or 0, CurTime() + (duration or KICK_DAMAGE_COOLDOWN))
 end
+
+hg.StartRagdollKickCooldown = RecordKickHit
 
 -- Clean up old entries from hit tracker (called periodically)
 local function CleanupHitTracker()
     local currentTime = CurTime()
-    for key, lastHit in pairs(kickHitTracker) do
-        if (currentTime - lastHit) > KICK_DAMAGE_COOLDOWN * 2 then
+    for key, expires in pairs(kickHitTracker) do
+        if currentTime >= expires then
             kickHitTracker[key] = nil
         end
     end

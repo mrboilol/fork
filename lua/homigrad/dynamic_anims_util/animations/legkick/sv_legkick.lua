@@ -12,7 +12,9 @@ local CROUCH_KICK_FAKE_CHANCE = 0.55
 local DROP_KICK_DAMAGE_MUL = 2
 local DROP_KICK_RAG_FORCE_MUL = 1000
 local DROP_KICK_PLAYER_PUSH = 300
-local DROP_KICK_FAKE_CHANCE = 0.8
+local DROP_KICK_FAKE_CHANCE = 1
+local DROP_KICK_MISS = {RANGE = 96, WIDTH = 40, HEIGHT = 72, STAGGER = 0.6}
+local DROP_KICK_RAGDOLL_COOLDOWN = 1.5
 local KICK_STAMINA_COST = 10
 local CROUCH_KICK_STAMINA_COST = 20
 local DROP_KICK_STAMINA_COST = 35
@@ -412,6 +414,35 @@ local function isKickNearMiss(kicker, ent)
     return (toTarget - forward * ahead):Length() > math.max(maxs.x, maxs.y)
 end
 
+local function staggerDropKickDodger(kicker, hitEnt)
+    if IsValid(hitEnt) and (hitEnt:IsPlayer() or hitEnt:IsNPC() or hitEnt:IsRagdoll()) and not isKickNearMiss(kicker, hitEnt) then return end
+
+    local yaw = Angle(0, kicker:EyeAngles().y, 0)
+    local forward, right = yaw:Forward(), yaw:Right()
+    local dodger, dodgerOffset
+
+    for _, ply in ipairs(player.GetAll()) do
+        if ply == kicker or not ply:Alive() or IsValid(ply.FakeRagdoll) then continue end
+
+        local toTarget = ply:WorldSpaceCenter() - kicker:WorldSpaceCenter()
+        if math.abs(toTarget.z) > DROP_KICK_MISS.HEIGHT then continue end
+
+        local ahead = toTarget:Dot(forward)
+        if ahead <= 0 or ahead > DROP_KICK_MISS.RANGE then continue end
+
+        local offset = toTarget:Dot(right)
+        if math.abs(offset) > DROP_KICK_MISS.WIDTH or (dodgerOffset and math.abs(offset) >= math.abs(dodgerOffset)) then continue end
+        if util.TraceLine({start = kicker:EyePos(), endpos = ply:EyePos(), mask = MASK_SOLID_BRUSHONLY}).Hit then continue end
+
+        dodger, dodgerOffset = ply, offset
+    end
+
+    if not dodger or dodger:GetNWFloat("HGStaggerEnd", 0) > CurTime() then return end
+
+    local side = math.abs(dodgerOffset) >= 1 and (dodgerOffset > 0 and 1 or -1) or (math.random(2) == 1 and 1 or -1)
+    hg.StartStagger(dodger, right * side, DROP_KICK_MISS.STAGGER)
+end
+
 function PLAYER:LegAttack()
     if not self:Alive() or hg.GetCurrentCharacter(self):IsRagdoll() or self:GetNWFloat("InLegKick",0) > CurTime() then return end
     if self.InLegKick and self.InLegKick > CurTime() then return end
@@ -518,6 +549,7 @@ function PLAYER:LegAttack()
                 org.painadd = org.painadd + 20
             end
 
+            if isMidAir then staggerDropKickDodger(self, tr.Entity) end
             if not isCurbstomp and isKickNearMiss(self, tr.Entity) then return end
 
             local entss = {}--ents.FindInBox( tr.HitPos + rad, tr.HitPos - rad )
@@ -609,6 +641,9 @@ function PLAYER:LegAttack()
                     hg.AddForceRag(ent, tr.PhysicsBone or 0, force, 0.25)
                     ent:TakeDamageInfo(dmginfo)
                     hook.Run("HomigradLegKickHit", self, ent)
+                    if isMidAir and (ent:IsPlayer() or ent:IsRagdoll()) then
+                        hg.StartRagdollKickCooldown(self, ent, DROP_KICK_RAGDOLL_COOLDOWN)
+                    end
 
                     if IsValid(phys) then
                         phys:ApplyForceOffset(normal * hitDmg * propForceMul, tr.HitPos)
@@ -651,7 +686,7 @@ function PLAYER:LegAttack()
     self:SetNWFloat("InLegKick",CurTime() + speed - animstopAdjust)
 
     if isMidAir then
-        timer.Simple(0.8, function()
+        timer.Simple(math.max(0.8, speed * 0.33 + 0.1), function()
             if IsValid(self) then
                 hg.Fake(self)
             end
