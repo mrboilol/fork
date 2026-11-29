@@ -431,6 +431,10 @@ local function GetSavedChatBounds()
 	local h = cookie.GetNumber(prefix .. "h", defaultH)
 	local x = onLeft and defaultX or cookie.GetNumber(prefix .. "x", defaultX)
 	local y = cookie.GetNumber(prefix .. "y", defaultY)
+	local forced = hg.HudEdit and hg.HudEdit.forced
+	if style.persistent and forced and forced.chat then
+		x, y = forced.chat.x * ScrW(), forced.chat.y * ScrH()
+	end
 	return ClampChatBounds(x, y, w, h)
 end
 

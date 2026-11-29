@@ -161,7 +161,7 @@ function hg.BigBloodSplat(pos, normal, target, diameter, artery)
 	if hg.BloodLandRedirect and hg.BloodLandRedirect(pos, normal, {}, artery, diameter * 0.3, diameter) then return end
 	if hg.BloodPoolCovers(pos, normal) then return end
 	if not IsValid(target) then target = game.GetWorld() end
-	if not isDecalExSafe(target) then return end
+	if target == NULL or not isDecalExSafe(target) then return end
 	local decals = artery and oldArterialBloodDecals or oldBloodDecals
 	local material = decals[math_random(#decals)]
 	local materialScale = material:GetFloat("$decalscale") or 1
@@ -184,10 +184,12 @@ local function placeOldBloodDecal(pos, normal, target, artery, amount, particleS
 		hg.BigBloodSplat(pos, normal, nil, bloodDecalDiameter(amount, particleSize), artery)
 		return
 	end
+	if not IsValid(target) then target = game.GetWorld() end
+	if target == NULL then return end
 	local decals = artery and oldArterialBloodDecals or oldBloodDecals
 	local material = decals[math_random(#decals)]
 	local scale = getBloodDecalScale(amount, particleSize, material)
-	util.DecalEx(material, target or game.GetWorld(), pos, normal, color_white, scale, scale)
+	util.DecalEx(material, target, pos, normal, color_white, scale, scale)
 end
 
 local function playBloodDripImpact(pos, tr)

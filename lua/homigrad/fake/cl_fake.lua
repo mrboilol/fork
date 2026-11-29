@@ -701,6 +701,21 @@ hook.Add("InitPostEntity","fuckyou",function()
 	end
 end)
 
+hook.Add("NetworkEntityCreated", "HG_BindRagdollProxies", function(ent)
+	if not ent:IsPlayer() then return end
+	ent:SetNWVarProxy("RagdollDeath", funcrag)
+	ent:SetNWVarProxy("FakeRagdoll", funcrag)
+end)
+
+hook.Add("Think", "HG_ResyncFakeRagdoll", function()
+	for _, ply in player.Iterator() do
+		local ragdoll = ply:GetNWEntity("FakeRagdoll")
+		if IsValid(ragdoll) and ragdoll:IsRagdoll() and ply.FakeRagdoll ~= ragdoll and ply:Alive() then
+			funcrag(ply, "FakeRagdoll", nil, ragdoll)
+		end
+	end
+end)
+
 hook.Add("Player Getup", "Fake", function(ply)
 	if ply == lply then
 		ply.bGetUp = true

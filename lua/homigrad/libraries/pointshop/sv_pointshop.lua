@@ -224,7 +224,7 @@ util.AddNetworkString("hg_pointshop_net")
 function PLUGIN:NET_SendPointShopVars( ply )
 
     net.Start( "hg_pointshop_net" )
-        net.WriteTable( ply:GetPointshopVars() )
+        net.WriteTable( ply:GetPointshopVars() or { donpoints = 0, points = 0, items = {} } )
     net.Send( ply )
 end
 

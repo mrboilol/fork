@@ -2234,13 +2234,18 @@ function hg.CreateApperanceMenu(ParentPanel)
         hg.Appearance.PrecacheModels()
     end
 
-    hg.PointShop:SendNET( "SendPointShopVars", nil, function( data )
+    local opened = false
+    local function OpenMenu()
+        if opened or not IsValid(ParentPanel) then return end
+        opened = true
         if IsValid(zpan) then
             zpan:Close()
         end
         zpan = vgui.Create("HG_AppearanceMenu",ParentPanel)
         zpan:SetSize(ParentPanel:GetWide(),ParentPanel:GetTall())
         zpan:SetPos(0,0)
-    end)
-    
+    end
+
+    hg.PointShop:SendNET( "SendPointShopVars", nil, OpenMenu )
+    timer.Simple(0.5, OpenMenu)
 end

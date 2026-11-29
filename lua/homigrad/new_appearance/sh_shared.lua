@@ -632,6 +632,7 @@ hg.Appearance.ValidateFunctions = {
 }
 
 local function AppearanceValidater(tblAppearance)
+	if not istable(tblAppearance) then return false end
 	local VaildFuncs = hg.Appearance.ValidateFunctions
 	local bValidAModel = VaildFuncs.AModel(tblAppearance.AModel)
 	local bValidAClothes = VaildFuncs.AClothes(tblAppearance.AClothes)

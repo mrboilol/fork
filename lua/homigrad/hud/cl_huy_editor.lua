@@ -26,6 +26,8 @@ local TOGGLES = {
 	{label = "health guy", cvar = "hg_hidenilguy", invert = true, element = "face"},
 	{label = "health guy as a moodle", cvar = "hg_nilguyisamoodle"},
 	{label = "hide big chat", cvar = "zchat_hidebig"},
+	{label = "clark", cvar = "hg_clark"},
+	{label = "simple subrosa", cvar = "hg_simplesubrosa"},
 }
 
 CreateClientConVar("hg_hidenilguy", "0", true, false, "Hide the face HUD box", 0, 1)
@@ -42,7 +44,74 @@ end
 
 load()
 
+local function forcedOffsets()
+	return HudEdit.forced and HudEdit.forced.offsets
+end
+
+local function forcedToggle(name)
+	return HudEdit.forced ~= nil and HudEdit.forced.toggles[name] ~= nil
+end
+
+local function isHost()
+	local ply = LocalPlayer()
+
+	return IsValid(ply) and ply:GetNWBool("hg_hud_host", false)
+end
+
+local function hostState()
+	local state = {toggles = {}}
+
+	if HudEdit.hostServerside then
+		for name, value in pairs(HudEdit.serverToggles or {}) do
+			state.toggles[name] = value
+		end
+	end
+
+	if not HudEdit.hostPreset then return state end
+
+	for _, toggle in ipairs(TOGGLES) do
+		local cvar = GetConVar(toggle.cvar)
+		if cvar then state.toggles[toggle.cvar] = cvar:GetBool() end
+	end
+
+	state.offsets = {}
+	for id, offset in pairs(HudEdit.offsets) do
+		state.offsets[id] = {x = (offset.x or 0) / ScrW(), y = (offset.y or 0) / ScrH()}
+	end
+
+	if IsValid(hg.chat) and hg.BigChatEnabled() then
+		local x, y = hg.chat:GetPos()
+		state.chat = {x = x / ScrW(), y = y / ScrH()}
+	end
+
+	return state
+end
+
+local function sendHostState()
+	if not isHost() then return end
+
+	net.Start("hg_hud_host_set")
+	net.WriteString(util.TableToJSON(hostState()))
+	net.SendToServer()
+end
+
+local function queueHostState()
+	timer.Create("homigrad/hud-host/push", 0.2, 1, sendHostState)
+end
+
+local function syncHostLayout()
+	if HudEdit.hostPreset then queueHostState() end
+end
+
 function HudEdit.Offset(id)
+	local forced = forcedOffsets()
+	if forced then
+		local point = forced[id]
+		if not point then return 0, 0 end
+
+		return point.x * ScrW(), point.y * ScrH()
+	end
+
 	local offset = HudEdit.offsets[id]
 	if not offset then return 0, 0 end
 
@@ -80,8 +149,21 @@ local function toggleFor(id)
 end
 
 local function setToggle(toggle, shown)
-	local on = toggle.invert and not shown or (not toggle.invert and shown)
+	if forcedToggle(toggle.cvar) then return end
+
+	local on
+	if toggle.invert then
+		on = not shown
+	else
+		on = shown and true or false
+	end
 	RunConsoleCommand(toggle.cvar, on and "1" or "0")
+
+	if HudEdit.hostServerside then
+		HudEdit.serverToggles[toggle.cvar] = on
+	end
+
+	if HudEdit.hostServerside or HudEdit.hostPreset then queueHostState() end
 end
 
 local function toggleShown(toggle)
@@ -221,6 +303,8 @@ function HudEdit.Open()
 		if not id then return end
 
 		if code == MOUSE_LEFT then
+			if forcedOffsets() then return end
+
 			local rx, ry, rw, rh = elementRect(id)
 			drag = {id = id, x = x, y = y, rawX = rx, rawY = ry, curX = rx, curY = ry, w = rw, h = rh}
 		elseif code == MOUSE_RIGHT then
@@ -230,7 +314,10 @@ function HudEdit.Open()
 	end
 
 	function panel:OnMouseReleased()
-		if drag then save() end
+		if drag then
+			save()
+			syncHostLayout()
+		end
 		drag = nil
 	end
 
@@ -257,6 +344,8 @@ function HudEdit.Open()
 		end
 
 		for _, check in ipairs(self.checks or {}) do
+			check:SetEnabled(not forcedToggle(check.toggle.cvar))
+
 			local shown = toggleShown(check.toggle)
 			if check:GetChecked() ~= shown then
 				check.updating = true
@@ -277,7 +366,9 @@ function HudEdit.Open()
 	end
 
 	local list = vgui.Create("DPanel", panel)
-	list:SetSize(math.max(ScrW() * 0.2, 300), 40 + (#TOGGLES + 2) * 26)
+	local rows = #TOGGLES + 2
+	if isHost() then rows = rows + 2 end
+	list:SetSize(math.max(ScrW() * 0.2, 300), 40 + rows * 26)
 	list:SetPos(16, 40)
 	function list:Paint(w, h)
 		surface.SetDrawColor(0, 0, 0, 220)
@@ -311,6 +402,7 @@ function HudEdit.Open()
 		HudEdit.offsets = {}
 		save()
 		if hg.ResetChat then hg.ResetChat() end
+		syncHostLayout()
 	end
 
 	local done = vgui.Create("DButton", list)
@@ -320,6 +412,32 @@ function HudEdit.Open()
 	function done:DoClick()
 		panel:Remove()
 	end
+
+	if not isHost() then return end
+
+	local function addHostButton(row, label, key, onChange)
+		local button = vgui.Create("DButton", list)
+		button:SetPos(10, 14 + (#TOGGLES + row) * 26)
+		button:SetSize(list:GetWide() - 20, 22)
+
+		local function refresh()
+			button:SetText(label .. (HudEdit[key] and ": ON" or ": OFF"))
+		end
+
+		function button:DoClick()
+			HudEdit[key] = not HudEdit[key]
+			if onChange then onChange() end
+			refresh()
+			queueHostState()
+		end
+
+		refresh()
+	end
+
+	addHostButton(2, "Force preset on others", "hostPreset")
+	addHostButton(3, "Serverside changes", "hostServerside", function()
+		HudEdit.serverToggles = {}
+	end)
 end
 
 concommand.Add("hg_hud_edit", function()
