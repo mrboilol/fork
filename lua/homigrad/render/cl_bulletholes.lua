@@ -11,7 +11,23 @@ local timershit = 0
 hg.ConVars = hg.ConVars or {}
 
 local hg_bulletholesfps = CreateConVar("hg_bulletholesfps", "0", FCVAR_ARCHIVE + FCVAR_NOTIFY + FCVAR_REPLICATED, "How much fps should the view inside bullet holes be (0 = max)", 0, 300)
-local hg_bulletholes = CreateConVar("hg_bulletholes", "0", FCVAR_ARCHIVE + FCVAR_NOTIFY + FCVAR_REPLICATED, "Enable R6S bulletholes feature", 0, 1)
+local hg_bulletholes = CreateConVar("hg_bulletholes", "1", FCVAR_ARCHIVE + FCVAR_NOTIFY + FCVAR_REPLICATED, "Enable R6S bulletholes feature", 0, 1)
+
+net.Receive("hg_bullethole_add", function()
+    local holes = GetNetVar("BulletHoles")
+    if !holes then
+        holes = {}
+        zb.net.globals.BulletHoles = holes
+    end
+
+    for i = 1, 2 do
+        holes[#holes + 1] = {net.ReadVector(), net.ReadAngle(), net.ReadFloat(), net.ReadAngle(), net.ReadFloat(), net.ReadEntity()}
+    end
+
+    while #holes > 160 do
+        table.remove(holes, 1)
+    end
+end)
 
 hook.Add("PostRender", "sadasdsad", function()
     if !hg_bulletholes:GetBool() then return end
@@ -111,7 +127,7 @@ hook.Add("PreDrawEffects","bulletholes-test",function()
     for i = 1, #holes do
         local tbl = holes[i]
         local ent = tbl[6]
-        if !(IsValid(ent) or (ent and ent:IsWorld())) then continue end
+        if !(IsValid(ent) or ent == game.GetWorld()) then continue end
         local pos, dir, pen, hitnormal, pen2 = tbl[1], tbl[2], tbl[3], tbl[4], tbl[5]
 
         if (!ent:IsWorld() and ((!tbl.lastpos or !tbl.lastpos:IsEqualTol(ent:GetPos(), 0.1)) or (!tbl.lastang or !tbl.lastang:IsEqualTol(ent:GetAngles(), 0.1)))) or !tbl.pos1 then
@@ -138,10 +154,10 @@ hook.Add("PreDrawEffects","bulletholes-test",function()
                 continue
             end
 
-            pos1:Add(hitnormal:Forward() * 0.01)
-            pos2:Add(hitnormal:Forward() * 0.01)
-            pos3:Add(hitnormal:Forward() * 0.01)
-            pos4:Add(hitnormal:Forward() * 0.01)
+            pos1:Add(hitnormal:Forward() * 0.06)
+            pos2:Add(hitnormal:Forward() * 0.06)
+            pos3:Add(hitnormal:Forward() * 0.06)
+            pos4:Add(hitnormal:Forward() * 0.06)
 
             local addthing = hitnormal:Forward() * 0.09
 

@@ -65,6 +65,8 @@ local function PrintReactionCheck(ply, org, head)
 		end
 		if (tonumber(org.disorientation) or 0) > 1 then ply:ChatPrint("They seem confused.") end
 		if (tonumber(org.consciousness) or 1) < 0.6 then ply:ChatPrint("They are drowsy and slow to respond.") end
+		if (tonumber(org.o2 and org.o2[1]) or 30) < 15 then ply:ChatPrint("They are gasping for air.") end
+		if org.critical or org.incapacitated then ply:ChatPrint("They are barely hanging on.") end
 	end
 
 	if not head then return end
@@ -630,19 +632,19 @@ function SWEP:ApplyForce()
 						//org.explosionwounds = 0
 
 						if org.bulletwounds > 0 then
-							ply:ChatPrint("You notice "..org.bulletwounds.." bullet wounds on this body.")
+							ply:ChatPrint("Bullet wounds on this body: "..org.bulletwounds..".")
 						end
 
 						if org.stabwounds > 0 then
-							ply:ChatPrint("You notice "..org.stabwounds.." stab wounds on this body.")//28 STAB WOUNDS. YOU WOULDNT LEAVE HIM A CHANCE, HUH?
+							ply:ChatPrint("Stab wounds on this body: "..org.stabwounds..".")//28 STAB WOUNDS. YOU WOULDNT LEAVE HIM A CHANCE, HUH?
 						end
 
 						if org.slashwounds > 0 then
-							ply:ChatPrint("You notice "..org.slashwounds.." slashes on this body.")
+							ply:ChatPrint("Slash wounds on this body: "..org.slashwounds..".")
 						end
 
 						if org.bruises > 0 then
-							ply:ChatPrint("You notice "..org.bruises.." bruises on this body.")
+							ply:ChatPrint("Bruises on this body: "..org.bruises..".")
 						end
 
 						if org.burns > 0 then
@@ -654,6 +656,7 @@ function SWEP:ApplyForce()
 						end
 
 						PrintReactionCheck(ply, org, bone == "ValveBiped.Bip01_Head1")
+						if hg.ChatLog and hg.ChatLog.SendCheck then hg.ChatLog.SendCheck(ply, self.CarryEnt, true, true, bone == "ValveBiped.Bip01_Head1") end
 
 						if (bone == "ValveBiped.Bip01_Head1") then
 							if org.isPly and not org.otrub then

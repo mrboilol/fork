@@ -46,9 +46,6 @@ PLUGIN.BulletsTable = PLUGIN.BulletsTable or {}
 PLUGIN.MaxKeyBitsFilter = 6 --; Used for filter networking
 PLUGIN.MaxKeyBits = 13 --; The same as gmod max ents bits, should be more than enough
 PLUGIN.MaxAmmoIDBits = 8 --; Used for AmmoID
-PLUGIN.MaxVelocityLenBits = 16 --; Up to 32767 * 2 hu/s
-PLUGIN.MaxVelocityBits = 8
-PLUGIN.MaxVelocityInt = 2^(PLUGIN.MaxVelocityBits - 1) - 1
 PLUGIN.FirstPenetrationMul = 0.006	--; Что это нафиг
 PLUGIN.DefaultSurfaceHardness = 0.5
 
@@ -73,6 +70,20 @@ PLUGIN.SurfaceHardness = {
 }
 
 PLUGIN.Bullet_StandartMask = MASK_SHOT
+PLUGIN.RicochetDamageMul = 0.85
+PLUGIN.DefaultPenetrationDamageMul = 0.5
+
+PLUGIN.PenetrationDamageMul = {
+	[MAT_METAL] = 0.3,
+	[MAT_DIRT] = 0.3,
+	[MAT_CONCRETE] = 0.25,
+	[MAT_GRATE] = 0.99,
+	[MAT_VENT] = 0.45,
+	[MAT_TILE] = 0.3,
+	[MAT_COMPUTER] = 0.45,
+	[MAT_WOOD] = 0.6,
+	[MAT_GLASS] = 0.99,
+}
 
 --\\Misc
 	local function define_if_not_defined(tbl, key, value)
@@ -82,11 +93,13 @@ PLUGIN.Bullet_StandartMask = MASK_SHOT
 	end
 
 	local function translate_default_bullet_to_phys(bullet)
-		-- FireLuaBullets already enforces this marker after EntityFireBullets
-		-- hooks. Direct physical shots (crossbow and similar one-shot weapons)
-		-- need the same invariant before this routine applies its random cone.
 		if bullet.NoHiddenSpread then
 			bullet.Spread = vector_origin
+		elseif isnumber(bullet.Spread) then
+			bullet.Spread = Vector(bullet.Spread, bullet.Spread, 0)
+		elseif istable(bullet.Spread) and not isvector(bullet.Spread) then
+			local spread = bullet.Spread
+			bullet.Spread = Vector(tonumber(spread.x or spread[1]) or 0, tonumber(spread.y or spread[2]) or 0, tonumber(spread.z or spread[3]) or 0)
 		end
 
 		bullet.Pos = bullet.Pos or bullet.Src
@@ -207,27 +220,14 @@ PLUGIN.Bullet_StandartMask = MASK_SHOT
 		return net.ReadUInt(PLUGIN.MaxAmmoIDBits)
 	end
 
-	function PLUGIN.net_writevelocity(value, len)
-		if(!len)then
-			len = value:Length()
-			value = value / len
-		end
-		
-		net.WriteInt(math.Round(value[1] * PLUGIN.MaxVelocityInt), PLUGIN.MaxVelocityBits)
-		net.WriteInt(math.Round(value[2] * PLUGIN.MaxVelocityInt), PLUGIN.MaxVelocityBits)
-		net.WriteInt(math.Round(value[3] * PLUGIN.MaxVelocityInt), PLUGIN.MaxVelocityBits)
-		--; оптимизация круто но слишком заметна какашка когда скорость пули маленькая (ниче не заметно)
-		net.WriteUInt(len, PLUGIN.MaxVelocityLenBits)
+	function PLUGIN.net_writevelocity(value)
+		net.WriteFloat(value.x)
+		net.WriteFloat(value.y)
+		net.WriteFloat(value.z)
 	end
 
 	function PLUGIN.net_readvelocity()
-		local x = net.ReadInt(PLUGIN.MaxVelocityBits)
-		local y = net.ReadInt(PLUGIN.MaxVelocityBits)
-		local z = net.ReadInt(PLUGIN.MaxVelocityBits)
-		local value = Vector(x / PLUGIN.MaxVelocityInt, y / PLUGIN.MaxVelocityInt, z / PLUGIN.MaxVelocityInt)
-		local len = net.ReadUInt(PLUGIN.MaxVelocityLenBits)
-		
-		return value * len
+		return Vector(net.ReadFloat(), net.ReadFloat(), net.ReadFloat())
 	end
 
 	function PLUGIN.net_writetracefilter(filter)
@@ -534,9 +534,10 @@ PLUGIN.Bullet_StandartMask = MASK_SHOT
 						len = math.min(len, len_before)
 						
 						if(SERVER)then
+							local back_dir = move_vector:GetNormalized()
 							local tr_back = {}
-							tr_back.start = penetration_pos + move_vector * 1
-							tr_back.endpos = tr_back.start - move_vector * 2
+							tr_back.start = penetration_pos + back_dir * 2
+							tr_back.endpos = penetration_pos - back_dir * 2
 							tr_back.mask = self.TraceMask
 							local trace_backwards = util.TraceLine(tr_back)
 							
@@ -552,16 +553,17 @@ PLUGIN.Bullet_StandartMask = MASK_SHOT
 
 								local exitDir = move_vector:GetNormalized()
 								local exitEnergy = PLUGIN.BulletEnergy(self, len_before)
-								local makeHole = trace_backwards.Hit and HG_BulletHoles and HG_BulletHoles.Handles(trace_backwards)
-								PLUGIN.SetImpactEffect(effectdata, trace_backwards, makeHole)
+								PLUGIN.SetImpactEffect(effectdata, trace_backwards)
 
-								if(makeHole)then
-									HG_BulletHoles.Emit(trace_backwards, exitDir, self.Diameter, exitEnergy, HG_BulletHoles.FLAG_EXIT)
+								if(hg.AddSeeThroughHole and trace_backwards.Hit and self.PenetratingTrace)then
+									hg.AddSeeThroughHole(self.PenetratingTrace, trace_backwards, self.Diameter)
 								end
 
 								PLUGIN.ExitSpall(self, penetration_pos, exitDir, self.PenetratingMaterial, (self.PenetratingEnergy or 0) - exitEnergy)
 							end
 						end
+
+						PLUGIN.ApplyPenetrationLoss(self, self.PenetratingMaterial, self.PenetratingStartPos, penetration_pos)
 						
 						self.PenetratingMaterial = nil
 						self.PenetratingStartPos = nil
@@ -673,7 +675,6 @@ PLUGIN.Bullet_StandartMask = MASK_SHOT
 			
 			if(trace_hit)then
 				local impactFX = SERVER and not trace.StartSolid and not self.IsFragment
-				local makeHole = impactFX and HG_BulletHoles and HG_BulletHoles.Handles(trace)
 
 				if(impactFX)then
 					local effectdata = EffectData()
@@ -683,7 +684,7 @@ PLUGIN.Bullet_StandartMask = MASK_SHOT
 					effectdata:SetSurfaceProp(trace.SurfaceProps or 0)
 					effectdata:SetDamageType(DMG_BULLET)
 					effectdata:SetHitBox(trace.HitBox or 0)
-					PLUGIN.SetImpactEffect(effectdata, trace, makeHole)
+					PLUGIN.SetImpactEffect(effectdata, trace)
 				end
 
 				if(self.PenetratingMaterial)then
@@ -698,7 +699,7 @@ PLUGIN.Bullet_StandartMask = MASK_SHOT
 							self.PenetratingEnergy = impactEnergy
 						end
 
-						PLUGIN.ImpactAftermath(self, trace, impactEnergy, makeHole)
+						PLUGIN.ImpactAftermath(self, trace, impactEnergy)
 					end
 				end
 			end
@@ -832,6 +833,15 @@ PLUGIN.Bullet_StandartMask = MASK_SHOT
 				return
 			-- end
 		end
+
+		if(trace.StartSolid or trace.AllSolid)then
+			if(self.OnStopped)then
+				self:OnStopped(trace.HitPos, "solid", trace)
+			end
+
+			self:Die()
+			return
+		end
 		
 		local new_vel_normal, len, ricochet, ang_diff, stopped = PLUGIN.CalcHit(trace, len, len_before, self.TraceMask, self.Penetration, self.SizeMins, self.SizeMaxs)
 		self.LastHitRicochet = ricochet
@@ -848,6 +858,8 @@ PLUGIN.Bullet_StandartMask = MASK_SHOT
 			len_before = len_before - math.min(resist_mul * self.AirResistMul * 140 * len_subtract_frac * len_before * len_before, len_before)	--; Не подтверждено ни чем
 			len = math.min(len, len_before)
 			
+			self.Damage = (self.Damage or 0) * PLUGIN.RicochetDamageMul
+
 			PLUGIN.PlayImpactSound(trace, true)
 			
 			if(self.PostRicochet)then
@@ -896,6 +908,8 @@ PLUGIN.Bullet_StandartMask = MASK_SHOT
 			end
 		end
 
+		PLUGIN:RunHook("BulletRemoved", self)
+
 		self.Removed = true
 		PLUGIN.BulletsTable[self.Key] = nil
 		
@@ -912,6 +926,69 @@ PLUGIN.Bullet_StandartMask = MASK_SHOT
 --//
 
 --\\Creation
+	local default_scope_click_mil = 0.1
+
+	local function is_weapon(ent)
+		return IsValid(ent) and ent.IsWeapon and ent:IsWeapon()
+	end
+
+	local function get_zeroing_weapon(bullet)
+		if is_weapon(bullet.Inflictor) then return bullet.Inflictor end
+		if is_weapon(bullet.Weapon) then return bullet.Weapon end
+
+		local shooter = bullet.Shooter or bullet.Attacker or bullet.Owner
+		if IsValid(shooter) and shooter.GetActiveWeapon then
+			local active = shooter:GetActiveWeapon()
+			if is_weapon(active) then return active end
+		end
+	end
+
+	local function usable_vector(vec)
+		if isvector(vec) and vec:LengthSqr() > 0 then return vec:GetNormalized() end
+	end
+
+	function PLUGIN.ApplyScopeZeroing(bullet)
+		if bullet.IsFragment or bullet._ZCityScopeZeroingApplied then return end
+
+		local wep = get_zeroing_weapon(bullet)
+		if not wep or not wep.sizeperekrestie then return end
+
+		local clicks_x = math.Round(tonumber(wep.ReticleClicksX) or wep:GetNWInt("ZCityScopeClicksX", 0))
+		local clicks_y = math.Round(tonumber(wep.ReticleClicksY) or wep:GetNWInt("ZCityScopeClicksY", 0))
+		if clicks_x == 0 and clicks_y == 0 then return end
+
+		local click_mil = math.max(0, tonumber(wep.scope_click_mil) or default_scope_click_mil)
+		if click_mil <= 0 then return end
+
+		local dir = usable_vector(bullet.DirOriginal) or usable_vector(bullet.Dir) or usable_vector(bullet.Vel)
+		if not dir then return end
+
+		local ang = dir:Angle()
+		local corrected = dir + ang:Right() * math.tan(clicks_x * click_mil / 1000) + ang:Up() * math.tan(clicks_y * click_mil / 1000)
+		if corrected:LengthSqr() <= 0 then return end
+		corrected:Normalize()
+
+		local speed = isvector(bullet.Vel) and bullet.Vel:Length() or 0
+		if speed > 0 then
+			bullet.Vel = corrected * speed
+			bullet.StartLen = speed
+			bullet.Dir = nil
+		else
+			bullet.Dir = corrected
+		end
+
+		bullet.DirOriginal = nil
+		bullet._ZCityScopeZeroingApplied = true
+	end
+
+	local function unwrap_axis(value, reference)
+		return value - math.floor((value - reference) / 16384 + 0.5) * 16384
+	end
+
+	function PLUGIN.UnwrapPosition(pos, reference)
+		return Vector(unwrap_axis(pos.x, reference.x), unwrap_axis(pos.y, reference.y), unwrap_axis(pos.z, reference.z))
+	end
+
 	function PLUGIN.ThinkBulletLagCompensated(bullet)
 		local shooter = bullet.Shooter
 		local lag_compensate = SERVER and not bullet.IsFragment and IsValid(shooter) and shooter:IsPlayer() and (bullet.CreationTime + 1 >= CurTime())
@@ -930,6 +1007,13 @@ PLUGIN.Bullet_StandartMask = MASK_SHOT
 	end
 
 	function PLUGIN.CreateBullet(bullet)
+		if SERVER then
+			PLUGIN.ApplyScopeZeroing(bullet)
+		elseif bullet.Pos and IsValid(bullet.Owner) then
+			bullet.Pos = PLUGIN.UnwrapPosition(bullet.Pos, bullet.Owner:GetShootPos())
+		end
+
+		local drag_already_scaled = CLIENT and bullet.AirResistMul ~= nil
 		local nextBullet
 		if bullet.Num and bullet.Num > 1 then
 			nextBullet = copy_bullet(bullet)
@@ -942,7 +1026,9 @@ PLUGIN.Bullet_StandartMask = MASK_SHOT
 		bullet.AmmoID = bullet.AmmoID or 0
 		bullet.Damage = bullet.Damage or 1
 		bullet.AirResistMul = bullet.AirResistMul or 0.0001	--; AMMOID
-		bullet.AirResistMul = bullet.AirResistMul / 5	--; Подтвердить вычислением
+		if not drag_already_scaled then
+			bullet.AirResistMul = bullet.AirResistMul / 5	--; Подтвердить вычислением
+		end
 		bullet.Distance = bullet.Distance or 56756
 		bullet.DistanceTraveled = 0
 		bullet.LifeTime = bullet.LifeTime or 5
@@ -1048,18 +1134,12 @@ PLUGIN.Bullet_StandartMask = MASK_SHOT
 		return math.max(bullet.Mass or 0, 0) / 2000 * speed * speed
 	end
 
-	function PLUGIN.SetImpactEffect(effectdata, trace, no_decal)
+	function PLUGIN.SetImpactEffect(effectdata, trace)
 		if hg.SuppressFleshImpact(trace) then return end
-		local flags = no_decal and HG_BulletHoles.IMPACT_NODECAL or 0
 		local replacedSound = HG_BulletImpactSounds and HG_BulletImpactSounds.PlayMaterialImpact(trace)
 
 		if(replacedSound)then
 			HG_BulletImpactSounds.MakeEffectSilent(effectdata)
-			flags = bit.bor(flags, effectdata:GetFlags())
-		end
-
-		if(flags ~= 0)then
-			effectdata:SetFlags(flags)
 			util.Effect("Impact_GMOD", effectdata, true, true)
 		else
 			util.Effect("Impact", effectdata, true, true)
@@ -1130,13 +1210,9 @@ PLUGIN.Bullet_StandartMask = MASK_SHOT
 		end)
 	end
 
-	function PLUGIN.ImpactAftermath(bullet, trace, energy, make_hole)
+	function PLUGIN.ImpactAftermath(bullet, trace, energy)
 		local ricochet = bullet.LastHitRicochet
 		local in_dir = trace.Normal
-
-		if(make_hole)then
-			HG_BulletHoles.Emit(trace, in_dir, bullet.Diameter, energy, ricochet and HG_BulletHoles.FLAG_RICOCHET or 0)
-		end
 
 		local hardness = PLUGIN.FragmentHardness[trace.MatType]
 		if(not hardness or trace.HitSky)then return end
@@ -1176,10 +1252,6 @@ PLUGIN.Bullet_StandartMask = MASK_SHOT
 
 		local metal = PLUGIN.MetalMats[mat_type]
 
-		if(HG_BulletHoles and HG_BulletHoles.Handles(back))then
-			HG_BulletHoles.Emit(back, dir, bullet.Diameter, energy, HG_BulletHoles.FLAG_EXIT, metal and 0.6 or 1.2)
-		end
-
 		PLUGIN.SpawnFragments(bullet, back.HitPos + dir, dir, 0.45, PLUGIN.FragmentCount(energy, hardness, 0.8), energy * 0.5, metal)
 	end
 
@@ -1187,6 +1259,18 @@ PLUGIN.Bullet_StandartMask = MASK_SHOT
 		local energy = bullet.KineticEnergy or 0
 
 		PLUGIN.SpawnFragments(bullet, pos + out_dir * 2, out_dir, 0.9, PLUGIN.FragmentCount(energy, hardness, 0.8), energy * 0.4, true)
+	end
+
+	function PLUGIN.ApplyPenetrationLoss(bullet, material, entry_pos, exit_pos)
+		local penetration = tonumber(bullet.Penetration) or 10
+		local hardness = PLUGIN.SurfaceHardness[material] or PLUGIN.DefaultSurfaceHardness
+		local max_depth = math.Clamp(penetration * 3 / hardness * 0.4, 1, 128)
+
+		bullet.Penetration = math.max(penetration * (1 - entry_pos:Distance(exit_pos) / max_depth), 0)
+
+		local is_grate = bit.band(util.PointContents(entry_pos), CONTENTS_GRATE) ~= 0
+		local damage_mul = is_grate and PLUGIN.PenetrationDamageMul[MAT_GRATE] or PLUGIN.PenetrationDamageMul[material] or PLUGIN.DefaultPenetrationDamageMul
+		bullet.Damage = (bullet.Damage or 0) * damage_mul
 	end
 
 	function PLUGIN.CalcVelocityLostInMaterial(material, dist, len_before)

@@ -806,6 +806,7 @@ local function HandleFakeInteraction(ply, key)
         if not IsValid(hands) then hands = ply:GetWeapon("weapon_hands_sh") end
         if IsValid(hands) and hands.StartPulseCheck then
             hands:StartPulseCheck(ply, body.organism, bodyRagdoll)
+            if hg.ChatLog and hg.ChatLog.SendCheck then hg.ChatLog.SendCheck(ply, IsValid(bodyRagdoll) and bodyRagdoll or body, not body.organism.CantCheckPulse, false, false) end
         end
         return
     end

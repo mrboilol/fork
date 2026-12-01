@@ -14,12 +14,13 @@ local FRONT_YAW = 50
 local BACK_YAW = 130
 local OVERHEAD_LIFE = 3
 local OVERHEAD_FADE = 2.5
+local SPEECH_LIFE = 5
+local SPEECH_FADE = 2
 local MIN_YELL_LETTERS = 2
 
 local EMOTE_COLOR = ChatLog.COLOR_AROUND
 local HEARD_COLOR = ChatLog.COLOR_AROUND
 local SAY_COLOR = ChatLog.COLOR_STATEMENT
-local OVERHEAD_COLOR = Color(235, 235, 235)
 
 local VOICE_ROLL_CHANCE = 0.3
 local VOICE_ROLL_COOLDOWN = 20
@@ -141,7 +142,7 @@ for _, event in ipairs(ChatLog.Events) do
 	event.selfParts = Compile(event.self)
 	event.mineParts = Compile(event.mine)
 	event.selfOverheadParts = event.self and Compile((string.gsub(event.self, "^{a} ", "")))
-	event.overheadParts = event.seen and Compile((string.gsub(event.seen, "^{a} ", "")))
+	event.overheadParts = event.seen and Compile((string.gsub(event.seen, "^{ap?} ", "")))
 end
 
 local function TokenValue(token, ctx)
@@ -197,14 +198,13 @@ local function WeaponText(event, wep)
 	return article .. " " .. string.lower(wep:GetPrintName())
 end
 
-local function CoverCues(event, actor, target)
-	if not event.covers or not hg.MarkCuesTold then return end
-
-	hg.MarkCuesTold(event.coversTarget and target or actor, event.covers)
+local function WitnessCues(event, actor, target)
+	if event.recovers and hg.WitnessRecovery then hg.WitnessRecovery(actor) end
+	if event.witness and hg.WitnessCue then hg.WitnessCue(event.witnessTarget and target or actor, event.witness) end
 end
 
-local function AddChatLine(elements, noPopup)
-	if IsValid(hg.chat) and hg.chat.AddLine then hg.chat:AddLine(elements, false, noPopup) end
+local function AddChatLine(elements, noPopup, italic)
+	if IsValid(hg.chat) and hg.chat.AddLine then hg.chat:AddLine(elements, false, noPopup, italic) end
 end
 
 local OVERHEAD_MAX = 3
@@ -212,16 +212,61 @@ local OVERHEAD_DIST = 1800
 local OVERHEAD_CHECK = 0.2
 local OVERHEAD_HEAD_LIFT = 12
 local OVERHEAD_GAP = 10
-local OVERHEAD_PAD_X = 8
-local OVERHEAD_PAD_Y = 3
 local OVERHEAD_STEP = 4
+local OVERHEAD_WRAP = 360
+local OVERHEAD_LINES = 3
+local OVERHEAD_OUTLINE_ALPHA = 0.85
+local OVERHEAD_DARK = 50
+local OVERHEAD_DARK_OUTLINE = 100
 local OVERHEAD_FONT = "HomigradFontMedium"
+local OVERHEAD_FONT_ITALIC = "HGOverheadItalic"
+
+local speechEnabled = CreateClientConVar("hg_overheadchat", "1", true, false, "Toggle overhead chat messages above players heads", 0, 1)
+local speechDistance = CreateClientConVar("hg_overheadchat_distance", "512", true, false, "The distance (in hammer units) at which overhead chat messages are visible, 0 = max", 0, 2048)
 
 local overheads = {}
-local overheadBack = Color(0, 0, 0)
 local overheadText = Color(255, 255, 255)
+local overheadOutline = Color(0, 0, 0)
 
-function hg.AddOverheadMessage(actor, text, color, life, fade, hideOnScan)
+local function CreateOverheadFont()
+	surface.CreateFont(OVERHEAD_FONT_ITALIC, {
+		font = "Lora",
+		size = math.floor(18 * math.Clamp(math.min(ScrW() / 1920, ScrH() / 1080), 0.65, 1.5) + 0.5),
+		weight = 1100,
+		italic = true,
+		extended = true,
+	})
+end
+
+CreateOverheadFont()
+hook.Add("OnScreenSizeChanged", "HGOverheadFont", CreateOverheadFont)
+
+local function WrapText(text, font, maxWidth)
+	surface.SetFont(font)
+
+	local lines = {}
+	local current
+	for word in string.gmatch(text, "%S+") do
+		local test = current and current .. " " .. word or word
+		if not current or surface.GetTextSize(test) <= maxWidth then
+			current = test
+		else
+			lines[#lines + 1] = current
+			current = word
+
+			if #lines >= OVERHEAD_LINES then
+				lines[#lines] = lines[#lines] .. "..."
+				return lines
+			end
+		end
+	end
+
+	lines[#lines + 1] = current
+
+	return lines
+end
+
+function hg.AddOverheadMessage(actor, text, color, life, fade, italic)
 	if not IsValid(actor) or not isstring(text) or text == "" then return end
 
 	local now = CurTime()
@@ -238,8 +283,21 @@ function hg.AddOverheadMessage(actor, text, color, life, fade, hideOnScan)
 		return
 	end
 
-	list[#list + 1] = {text = text, color = color or color_white, born = now, life = life or OVERHEAD_LIFE, fade = fade or OVERHEAD_FADE, hideOnScan = hideOnScan}
+	list[#list + 1] = {text = text, color = color or color_white, born = now, life = life or OVERHEAD_LIFE, fade = fade or OVERHEAD_FADE, font = italic and OVERHEAD_FONT_ITALIC or OVERHEAD_FONT}
 	while #list > OVERHEAD_MAX do table.remove(list, 1) end
+end
+
+function ChatLog.ShowSpeech(ply, text)
+	if ply == LocalPlayer() then return true end
+	if not speechEnabled:GetBool() then return false end
+
+	local limit = speechDistance:GetInt()
+	if limit <= 0 or limit > OVERHEAD_DIST then limit = OVERHEAD_DIST end
+	if EyePos():DistToSqr(ChatLog.SourcePos(ply, ply:EyePos())) > limit * limit then return false end
+
+	hg.AddOverheadMessage(ply, text, NameColor(ply), SPEECH_LIFE, SPEECH_FADE)
+
+	return true
 end
 
 local function DrawOverheads()
@@ -252,11 +310,6 @@ local function DrawOverheads()
 	local eye = EyePos()
 	local scale = hg.UIScale and hg.UIScale() or 1
 	local alphaMul = hg.DeathHUDAlpha and hg.DeathHUDAlpha() or 1
-	local scanning = hg.IsCueScanning and hg.IsCueScanning()
-
-	surface.SetFont(OVERHEAD_FONT)
-	local _, textH = surface.GetTextSize("Hg")
-	local boxH = textH + OVERHEAD_PAD_Y * 2 * scale
 
 	for actor, data in pairs(overheads) do
 		local list = data.list
@@ -290,21 +343,25 @@ local function DrawOverheads()
 
 		for i = #list, 1, -1 do
 			local item = list[i]
-			if scanning and item.hideOnScan then continue end
-
 			local age = now - item.born
 			local alpha = (age <= item.life and 1 or 1 - (age - item.life) / item.fade) * 255 * alphaMul
 			if alpha <= 0 then continue end
 
-			local textW = surface.GetTextSize(item.text)
-			local boxW = textW + OVERHEAD_PAD_X * 2 * scale
-			y = y - boxH
+			item.lines = item.lines or WrapText(item.text, item.font, OVERHEAD_WRAP * scale)
 
-			overheadBack.a = alpha * 0.65
-			draw.RoundedBox(6 * scale, screen.x - boxW / 2, y, boxW, boxH, overheadBack)
+			local clr = item.color
+			local dark = clr.r < OVERHEAD_DARK and clr.g < OVERHEAD_DARK and clr.b < OVERHEAD_DARK
+			local edge = dark and OVERHEAD_DARK_OUTLINE or 0
+			overheadText.r, overheadText.g, overheadText.b, overheadText.a = clr.r, clr.g, clr.b, alpha
+			overheadOutline.r, overheadOutline.g, overheadOutline.b, overheadOutline.a = edge, edge, edge, alpha * OVERHEAD_OUTLINE_ALPHA
 
-			overheadText.r, overheadText.g, overheadText.b, overheadText.a = item.color.r, item.color.g, item.color.b, alpha
-			draw.SimpleText(item.text, OVERHEAD_FONT, screen.x, y + boxH / 2, overheadText, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+			surface.SetFont(item.font)
+			local _, lineH = surface.GetTextSize("Hg")
+			y = y - lineH * #item.lines
+
+			for line = 1, #item.lines do
+				draw.SimpleTextOutlined(item.lines[line], item.font, screen.x, y + lineH * (line - 1), overheadText, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP, 1, overheadOutline)
+			end
 
 			y = y - OVERHEAD_STEP * scale
 		end
@@ -333,8 +390,8 @@ net.Receive("hg_chatlog_event", function()
 	local textColor = event.crit and ChatLog.COLOR_CRIT or EMOTE_COLOR
 	if actor == lply then
 		if event.mineParts then
-			CoverCues(event, actor, target)
-			AddChatLine(BuildElements(event.mineParts, {targetName = ChatLog.Name(target), targetColor = NameColor(target), bone = ChatLog.CritBones[arg] or "bones"}, textColor))
+			WitnessCues(event, actor, target)
+			AddChatLine(BuildElements(event.mineParts, {targetName = ChatLog.Name(target), targetColor = NameColor(target), bone = ChatLog.CritBones[arg] or "bones"}, textColor), false, true)
 		end
 
 		return
@@ -357,19 +414,18 @@ net.Receive("hg_chatlog_event", function()
 	}
 
 	if seen or (targetSelf and event.seenParts) then
-		CoverCues(event, actor, target)
+		if seen then WitnessCues(event, actor, target) end
 
 		local selfAct = event.selfParts and IsValid(target) and target == actor
-		local overhead = seen and actor ~= lply and not event.noOverhead
-		AddChatLine(BuildElements(selfAct and event.selfParts or event.seenParts, ctx, textColor), overhead)
-		if overhead then
-			hg.AddOverheadMessage(actor, "*" .. BuildText(selfAct and event.selfOverheadParts or event.overheadParts, ctx) .. "*", OVERHEAD_COLOR, OVERHEAD_LIFE, OVERHEAD_FADE)
+		AddChatLine(BuildElements(selfAct and event.selfParts or event.seenParts, ctx, textColor), seen, true)
+		if seen and not event.noOverhead then
+			hg.AddOverheadMessage(actor, BuildText(selfAct and event.selfOverheadParts or event.overheadParts, ctx), NameColor(actor), OVERHEAD_LIFE, OVERHEAD_FADE, true)
 		end
 		return
 	end
 
 	ctx.dir = ChatLog.DirectionPhrase(pos)
-	AddChatLine(BuildElements(event.heardParts, ctx, HEARD_COLOR))
+	AddChatLine(BuildElements(event.heardParts, ctx, HEARD_COLOR), false, true)
 end)
 
 local function SayVerb(text, whisper)
@@ -412,7 +468,7 @@ function ChatLog.SayElements(ply, text, whisper)
 
 	if seen or knownSpeakers[ply] then
 		if ply ~= LocalPlayer() then VoiceMismatch(ply, ChatLog.Name(ply)) end
-		if seen then return {NameColor(ply), ChatLog.Name(ply), SAY_COLOR, quoted} end
+		if seen then return {NameColor(ply), ChatLog.Name(ply), SAY_COLOR, quoted}, true end
 
 		return {NameColor(ply), ChatLog.Name(ply), SAY_COLOR, " " .. ChatLog.DirectionPhrase(pos) .. quoted}
 	end

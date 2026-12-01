@@ -1644,7 +1644,6 @@ if SERVER then
     hook.Add("EntityFireBullets", "HG_EquipmentNativeBulletRoute", function(source, bullet)
         if not istable(bullet) or bullet.HGEquipmentNativeRouted then return end
         if hg.PhysBullet and hg.PhysBullet.CreateBullet and not bullet.DontUsePhysBullets and not bullet.ZCityWindDisablePhysBullets then return end
-        if ZCityWind and ZCityWind.IsSandboxGamemode and ZCityWind.IsSandboxGamemode() and ZCityWind.Config and ZCityWind.Config.ReplaceSandboxBullets and not bullet.DontUsePhysBullets and not bullet.ZCityWindDisablePhysBullets then return end
 
         local attacker = bullet.Attacker
         if IsValid(attacker) and attacker:IsWeapon() then attacker = attacker:GetOwner() end
@@ -1654,7 +1653,7 @@ if SERVER then
         if IsValid(source) and source:IsPlayer() and (not IsValid(attacker) or not attacker:IsPlayer()) then attacker = source end
         if not IsValid(attacker) or not attacker:IsPlayer() or not attacker.FireLuaBullets then return end
         local weapon = attacker:GetActiveWeapon()
-        if IsValid(weapon) and weapon.UsePhysBullets then return end
+        if IsValid(weapon) and weapon.UsePhysBullets and not weapon.DontUsePhysBullets then return end
 
         local routed = table.Copy(bullet)
         routed.HGEquipmentNativeRouted = true

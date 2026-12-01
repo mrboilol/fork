@@ -19,7 +19,10 @@ hook.Add( "OnPlayerChat", "HGPlayerChat", function( ply, strText, bTeam, bDead, 
 		end
 
 		if hg.ChatLog and hg.ChatLog.SayElements then
-			chat.AddText(unpack(hg.ChatLog.SayElements(ply, strText, bWhisper)))
+			local elements, seen = hg.ChatLog.SayElements(ply, strText, bWhisper)
+			hg.SuppressChatPopup = seen and hg.ChatLog.ShowSpeech(ply, strText)
+			chat.AddText(unpack(elements))
+			hg.SuppressChatPopup = nil
 		else
 			chat.AddText( ply:GetPlayerColor():ToColor(), ply:GetPlayerName(), color_white, ": "..strText )
 		end

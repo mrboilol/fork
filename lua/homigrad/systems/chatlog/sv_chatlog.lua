@@ -1,4 +1,5 @@
 util.AddNetworkString("hg_chatlog_event")
+util.AddNetworkString("hg_bodycheck")
 
 local ChatLog = hg.ChatLog
 
@@ -324,6 +325,22 @@ hook.Add("Fake", "hg/chatlog/fall", function(ply)
 		ChatLog.Emit("fall", ply)
 	end)
 end)
+
+function ChatLog.SendCheck(viewer, subject, pulse, react, head)
+	if not IsValid(viewer) or not IsValid(subject) then return end
+
+	if subject:IsRagdoll() and hg.RagdollOwner then
+		local owner = hg.RagdollOwner(subject)
+		if IsValid(owner) and owner:IsPlayer() and owner:Alive() then subject = owner end
+	end
+
+	net.Start("hg_bodycheck")
+		net.WriteEntity(subject)
+		net.WriteBool(pulse and true or false)
+		net.WriteBool(react and true or false)
+		net.WriteBool(head and true or false)
+	net.Send(viewer)
+end
 
 function ChatLog.InspectInjuries(viewer, org)
 	if not IsValid(viewer) or not org then return end

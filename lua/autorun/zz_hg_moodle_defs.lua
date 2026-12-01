@@ -324,6 +324,7 @@ Define("low_blood", {
 	end,
 	name = {
 		chipped = {"Low Perfusion", "Hypotension", "Severe Hypotension", "Circulatory Collapse"},
+		unchipped = false,
 		all = {"Light Headed", "Faint", "Very Faint", "Barely Conscious"},
 	},
 	description = "Your heart is not moving enough blood around your body.",
@@ -337,6 +338,7 @@ Define("high_blood", {
 	end,
 	name = {
 		chipped = {"Raised Pulse", "High Pulse", "Very High Pulse", "Extreme Pulse"},
+		unchipped = false,
 		all = {"Pounding Pulse", "Racing Pulse", "Heart Hammering", "Heart Redlining"},
 	},
 	description = "Your heart is working much harder than normal.",
@@ -489,15 +491,15 @@ for index, kind in ipairs(chestKinds) do
 			local level = texts and high(severity, texts.thresholds) or 1
 			return math.max(level, 1), pct(severity)
 		end,
-		name = {chipped = text("title"), unchipped = common and text("title") or false, simplehealth = common and text("title") or false},
-		description = {chipped = text("description"), unchipped = common and text("description") or false, simplehealth = common and text("description") or false},
+		name = {chipped = text("title"), unchipped = false, simplehealth = common and text("title") or false},
+		description = {chipped = text("description"), unchipped = false, simplehealth = common and text("description") or false},
 	})
 end
 
 gauge("brain_bleed", 30, "brainHemorrhage", {0.0001, 0.25, 0.5, 0.75}, {
 	name = {
 		chipped = {"Minor Brain Bleed", "Brain Hemorrhage", "Severe Brain Hemorrhage", "Massive Brain Hemorrhage"},
-		unchipped = {"Headache", "Throbbing Headache", "Splitting Headache", "Blinding Headache"},
+		unchipped = false,
 		simplehealth = false,
 	},
 	description = "Blood is pooling inside your skull.",
@@ -516,7 +518,7 @@ Define("skull", {
 gauge("intracranial_pressure", 32, "intracranialPressure", {0.15, 0.35, 0.6, 0.85}, {
 	name = {
 		chipped = "Intracranial Pressure",
-		unchipped = {"Pressure in Head", "Pounding Head", "Skull Pounding", "Head About to Burst"},
+		unchipped = false,
 		simplehealth = false,
 	},
 	description = "Pressure is building inside your skull.",
@@ -525,6 +527,7 @@ gauge("intracranial_pressure", 32, "intracranialPressure", {0.15, 0.35, 0.6, 0.8
 gauge("concussion", 33, "concussion", {0.1, 0.25, 0.5, 0.75}, {
 	name = {
 		chipped = {"Mild Concussion", "Concussion", "Severe Concussion", "Critical Concussion"},
+		unchipped = false,
 		all = {"Dazed", "Dizzy", "Seeing Stars", "Reeling"},
 	},
 	description = "Your head took a hard hit and you cannot think straight.",
@@ -562,6 +565,7 @@ Define("brain_hypoxia", {
 gauge("brain_fog", 36, "brainFog", {0.05, 0.3, 0.6, 0.85}, {
 	name = {
 		chipped = {"Mild Cerebral Hypoperfusion", "Cerebral Hypoperfusion", "Severe Cerebral Hypoperfusion", "Critical Cerebral Hypoperfusion"},
+		unchipped = false,
 		all = {"Hazy", "Foggy Head", "Barely Thinking", "Mind Shutting Down"},
 	},
 	description = "Not enough blood is reaching your brain.",
@@ -737,6 +741,7 @@ Define("organ_damage", {
 	end,
 	name = {
 		chipped = {"Minor Organ Damage", "Organ Damage", "Severe Organ Damage", "Organ Failure"},
+		unchipped = false,
 		all = {"Deep Ache", "Internal Pain", "Severe Internal Pain", "Organs Failing"},
 	},
 	description = "Something inside your body is badly hurt.",
@@ -1129,7 +1134,7 @@ Define("stroke_risk", {
 	end,
 	name = {
 		chipped = {"Elevated Stroke Risk", "High Stroke Risk", "Impending Stroke", "Imminent Stroke"},
-		unchipped = {"Throbbing Temples", "Pounding Head", "Face Tingling", "Head About to Burst"},
+		unchipped = false,
 		simplehealth = false,
 	},
 	description = "Pressure on the vessels in your brain is dangerously high.",
@@ -1172,7 +1177,10 @@ Define("pain_habit", {
 		local habit = math.Clamp(num(org, "painHabit"), 0, 1)
 		if habit >= 0.1 then return high(habit, {0.1, 0.35, 0.6, 0.85}), pct(habit) end
 	end,
-	name = {"Getting Used to It", "Pain Habituation", "Dulled to Pain", "Numb to Pain"},
+	name = {
+		chipped = {"Mild Pain Habituation", "Pain Habituation", "Strong Pain Habituation", "Full Pain Habituation"},
+		all = {"Getting Used to It", "Used to the Pain", "Dulled to Pain", "Numb to Pain"},
+	},
 	description = "You have stopped feeling the constant pain as much. The injury is still there.",
 })
 
@@ -1259,4 +1267,163 @@ Define("simple_toxin", {
 	end,
 	name = {simplehealth = {"Mild Toxins", "Poisoned", "Badly Poisoned", "Lethal Toxins"}},
 	description = "Toxins in your blood are eating away at your health.",
+})
+
+local function ramp(value, from, to)
+	return math.Clamp((value - from) / (to - from), 0, 1)
+end
+
+local function cause(key, from, to, hint, cap, fallback)
+	return {function(org) return ramp(num(org, key, fallback), from, to) * (cap or 1) end, hint}
+end
+
+local function bloodLoss(from, to, hint)
+	return {function(org)
+		local volume = normalBlood()
+		return ramp(1 - math.Clamp(num(org, "blood", volume), 0, volume) / volume, from, to)
+	end, hint}
+end
+
+local function lungInjury(org)
+	local left = istable(org.lungsL) and num(org.lungsL, 1) or 0
+	local right = istable(org.lungsR) and num(org.lungsR, 1) or 0
+	return ramp(math.max(left, right), 0.3, 1)
+end
+
+MB.Sensation("dread", {
+	position = 9,
+	name = {"Uneasy", "Something Is Wrong", "Sense of Doom", "You Are Dying"},
+	causes = {
+		cause("hyperkalemia", 0.45, 1, "Your heart feels strange and you cannot say why."),
+		cause("cardiacTamponade", 0.25, 0.9, "You are sure your heart cannot keep going like this."),
+		cause("pulmonaryEmbolism", 0.25, 0.9, "A sudden terror comes with every short breath."),
+		cause("septicShock", 0, 1, "You are cold, confused and certain this is bad."),
+		cause("internalBleedComplication", 0.2, 0.9, "Something inside has gone very wrong."),
+	},
+})
+
+MB.Sensation("chest_discomfort", {
+	position = 23.5,
+	name = {"Tight Chest", "Chest Pain", "Crushing Chest", "Chest Caving In"},
+	causes = {
+		cause("pneumothorax", 0.02, 0.8, "One side will not fill when you breathe in."),
+		cause("hemothorax", 0.02, 0.8, "One side feels heavy, like something is pooling in it."),
+		cause("cardiacTamponade", 0.02, 0.8, "Something is squeezing your heart."),
+		cause("pulmonaryEmbolism", 0.02, 0.8, "A sharp pain catches you every time you breathe in."),
+		cause("chest", 0.25, 1, "Your ribs stab at you with every breath."),
+		cause("heartStrain", 0.2, 1, "A heavy weight sits behind your breastbone."),
+		cause("heart", 0.25, 1, "A deep pain sits over your heart."),
+		{lungInjury, "It hurts deep in your chest to take a breath."},
+	},
+})
+
+MB.Sensation("cough", {
+	position = 23.6,
+	name = {"Coughing", "Wet Cough", "Hacking Cough", "Coughing Fit"},
+	causes = {
+		cause("lungWater", 0.01, 0.8, "Your chest feels wet and full and you keep trying to clear it."),
+		cause("pneumonia", 0.01, 0.8, "A rattling cough that brings up thick phlegm."),
+		cause("hemothorax", 0.2, 1, "You can taste blood when you cough.", 0.75),
+		cause("trachea", 0.2, 1, "Your throat is raw and every breath scrapes."),
+		cause("CO", 5, 28, "The air scratches your throat.", 0.5),
+	},
+})
+
+MB.Sensation("headache", {
+	position = 30.5,
+	name = {"Headache", "Throbbing Headache", "Splitting Headache", "Blinding Headache"},
+	causes = {
+		cause("brainHemorrhage", 0, 0.6, "It came on hard and keeps getting worse."),
+		cause("intracranialPressure", 0.1, 0.85, "It feels like your skull is too small."),
+		cause("strokeRisk", 0.35, 0.95, "Your temples throb with every heartbeat."),
+		cause("skull", 0.2, 1, "The bone itself is tender."),
+		cause("concussion", 0.05, 1, "Light and noise make it worse."),
+		cause("CO", 5, 28, "A dull ache that came on with the bad air."),
+		cause("temperature", 38, 40.5, "It burns behind your eyes along with the heat.", 0.6, 36.7),
+		cause("thirst", 30, 90, "Your mouth is dry and your head is tight.", 0.6),
+		cause("adrenalineCrash", 0.15, 1, "The rush is gone and left a heavy ache behind.", 0.5),
+		cause("hungry", 40, 90, "You have not eaten and your head knows it.", 0.35),
+	},
+})
+
+MB.Sensation("dizziness", {
+	position = 30.6,
+	name = {"Light Headed", "Dizzy", "Very Dizzy", "About to Faint"},
+	causes = {
+		cause("bloodPressure", 70, 35, "Your sight greys out at the edges when you move.", 1, 90),
+		bloodLoss(0.12, 0.5, "You feel light and drained."),
+		cause("pulse", 60, 30, "Your pulse drags and the room drifts.", 1, 70),
+		cause("brainFog", 0.05, 0.9, "Your head feels starved and slow."),
+		cause("concussion", 0.15, 1, "The floor keeps tilting."),
+		cause("CO", 5, 28, "The air makes your head swim."),
+		cause("hungry", 40, 90, "You are shaky from not eating.", 0.5),
+		cause("thirst", 40, 90, "Standing up too fast makes you sway.", 0.5),
+	},
+})
+
+MB.Sensation("numbness", {
+	position = 45.7,
+	name = {"Tingling", "Pins and Needles", "Going Numb", "No Feeling"},
+	causes = {
+		cause("hyperkalemia", 0.1, 0.9, "Your lips and hands tingle and feel weak."),
+		cause("alkalosis", 0.1, 0.9, "Pins and needles spread through your fingers."),
+		cause("spine1", 0.4, 1, "Feeling is fading below your lower back."),
+		cause("spine2", 0.4, 1, "Feeling is fading below your chest."),
+		cause("spine3", 0.4, 1, "Feeling is fading below your neck."),
+		{function(_, ply) return next(tourniquetedLimbs(ply)) and 0.35 or 0 end, "The tied off limb has gone numb."},
+	},
+})
+
+MB.Sensation("stomach_pain", {
+	position = 48.1,
+	name = {"Stomach Ache", "Stomach Pain", "Severe Stomach Pain", "Gut Wrenching"},
+	causes = {
+		cause("gut", 0.15, 1, "A twisting pain deep in your belly."),
+		cause("peritonitis", 0.02, 0.8, "Your belly is rigid and any touch is agony."),
+		cause("gutPerforation", 0.02, 1, "Something tore and it burns through your gut."),
+		cause("hungry", 30, 90, "Your empty stomach is cramping.", 0.35),
+	},
+})
+
+MB.Sensation("side_pain", {
+	position = 48.2,
+	name = {"Side Ache", "Side Pain", "Severe Side Pain", "Unbearable Side Pain"},
+	causes = {
+		cause("liver", 0.15, 1, "It sits under your right ribs."),
+		cause("hepaticFailure", 0.1, 0.9, "A swollen ache under your right ribs, and your skin itches."),
+	},
+})
+
+MB.Sensation("back_pain", {
+	position = 48.3,
+	name = {"Sore Back", "Back Pain", "Severe Back Pain", "Unbearable Back Pain"},
+	causes = {
+		cause("flank", 0.15, 1, "A deep ache low in your back, off to one side."),
+		cause("renalFailure", 0.1, 0.9, "Your lower back aches and you barely need to pee."),
+	},
+})
+
+MB.Sensation("body_ache", {
+	position = 48.4,
+	name = {"Achy", "Aching All Over", "Burning Ache", "Whole Body Agony"},
+	causes = {
+		cause("rhabdo", 0.1, 0.9, "Your muscles feel swollen, weak and tender."),
+		cause("lactaid", 2, 12, "Your muscles burn even at rest.", 1, 1),
+		cause("temperature", 38, 40.5, "Your whole body aches with the fever.", 0.6, 36.7),
+		cause("clotBurden", 0.1, 0.8, "One calf is swollen, warm and tender."),
+	},
+})
+
+MB.Sensation("fatigue", {
+	position = 59.5,
+	name = {"Tired", "Worn Out", "Drained", "Barely Keeping Up"},
+	causes = {
+		bloodLoss(0.1, 0.45, "Even small movements take effort."),
+		cause("uremia", 0.05, 0.8, "You feel sluggish and taste metal."),
+		cause("hepaticFailure", 0.1, 0.9, "You cannot shake the exhaustion.", 0.8),
+		cause("adrenalineCrash", 0.1, 1, "The rush wore off and took everything with it."),
+		cause("infection", 0.15, 1, "You feel run down, like you are getting sick.", 0.7),
+		cause("chronicStrain", 0.3, 1, "Constant strain has worn you down.", 0.75),
+		cause("hungry", 30, 90, "You are running on empty.", 0.6),
+	},
 })

@@ -33,7 +33,14 @@ IKFoot.CVars = IKFoot.CVars or {}
 for _, entry in ipairs(CLIENT and IKFoot.Config.entries or {}) do
 	local default = entry.default
 	if entry.type == "bool" then default = default and 1 or 0 end
-	IKFoot.CVars[entry.key] = CreateClientConVar(entry.cvar, tostring(default), true, false, entry.desc, entry.min, entry.max)
+	IKFoot.CVars[entry.key] = CreateClientConVar(entry.cvar, tostring(default), true, entry.key == "enabled", entry.desc, entry.min, entry.max)
+end
+
+function IKFoot.Enabled()
+	if CLIENT then return IKFoot.GetFloat("enabled") > 0 end
+	local host = not game.IsDedicated() and Entity(1)
+
+	return not (IsValid(host) and host:IsPlayer() and host:GetInfoNum("ik_foot", 1) <= 0)
 end
 
 function IKFoot.GetFloat(key)

@@ -1026,25 +1026,6 @@ players : 1 humans, 0 bots (20 max)
 
 --\\ Tinnitus function
 	if CLIENT then
-		local lply = LocalPlayer()
-		local function AddTinnitus(time, needSound)
-			lply = LocalPlayer()
-			lply.tinnitus = CurTime() + time * 2.25
-			lply:SetDSP(32)
-		end
-
-		local plymeta = FindMetaTable("Player")
-		function plymeta:AddTinnitus(time,needSound)
-			needSound = needSound or false
-			AddTinnitus(time,needSound)
-		end
-
-		net.Receive("send_tinnitus",function()
-			local time = net.ReadFloat()
-			local bool = net.ReadBool()
-			AddTinnitus(time,bool)
-		end)
-
 		net.Receive("send_custom_tinnitus",function()
 			local soundFile = net.ReadString()
 			LocalPlayer():EmitSound(soundFile, 75, 100, 1, CHAN_AUTO)

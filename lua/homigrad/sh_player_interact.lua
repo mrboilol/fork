@@ -222,6 +222,7 @@ if SERVER then
 		if hg.PrintReactionCheck then hg.PrintReactionCheck(ply, org, true) end
 		if hg.PrintPerfusionDiagnosis then hg.PrintPerfusionDiagnosis(ply, org) end
 		if hg.ChatLog and hg.ChatLog.InspectInjuries then hg.ChatLog.InspectInjuries(ply, org) end
+		if hg.ChatLog and hg.ChatLog.SendCheck then hg.ChatLog.SendCheck(ply, target, not org.CantCheckPulse, true, true) end
 	end
 
 	function actions.tap(ply, target, dist)

@@ -49,6 +49,45 @@ if SERVER then
 
 	local door_debris = {}
 
+	local function SetDoorModel(ent, model)
+		if ent:GetModel() == model then return end
+		ent:SetModel(model)
+
+		timer.Simple(0, function()
+			if not IsValid(ent) or ent.breck or ent:GetModel() ~= model then return end
+			ent:PhysicsInitShadow(false, false)
+		end)
+	end
+
+	local function OpenDoorPortals(ent)
+		local name = ent:GetName()
+		if name == "" then return end
+
+		ent.door_portals = ent.door_portals or {}
+		for _, portal in ipairs(ents.FindByClass("func_areaportal")) do
+			if portal:GetInternalVariable("target") == name then
+				portal:Fire("Open")
+				portal:SetSaveValue("target", "")
+				table.insert(ent.door_portals, portal)
+			end
+		end
+	end
+
+	local function RestoreDoorPortals(ent)
+		for _, portal in ipairs(ent.door_portals or {}) do
+			if IsValid(portal) then
+				portal:SetSaveValue("target", ent:GetName())
+				portal:Fire("Close")
+			end
+		end
+		ent.door_portals = nil
+	end
+
+	local function SetDamagedModel(ent, model)
+		SetDoorModel(ent, model)
+		OpenDoorPortals(ent)
+	end
+
 	local function SpawnDoorDebris(ent, model, dmginfo)
 		local fadetime = cv_debristime:GetFloat()
 		if fadetime == 0 then return end
@@ -180,7 +219,7 @@ if SERVER then
 			door_debris[ent] = nil
 		end
 
-		ent:SetModel(ent.door_origModel)
+		SetDoorModel(ent, ent.door_origModel)
 		ent.door_Health = DOOR_MAX_HEALTH
 		ent.gib         = false
 		ent.breck       = false
@@ -198,7 +237,7 @@ if SERVER then
 
 		ent:SetNoDraw(false)
 		ent:SetNotSolid(false)
-		ent:SetPairedAreaPortalOpen(false)
+		RestoreDoorPortals(ent)
 
 		timer.Simple(0.1, function()
 			if not IsValid(ent) then return end
@@ -271,7 +310,7 @@ if SERVER then
 		ent:Fire("AddOutput", "soundcloseoverride DoorsMove.Null")
 
 		ent:Fire("Close")
-		ent:SetPairedAreaPortalOpen(true)
+		OpenDoorPortals(ent)
 
 		timer.Simple(0.5, function()
 			if IsValid(ent) then
@@ -321,7 +360,7 @@ if SERVER then
 		if ent.door_Health > DOOR_STAGE1_HEALTH then
 			ent.door_Health = DOOR_STAGE1_HEALTH
 			if dmgModels and dmgModels.stage1 then
-				ent:SetModel(dmgModels.stage1)
+				SetDamagedModel(ent, dmgModels.stage1)
 			end
 			return true
 		end
@@ -330,7 +369,7 @@ if SERVER then
 			ent.door_Health = DOOR_STAGE2_HEALTH
 			ent.gib = true
 			if dmgModels and dmgModels.stage2 then
-				ent:SetModel(dmgModels.stage2)
+				SetDamagedModel(ent, dmgModels.stage2)
 			end
 			ent:EmitSound("door_destroying")
 			SpawnDoorDebris(ent, "models/noob_dev2323/door/door_debris_03.mdl", dmginfo)
@@ -359,14 +398,14 @@ if SERVER then
 
 		if ent.door_Health <= DOOR_STAGE1_HEALTH and ent.door_Health > DOOR_STAGE2_HEALTH and not ent.gib then
 			if dmgModels and dmgModels.stage1 then
-				ent:SetModel(dmgModels.stage1)
+				SetDamagedModel(ent, dmgModels.stage1)
 			end
 		end
 
 		if ent.door_Health <= DOOR_STAGE2_HEALTH and not ent.gib then
 			ent.gib = true
 			if dmgModels and dmgModels.stage2 then
-				ent:SetModel(dmgModels.stage2)
+				SetDamagedModel(ent, dmgModels.stage2)
 			end
 			ent:EmitSound("door_destroying")
 			SpawnDoorDebris(ent, "models/noob_dev2323/door/door_debris_03.mdl", dmginfo)
@@ -409,14 +448,14 @@ if SERVER then
 
 		if ent.door_Health <= DOOR_STAGE1_HEALTH and ent.door_Health > DOOR_STAGE2_HEALTH and not ent.gib then
 			if dmgModels and dmgModels.stage1 then
-				ent:SetModel(dmgModels.stage1)
+				SetDamagedModel(ent, dmgModels.stage1)
 			end
 		end
 
 		if ent.door_Health <= DOOR_STAGE2_HEALTH and not ent.gib then
 			ent.gib = true
 			if dmgModels and dmgModels.stage2 then
-				ent:SetModel(dmgModels.stage2)
+				SetDamagedModel(ent, dmgModels.stage2)
 			end
 			ent:EmitSound("door_destroying")
 			SpawnDoorDebris(ent, "models/noob_dev2323/door/door_debris_03.mdl", dmginfo)
@@ -465,6 +504,20 @@ if SERVER then
 end
 
 if CLIENT then
+	local DAMAGED_DOOR_PATH = "models/noob_dev2323/door/"
+
+	timer.Create("sdd_door_collision_sync", 0.25, 0, function()
+		for _, ent in ipairs(ents.FindByClass("prop_door_rotating")) do
+			local model = ent:GetModel()
+			if not ent:IsDormant() and ent.door_physModel ~= model then
+				if ent.door_physModel or string.StartsWith(model, DAMAGED_DOOR_PATH) then
+					ent:PhysicsInitShadow(false, false)
+				end
+				ent.door_physModel = model
+			end
+		end
+	end)
+
 	local function SDD_BuildMenu(panel)
 		panel:ClearControls()
 

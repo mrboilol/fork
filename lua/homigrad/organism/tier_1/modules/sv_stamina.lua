@@ -9,9 +9,9 @@ local min, max, Round = math.min, math.max, Round
 
 local hg_organism_stamina_sprint_mul = CreateConVar("hg_organism_stamina_sprint_mul","1",{FCVAR_ARCHIVE,FCVAR_NOTIFY,FCVAR_NEVER_AS_STRING},"Multiply stamina drain when sprinting",0,10)
 local low_stamina_drain_max_mul = 1.2
-local untraited_sprint_stamina_cost = 1.5
-local jog_stamina_cost = 0.42
-local sprint_stamina_cost = 1.3
+local untraited_sprint_stamina_cost = 1.25
+local jog_stamina_cost = 0.3
+local sprint_stamina_cost = 0.85
 local low_stamina_recovery_min_mul = 0.5
 local recent_stamina_loss_recovery_min_mul = 0.65
 local recent_stamina_loss_hold_time = 1
@@ -36,7 +36,7 @@ local function angerOpponentStanding(org, now)
 end
 local limb_stamina_recovery_per_second = 8.25
 local limb_stamina_rest_time = 1
-local leg_sprint_drain_per_second = 2
+local leg_sprint_drain_per_second = 1.3
 local leg_recovery_mul = 1.5
 local leg_jog_recovery_mul = 0.6
 local leg_jump_cost = 3

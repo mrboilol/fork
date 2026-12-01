@@ -5,7 +5,6 @@ hg.organism.module.pulse = {}
 local module = hg.organism.module.pulse
 
 hg.organism.AdrenalineRhythm = {
-	rateHold = 0.35,
 	fibrillationRiskCut = 0.6,
 	arrestDelay = 20,
 	minArrestDelay = 10,
@@ -27,7 +26,7 @@ function hg.organism.GetAdrenalineHypoxiaMul(org, key)
 	return 1 - guard * config[key]
 end
 
-local terminalHeartRate = 300
+local terminalHeartRate = 320
 local peaDuration = 6
 hg.organism.TERMINAL_HEART_RATE = terminalHeartRate
 hg.organism.PEA_DURATION = peaDuration
@@ -385,18 +384,96 @@ local function getHypovolemicFailureDrive(blood)
 	return Clamp((failure + 250 - (tonumber(blood) or 5000)) / 500, 0, 1)
 end
 
-local function getHemorrhageRateCeiling(blood)
-	local rampTop = getHypovolemicFailureBlood() + 500
-	local rampBottom = tonumber(hg.organism.BLEEDOUT_START_BLOOD) or 2500
-	local depth = Clamp((rampTop - (tonumber(blood) or 5000)) / math.max(rampTop - rampBottom, 1), 0, 1)
-	return Lerp(depth, 215, terminalHeartRate)
+hg.organism.HemorrhageHeart = {
+	onsetLoss = 200,
+	compensationBlood = 3500,
+	compensationRate = 200,
+	deepBlood = 2500,
+	deepRate = 235,
+	unaidedRateLimit = 220,
+	guaranteedStopRate = 315,
+	riseRate = 6,
+	adrenalineStart = 0.75,
+	adrenalineSpan = 2.25,
+	adrenalineMaxDrive = 1.4,
+	adrenalinePush = 25,
+	adrenalinePushDeep = 45,
+	adrenalinePressure = 6,
+	pressureCurve = {{5000, 92}, {3500, 63}, {3000, 52}, {2500, 40}, {2000, 25}},
+	rateRiskStart = 195,
+	rateRiskAdrenaline = 85,
+	rateRiskBase = 0.003,
+	rateRiskGain = 0.05,
+	protectionFadeBlood = 3000,
+	protectionFadeRange = 1000,
+	protectionFade = 0.6,
+	starvationBlood = 3000,
+	starvationRange = 800,
+	starvationRateStart = 180,
+	starvationRateRange = 120,
+	starvationOxygenCut = 0.65,
+	starvationIschemia = 3.5,
+	starvationIschemiaRate = 0.1,
+}
+
+function hg.organism.GetHemorrhageOwnership(blood)
+	local normal = getNormalBloodVolume()
+	return Clamp((normal - (tonumber(blood) or normal)) / hg.organism.HemorrhageHeart.onsetLoss, 0, 1)
 end
 
-local function getHemorrhageRateFloor(blood)
+local function getDeepHemorrhage(blood)
+	local config = hg.organism.HemorrhageHeart
+	return Clamp((config.compensationBlood - blood) / (config.compensationBlood - config.deepBlood), 0, 1)
+end
+
+function hg.organism.GetHemorrhageHeartRate(blood)
+	local config = hg.organism.HemorrhageHeart
 	local normal = getNormalBloodVolume()
-	local bleedoutStart = tonumber(hg.organism.BLEEDOUT_START_BLOOD) or 2500
-	local depth = Clamp((normal - (tonumber(blood) or normal)) / math.max(normal - bleedoutStart, 1), 0, 1)
-	return 70 + (terminalHeartRate - 70) * depth
+	local volume = math.min(tonumber(blood) or normal, normal)
+
+	if volume < config.compensationBlood then
+		return Lerp(getDeepHemorrhage(volume), config.compensationRate, config.deepRate)
+	end
+
+	return Remap(volume, normal, config.compensationBlood, 70, config.compensationRate)
+end
+
+function hg.organism.GetAdrenalineDrive(adrenaline)
+	local config = hg.organism.HemorrhageHeart
+	return Clamp((adrenaline - config.adrenalineStart) / config.adrenalineSpan, 0, config.adrenalineMaxDrive)
+end
+
+function hg.organism.GetAdrenalineRatePush(blood, adrenaline)
+	local config = hg.organism.HemorrhageHeart
+	local push = config.adrenalinePush + config.adrenalinePushDeep * getDeepHemorrhage(blood)
+	return hg.organism.GetAdrenalineDrive(adrenaline) * push
+end
+
+function hg.organism.GetHemorrhagePressure(blood)
+	local curve = hg.organism.HemorrhageHeart.pressureCurve
+
+	for i = 2, #curve do
+		local high, low = curve[i - 1], curve[i]
+		if blood >= low[1] then
+			return Lerp(Clamp((blood - low[1]) / (high[1] - low[1]), 0, 1), low[2], high[2])
+		end
+	end
+
+	return curve[#curve][2]
+end
+
+function hg.organism.GetAdrenalineProtection(blood, tolerance)
+	local config = hg.organism.HemorrhageHeart
+	local depth = Clamp((config.protectionFadeBlood - blood) / config.protectionFadeRange, 0, 1)
+	return tolerance * (1 - depth * config.protectionFade)
+end
+
+function hg.organism.GetCoronaryStarvation(blood, adrenaline, heartbeat)
+	local config = hg.organism.HemorrhageHeart
+	local depth = Clamp((config.starvationBlood - blood) / config.starvationRange, 0, 1)
+	local adrenalineLoad = math.min(hg.organism.GetAdrenalineDrive(adrenaline), 1)
+	local rateLoad = Clamp((heartbeat - config.starvationRateStart) / config.starvationRateRange, 0, 1)
+	return depth * Clamp(0.3 + adrenalineLoad * 0.4 + rateLoad * 0.5, 0, 1)
 end
 
 local function getPalpablePulseTarget(org, heartbeat, circulation, hemorrhageCompensation, effectivePalpitations)
@@ -842,6 +919,7 @@ local function maintainSimplifiedCirculation(org, heartbeat, pulse, pressure, ar
 	org.arrhythmiaComplication = 0
 	org.palpitations = 0
 	org.myocardialOxygen = 1
+	org.coronaryStarvation = 0
 	org.heartStrain = 0
 	org.hypotension = 0
 	org.hypotensionExposure = 0
@@ -979,6 +1057,7 @@ module[1] = function(org)
 	org.ventricularTachycardia = nil
 	org.nextVTRoll = 0
 	org.myocardialOxygen = 1
+	org.coronaryStarvation = 0
 	org.perfusion = 1
 	org.peripheralperfusion = 1
 	org.cerebralPerfusion = 1
@@ -1220,6 +1299,9 @@ module[2] = function(owner, org, timeValue)
 	local pressureCirculation = circulation * Clamp(1 - rhythmInstability * 0.24, 0.70, 1)
 	local pressureTarget = Clamp((92 * pressureCirculation ^ 0.75 + hypervolemia * 55) * (1 - Clamp(org.shockVasoplegia or 0, 0, 0.7)) * (1 + Clamp(tonumber(org.feverPressor) or 0, 0, 0.2))
 		* (1 - Clamp(tonumber(org.streptokinase) or 0, 0, 2) * 0.14 - Clamp(tonumber(org.pulmonaryEmbolism) or 0, 0, 1) * 0.3 + Clamp(tonumber(org.clotBurden) or 0, 0, 1) * 0.08), 0, 180)
+	local bleedOwnership = hg.organism.GetHemorrhageOwnership(bloodNow)
+	local adrenalinePressure = math.min(hg.organism.GetAdrenalineDrive(activeCatecholamine), 1) * hg.organism.HemorrhageHeart.adrenalinePressure
+	pressureTarget = Lerp(bleedOwnership, pressureTarget, math.min(pressureTarget, hg.organism.GetHemorrhagePressure(bloodNow) + adrenalinePressure))
 	local pressureNow = tonumber(org.bloodPressure) or pressureTarget
 	local pressureFallRate = org.heartstop and not (dihSupport or defibGrace or cprSupport) and 22 or 12
 	org.bloodPressure = Approach(pressureNow, pressureTarget, timeValue * (pressureTarget > pressureNow and 12 or pressureFallRate))
@@ -1261,6 +1343,13 @@ module[2] = function(owner, org, timeValue)
 	cardiacSupply = cardiacSupply * (2 - hg.organism.GetAdrenalineHypoxiaMul(org, "myocardialBoost"))
 	local oxygenMismatch = Clamp((cardiacDemand - cardiacSupply) / math.max(cardiacDemand, 1), 0, 1)
 	local myocardialTarget = Clamp(cardiacSupply / math.max(cardiacDemand, 1), 0, 1)
+	local coronaryStarvation = org.heartstop and 0 or hg.organism.GetCoronaryStarvation(bloodNow, activeCatecholamine, org.heartbeat or 70)
+	org.coronaryStarvation = coronaryStarvation
+	myocardialTarget = myocardialTarget * (1 - coronaryStarvation * hg.organism.HemorrhageHeart.starvationOxygenCut)
+	local starvationIschemia = coronaryStarvation * hg.organism.HemorrhageHeart.starvationIschemia
+	if starvationIschemia > org.ischemia then
+		org.ischemia = Approach(org.ischemia, starvationIschemia, timeValue * hg.organism.HemorrhageHeart.starvationIschemiaRate)
+	end
 	if org.heartstop and defibGrace then myocardialTarget = math.max(myocardialTarget, 0.25) end
 	org.myocardialOxygen = Approach(org.myocardialOxygen or 1, myocardialTarget, timeValue / 8)
 	local lowVolumeWork = Clamp((0.8 - bloodNow / math.max(org.maxblood or 5000, 1)) / 0.32, 0, 1)
@@ -1320,14 +1409,13 @@ module[2] = function(owner, org, timeValue)
 
 	local perfusionPulse = org.pulse or 70
 	local compensationRate = perfusionPulse < 70 and 70 + (70 - perfusionPulse) * 4 or perfusionPulse
-	compensationRate = math.Clamp(compensationRate, 45, 300)
-	local cardiacCompensationRate = 70 + (terminalHeartRate - 70) * Clamp(
+	compensationRate = Lerp(bleedOwnership, math.Clamp(compensationRate, 45, 300), 70)
+	local cardiacCompensationRate = 70 + 230 * Clamp(
 		sympatheticCompensation * 0.58 + acuteHemorrhageStress * 0.55 + hypotensionInstability * 0.12,
 		0, 1
 	)
-	cardiacCompensationRate = math.max(cardiacCompensationRate + (tonumber(org.metabolicHeartRate) or 0), getHemorrhageRateFloor(bloodNow))
-	local surgeRelief = (org.bleedVasoconstriction or 0) * hg.organism.BleedSurge.heartRateRelief
-	cardiacCompensationRate = math.max(cardiacCompensationRate - surgeRelief, 70)
+	cardiacCompensationRate = Lerp(bleedOwnership, cardiacCompensationRate, hg.organism.GetHemorrhageHeartRate(bloodNow))
+	cardiacCompensationRate = math.max(cardiacCompensationRate + (tonumber(org.metabolicHeartRate) or 0), 70)
 	org.compensationHeartRateTarget = cardiacCompensationRate
 	local lowVolumeInfluence = 1 - preloadReserve
 	if cardiacCompensationRate < compensationRate then
@@ -1347,18 +1435,23 @@ module[2] = function(owner, org, timeValue)
 	local suicideAim = owner.hgSuicideAim or 1
 	if suicideAim <= 0 then suicideAim = 1 end
 	heartbeat = heartbeat + (owner.suiciding and suicideAim or 0) * 50
-	heartbeat = heartbeat + math.Clamp(rhythmShock - 20, 0, 40) * 0.6
-	heartbeat = heartbeat + (math.Clamp(rhythmPain, 40, 80) - 40) * 0.75
+	local injuryRateMul = 1 - bleedOwnership * 0.5
+	heartbeat = heartbeat + math.Clamp(rhythmShock - 20, 0, 40) * 0.6 * injuryRateMul
+	heartbeat = heartbeat + (math.Clamp(rhythmPain, 40, 80) - 40) * 0.75 * injuryRateMul
 	heartbeat = heartbeat + exertionHeartBoost
 	local adrenalineHeartBoost = 9 * math.min(math.max(activeCatecholamine - 1.5, 0), 3)
-	heartbeat = heartbeat + adrenalineHeartBoost
-	heartbeat = heartbeat + sympatheticCompensation * (10 + 30 * perfusionNeed)
+	heartbeat = heartbeat + adrenalineHeartBoost * (1 - bleedOwnership)
+	heartbeat = heartbeat + sympatheticCompensation * (10 + 30 * perfusionNeed) * (1 - bleedOwnership)
 	heartbeat = heartbeat + myocardialTachycardia
 	heartbeat = heartbeat - 40 * math.min(org.analgesia / 2.5, 1)
-	heartbeat = heartbeat - math.min(surgeRelief, math.max(heartbeat - 70, 0))
 	heartbeat = heartbeat - 12 * Clamp(tonumber(org.streptokinase) or 0, 0, 2) + 35 * Clamp(tonumber(org.pulmonaryEmbolism) or 0, 0, 1)
 	heartbeat = heartbeat + 100 * math.Clamp(math.Remap(org.temperature, 40, 42, 0, 1), 0, 1)
 	heartbeat = heartbeat - 160 * (1 - math.Clamp(math.Remap(org.temperature, 28, 35, 0, 1), 0, 1))
+	if bleedOwnership > 0 then
+		local unaidedLimit = math.max(cardiacCompensationRate, hg.organism.HemorrhageHeart.unaidedRateLimit)
+		heartbeat = Lerp(bleedOwnership, heartbeat, math.min(heartbeat, unaidedLimit))
+			+ hg.organism.GetAdrenalineRatePush(bloodNow, activeCatecholamine) * bleedOwnership
+	end
 
 	-- Neurologic injury, oxygen starvation, myocardial damage, and cold each
 	-- suppress the sinus node differently. This creates bradycardia first, then
@@ -1401,8 +1494,9 @@ module[2] = function(owner, org, timeValue)
 	if preloadRateCeiling < maxCompensatedRate then
 		maxCompensatedRate = Lerp(lowVolumeInfluence, maxCompensatedRate, preloadRateCeiling)
 	end
-	local hemorrhageRateCeiling = bloodNow < normalBloodVolume and getHemorrhageRateCeiling(bloodNow) + adrenalineRateTolerance * 25 or terminalHeartRate
-	maxCompensatedRate = math.min(maxCompensatedRate, hemorrhageRateCeiling)
+	maxCompensatedRate = Lerp(bleedOwnership, maxCompensatedRate, terminalHeartRate)
+	local adrenalineProtection = hg.organism.GetAdrenalineProtection(bloodNow, adrenalineRateTolerance)
+	local rateRiskStart = hg.organism.HemorrhageHeart.rateRiskStart + adrenalineProtection * hg.organism.HemorrhageHeart.rateRiskAdrenaline
 	if brain < 0.35 then
 		maxCompensatedRate = math.min(maxCompensatedRate, 85)
 	end
@@ -1423,7 +1517,7 @@ module[2] = function(owner, org, timeValue)
 	-- 2.4 BPM/s rise lagged so far behind active bleeding that the target curve
 	-- was never reached before pressure collapse.
 	local compensationResponse = math.max(1 - preloadReserve, acuteHemorrhageStress)
-	local riseRate = Lerp(compensationResponse, 5, 35)
+	local riseRate = Lerp(bleedOwnership, Lerp(compensationResponse, 5, 35), hg.organism.HemorrhageHeart.riseRate)
 	org.heartbeat = math.Approach(org.heartbeat, heartbeat, heartbeat > org.heartbeat and timeValue * riseRate or timeValue * 4.5)
 	org.heartbeat = math.Clamp(org.heartbeat, 0, terminalHeartRate)
 
@@ -1509,8 +1603,7 @@ module[2] = function(owner, org, timeValue)
 		end
 	end
 
-	local supportedTachycardia = 225 + adrenalineRateTolerance * 25
-	if org.heartbeat > supportedTachycardia and k < 0.75 then
+	if org.heartbeat > rateRiskStart and k < 0.75 then
 		org._tachycardiaSince = org._tachycardiaSince or CurTime()
 	else
 		org._tachycardiaSince = nil
@@ -1522,13 +1615,16 @@ module[2] = function(owner, org, timeValue)
 		local hb = org.heartbeat
 		local chance = 0
 		local sustainedTachy = org._tachycardiaSince and org._tachycardiaSince + 3 < CurTime()
-		local highTachyK = math.Clamp((hb - supportedTachycardia) / math.max(terminalHeartRate - supportedTachycardia, 1), 0, 1)
+		local highTachyK = math.Clamp((hb - rateRiskStart) / math.max(hg.organism.HemorrhageHeart.guaranteedStopRate - rateRiskStart, 1), 0, 1)
+		if highTachyK > 0 then
+			chance = (hg.organism.HemorrhageHeart.rateRiskBase + highTachyK * hg.organism.HemorrhageHeart.rateRiskGain) * bleedOwnership
+		end
 		if effectivePalpitations > 0.05 and highTachyK > 0 then
-			chance = highTachyK * effectivePalpitations * 0.032
+			chance = math.max(chance, highTachyK * effectivePalpitations * 0.032)
 		end
 		chance = math.max(chance, highTachyK * hemorrhageDanger * 0.025)
 		if sustainedTachy then chance = math.max(chance, highTachyK * oxygenMismatch * 0.06) end
-		chance = chance * (1 - adrenalineRateTolerance * hg.organism.AdrenalineRhythm.fibrillationRiskCut)
+		chance = chance * (1 - adrenalineProtection * hg.organism.AdrenalineRhythm.fibrillationRiskCut)
 		chance = (chance * (1 + (org.despairHeart or 0) * 2) + (org.despairHeart or 0) * hemorrhageDanger * 0.01) * rhythmRiskMul
 
 		if chance > 0 and math.random() < chance then
@@ -1567,7 +1663,7 @@ module[2] = function(owner, org, timeValue)
 	if not org.fibrillation then heartbeat = heartbeat * (1 - (org.despairHeart or 0) * 0.3) end
 
 	org.heartbeat = math.Approach(org.heartbeat, heartbeat, heartbeat > org.heartbeat and timeValue * 5 or timeValue * 3)
-	org.heartbeat = math.Clamp(org.heartbeat, 0, org.fibrillation and terminalHeartRate or math.min(hemorrhageRateCeiling, terminalHeartRate))
+	org.heartbeat = math.Clamp(org.heartbeat, 0, terminalHeartRate)
 	
 	local s = rhythmState
 	s.organSystemsEnabled = organSystemsEnabled
@@ -1589,6 +1685,7 @@ module[2] = function(owner, org, timeValue)
 	s.rhythmInstability = rhythmInstability
 	s.arrhythmiaComplication = arrhythmiaComplication
 	s.adrenalineRateTolerance = adrenalineRateTolerance
+	s.adrenalineProtection = adrenalineProtection
 	s.hypertensiveEmergency = hypertensiveEmergency
 	s.cardiacWorkload = cardiacWorkload
 	s.criticalHemorrhageDepth = criticalHemorrhageDepth

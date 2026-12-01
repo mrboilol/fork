@@ -441,15 +441,13 @@ function hg.organism.AddGutHitNausea(org, delta, previousDamage, dmg)
 end
 
 hg.organism.BleedSurge = {
-	bloodStart = 4250,
-	bloodFull = 2750,
-	bloodAlways = 3500,
+	bloodStart = 3600,
+	bloodFull = 3000,
 	bloodFail = 2000,
 	bloodFailFade = 500,
-	activeBleed = 1,
-	adrenalineMin = 1,
-	adrenalineMax = 2.5,
-	secretionRate = 0.15,
+	adrenalineMin = 1.5,
+	adrenalineMax = 3,
+	secretionRate = 0.2,
 	riseTime = 6,
 	fallTime = 15,
 	limbBleedCut = 0.35,
@@ -467,11 +465,10 @@ local SURGE_LIMBS = {larm = true, rarm = true, lleg = true, rleg = true}
 function hg.organism.UpdateBleedAdrenaline(org, timeValue)
 	local config = hg.organism.BleedSurge
 	local blood = tonumber(org.blood) or 5000
-	local bleeding = (tonumber(org.bleed) or 0) > config.activeBleed or blood < config.bloodAlways
 	local now = CurTime()
 	local response = 0
 
-	if bleeding and org.alive and not org.heartstop and now >= (org.betaBlockerUntil or 0) then
+	if blood < config.bloodStart and org.alive and not org.heartstop and now >= (org.betaBlockerUntil or 0) then
 		local severity = math.Clamp((config.bloodStart - blood) / (config.bloodStart - config.bloodFull), 0, 1)
 		if severity > 0 then
 			local target = Lerp(severity, config.adrenalineMin, config.adrenalineMax)

@@ -18,7 +18,7 @@ local VIGNETTE_ALPHA = 215
 local VIGNETTE_SPEED = 6
 local VIGNETTE_BANDS = 32
 
-local CUE_MAX = 6
+local CUE_MAX = 14
 local CUE_STEP = 22
 local NAME_OFFSET = 30
 local OUTLINE_WIDTH = 2
@@ -36,7 +36,9 @@ local TAG_VIEW_DOT = 0.25
 local TAG_LOS_INTERVAL = 0.15
 local TAG_ZOOM_FADE_START = 1200
 local TAG_ZOOM_FADE_END = 2000
-local NOTICE_DELAY = 1
+local INJURY_SEV = 0.65
+local INJURY_DIST = 350
+local RECOVERY_GRACE = 1.5
 
 local tagFont = "HomigradFontLarge"
 local cueFont = "HomigradFontMedium"
@@ -51,8 +53,8 @@ local haloColor = Color(255, 220, 90)
 local seen = setmetatable({}, {__mode = "k"})
 local losCache = setmetatable({}, {__mode = "k"})
 local itemCache, itemCacheAt = {}, 0
+local fallen = setmetatable({}, {__mode = "k"})
 local corpses = {}
-local told = {}
 local vignetteAmount = 0
 
 local function o2Of(org)
@@ -60,15 +62,15 @@ local function o2Of(org)
 end
 
 local cueDefs = {
-	{key = "motionless", text = "motionless", sev = 1, dist = 1800, corpse = true, test = function(org) return org.alive == false end},
-	{key = "dull", text = "dull", sev = 1, dist = 900, test = function(org) return org.alive ~= false and org.heartstop and org.otrub end},
-	{key = "unconscious", text = "unconscious", sev = 0.85, dist = 1500, test = function(org) return org.alive ~= false and org.otrub end},
-	{key = "notbreathing", text = "not breathing", sev = 0.95, dist = 450, test = function(org)
+	{key = "motionless", text = "motionless", sev = 1, check = "react", dist = 1800, corpse = true, test = function(org) return org.alive == false end},
+	{key = "dull", text = "dull", sev = 1, check = "react", dist = 900, test = function(org) return org.alive ~= false and org.heartstop and org.otrub end},
+	{key = "unconscious", text = "unconscious", sev = 0.85, check = "react", dist = 1500, test = function(org) return org.alive ~= false and org.otrub end},
+	{key = "notbreathing", text = "not breathing", sev = 0.95, check = "head", dist = 450, test = function(org)
 		return org.alive ~= false and (org.respiratoryArrest or (org.otrub and o2Of(org).curregen == 0))
 	end},
 	{key = "seizing", text = "seizing", sev = 0.85, dist = 1200, test = function(org) return org.alive ~= false and org.seizureActive end},
-	{key = "critical", text = "barely hanging on", sev = 0.9, dist = 700, test = function(org) return org.alive ~= false and (org.critical or org.incapacitated) end},
-	{key = "gasping", text = "gasping for air", sev = 0.8, dist = 500, test = function(org)
+	{key = "critical", text = "barely hanging on", sev = 0.9, check = "react", dist = 700, test = function(org) return org.alive ~= false and (org.critical or org.incapacitated) end},
+	{key = "gasping", text = "gasping for air", sev = 0.8, check = "head", dist = 500, test = function(org)
 		return org.alive ~= false and not org.otrub and (tonumber(o2Of(org)[1]) or 30) < 15
 	end},
 	{key = "bleedheavy", text = "bleeding heavily", sev = 0.85, dist = 1000, corpse = true, test = function(org)
@@ -77,20 +79,20 @@ local cueDefs = {
 	{key = "bleed", text = "bleeding", sev = 0.55, dist = 550, corpse = true, test = function(org)
 		return (tonumber(org.bleed) or 0) > 2 and (tonumber(org.arterialBleed) or 0) <= 0.5 and (tonumber(org.bleed) or 0) <= 10
 	end},
-	{key = "verypale", text = "very pale", sev = 0.75, dist = 350, corpse = true, test = function(org) return (tonumber(org.blood) or 5000) < 2500 end},
-	{key = "pale", text = "pale", sev = 0.45, dist = 250, corpse = true, test = function(org)
+	{key = "verypale", text = "very pale", sev = 0.75, check = "body", dist = 350, corpse = true, test = function(org) return (tonumber(org.blood) or 5000) < 2500 end},
+	{key = "pale", text = "pale", sev = 0.45, check = "body", dist = 250, corpse = true, test = function(org)
 		local blood = tonumber(org.blood) or 5000
 
 		return blood >= 2500 and blood < 3500
 	end},
-	{key = "agony", text = "in agony", sev = 0.7, dist = 750, test = function(org) return org.alive ~= false and (tonumber(org.pain) or 0) > 70 end},
-	{key = "wince", text = "wincing in pain", sev = 0.4, dist = 350, test = function(org)
+	{key = "agony", text = "in agony", sev = 0.7, check = "react", dist = 750, test = function(org) return org.alive ~= false and (tonumber(org.pain) or 0) > 70 end},
+	{key = "wince", text = "wincing in pain", sev = 0.4, check = "react", dist = 350, test = function(org)
 		local pain = tonumber(org.pain) or 0
 
 		return org.alive ~= false and not org.otrub and pain > 30 and pain <= 70
 	end},
-	{key = "shock", text = "in shock", sev = 0.6, dist = 320, test = function(org) return org.alive ~= false and (tonumber(org.shock) or 0) > 35 end},
-	{key = "dazed", text = "dazed", sev = 0.5, dist = 300, test = function(org)
+	{key = "shock", text = "in shock", sev = 0.6, check = "react", dist = 320, test = function(org) return org.alive ~= false and (tonumber(org.shock) or 0) > 35 end},
+	{key = "dazed", text = "dazed", sev = 0.5, check = "react", dist = 300, test = function(org)
 		return org.alive ~= false and not org.otrub and (tonumber(org.consciousness) or 1) < 0.6
 	end},
 	{key = "joint", text = "hurt, with a joint out of place", sev = 0.45, dist = 260, corpse = true, test = function(org)
@@ -103,22 +105,49 @@ local cueDefs = {
 	{key = "noleg", text = "missing a leg", sev = 0.8, dist = 1300, corpse = true, test = function(org)
 		return org.llegamputated or org.rlegamputated or org.llegupamputated or org.rlegupamputated
 	end},
-	{key = "nopulse", text = "without a pulse", sev = 0.95, check = true, test = function(org)
-		return org.alive ~= false and (org.heartstop or (tonumber(org.pulse) or 0) <= 0)
+	{key = "nopulse", text = "without a pulse", sev = 0.95, check = "pulse", corpse = true, test = function(org)
+		return org.alive == false or org.heartstop or (tonumber(org.pulse) or 0) <= 0
 	end},
-	{key = "weakpulse", text = "showing a weak pulse", sev = 0.6, check = true, test = function(org)
+	{key = "weakpulse", text = "showing a weak pulse", sev = 0.6, check = "pulse", test = function(org)
 		return org.alive ~= false and (tonumber(org.pulse) or 0) > 0 and ((tonumber(org.hypotension) or 0) > 0.74 or (tonumber(org.perfusion) or 1) < 0.35)
 	end},
-	{key = "fastpulse", text = "showing a fast pulse", sev = 0.4, check = true, test = function(org)
+	{key = "fastpulse", text = "showing a fast pulse", sev = 0.4, check = "pulse", test = function(org)
 		return org.alive ~= false and (tonumber(org.pulse) or 0) >= 105
 	end},
-	{key = "fixedpupils", text = "showing fixed, dilated pupils", sev = 0.8, check = true, test = function(org)
+	{key = "fixedpupils", text = "showing fixed, dilated pupils", sev = 0.8, check = "head", test = function(org)
 		return org.alive ~= false and (tonumber(org.brain) or 0) >= 0.6
 	end},
-	{key = "pinpoint", text = "showing pinpoint pupils", sev = 0.35, check = true, test = function(org)
+	{key = "pinpoint", text = "showing pinpoint pupils", sev = 0.35, check = "head", test = function(org)
 		return org.alive ~= false and (tonumber(org.analgesia) or 0) > 1
 	end},
 }
+
+local witnessDefs = {
+	wentlimp = {key = "wentlimp", text = "seen going limp", sev = 0.85},
+	wentstill = {key = "wentstill", text = "seen going still", sev = 1},
+}
+
+local downKeys = {"motionless", "dull", "unconscious", "notbreathing", "critical", "seizing", "nopulse", "wentlimp", "wentstill"}
+
+local cueByKey = {}
+for _, def in ipairs(cueDefs) do cueByKey[def.key] = def end
+
+local injuryDefs
+
+local function InjuryDefs()
+	if injuryDefs then return injuryDefs end
+
+	local injuries = hg.ChatLog and hg.ChatLog.Injuries
+	if not injuries then return end
+
+	injuryDefs = {}
+	for i = 1, #injuries do
+		local injury = injuries[i]
+		injuryDefs[i] = {key = "injury" .. i, text = "their " .. injury.text, sev = INJURY_SEV, dist = INJURY_DIST, corpse = true, check = injury.covered and "body" or nil, test = injury.check}
+	end
+
+	return injuryDefs
+end
 
 local function PlayerName(ply)
 	local name = hg.ChatLog and hg.ChatLog.Name and hg.ChatLog.Name(ply) or ply:GetPlayerName()
@@ -168,37 +197,6 @@ local function ScanActive(lply)
 	return IsValid(lply) and lply:Alive() and AltHeld() and zooming == true and not Suppressed(lply)
 end
 
-function hg.IsCueScanning()
-	return ScanActive(LocalPlayer())
-end
-
-local function ToldRecently(name, key, now)
-	local at = told[name] and told[name][key]
-
-	return at ~= nil and now - at < MEMORY_TIME
-end
-
-local function SetTold(name, key, at)
-	told[name] = told[name] or {}
-	told[name][key] = at
-end
-
-function hg.MarkCuesTold(ent, keys)
-	local name = IsValid(ent) and SubjectName(ent)
-	if not name then return end
-
-	for i = 1, #keys do SetTold(name, keys[i], CurTime()) end
-end
-
-local function Announce(ent, name, def)
-	if not (IsValid(hg.chat) and hg.chat.AddLine) then return end
-
-	local base = hg.ChatLog and hg.ChatLog.COLOR_AROUND or color_white
-	local pcol = ent.GetPlayerColor and ent:GetPlayerColor()
-
-	hg.chat:AddLine({base, "You notice ", pcol and pcol:ToColor() or base, name, base, " is " .. def.text .. "."}, false, true)
-end
-
 local losTrace = {mask = MASK_VISIBLE}
 local losFilter = {}
 
@@ -223,81 +221,139 @@ local function HasLOS(ply, character, pos, eye)
 	return cache.visible
 end
 
-local function ObserveSubject(ent, character, eye, forward, examined, corpse)
-	local org = ent.organism
-	local pos = character:WorldSpaceCenter()
-	local delta = pos - eye
-	local dist = delta:Length()
-	local visible = dist <= OBSERVE_MAX_DIST and delta:Dot(forward) >= dist * VIEW_DOT and HasLOS(ent, character, pos, eye)
-	if not visible and not examined then return end
-
-	local name = SubjectName(ent)
-	if not name then return end
-
-	local now = CurTime()
+local function Record(ent)
 	local record = seen[ent]
 	if not record then
 		record = {}
 		seen[ent] = record
 	end
 
-	for i = 1, #cueDefs do
-		local def = cueDefs[i]
-		local canSee = examined or (visible and not def.check and dist <= def.dist)
-		if not canSee or (corpse and not def.corpse) then continue end
+	return record
+end
 
-		local entry = record[def.key]
+local function Learn(record, def, present, now)
+	if not present then
+		record[def.key] = nil
+		return
+	end
 
-		if def.test(org) then
-			if entry then
-				entry.at = now
-			else
-				record[def.key] = {def = def, at = now, noticeAt = now + NOTICE_DELAY}
-			end
-		elseif entry then
-			record[def.key] = nil
-			SetTold(name, def.key, nil)
-		end
+	local entry = record[def.key]
+	if entry then
+		entry.at = now
+	else
+		record[def.key] = {def = def, at = now}
 	end
 end
 
-local function FlushNotices(ent, record, now)
-	local name = SubjectName(ent)
-	if not name then return end
+local function ForgetDown(record)
+	local oldest = CurTime() - RECOVERY_GRACE
 
-	local texts = {}
+	for i = 1, #downKeys do
+		local entry = record[downKeys[i]]
+		if entry and entry.at < oldest then record[downKeys[i]] = nil end
+	end
+end
 
-	for i = 1, #cueDefs do
-		local key = cueDefs[i].key
-		local entry = record[key]
-		if not entry or not entry.noticeAt or entry.noticeAt > now then continue end
+local function LearnList(record, defs, org, corpse, now, scope, dist)
+	for i = 1, #defs do
+		local def = defs[i]
+		if corpse and not def.corpse then continue end
 
-		entry.noticeAt = nil
-		if ToldRecently(name, key, now) then continue end
+		if scope then
+			if def.check and not scope[def.check] then continue end
+		elseif def.check or dist > def.dist then
+			continue
+		end
 
-		SetTold(name, key, now)
-		Announce(ent, name, entry.def)
-		texts[#texts + 1] = entry.def.text
+		Learn(record, def, def.test(org), now)
+	end
+end
+
+local function LearnSubject(record, org, corpse, scope, dist)
+	local now = CurTime()
+	LearnList(record, cueDefs, org, corpse, now, scope, dist)
+
+	local injuries = InjuryDefs()
+	if injuries then LearnList(record, injuries, org, corpse, now, scope, dist) end
+end
+
+function hg.WitnessCue(ent, key)
+	local def = witnessDefs[key] or cueByKey[key]
+	if not def or not IsValid(ent) then return end
+
+	Learn(Record(ent), def, true, CurTime())
+end
+
+function hg.WitnessRecovery(ent)
+	if IsValid(ent) and seen[ent] then ForgetDown(seen[ent]) end
+end
+
+net.Receive("hg_bodycheck", function()
+	local ent = net.ReadEntity()
+	local pulse = net.ReadBool()
+	local react = net.ReadBool()
+	local scope = {body = true, pulse = pulse, react = react, head = net.ReadBool()}
+	if not IsValid(ent) or not istable(ent.organism) then return end
+
+	local record = Record(ent)
+	if scope.react then
+		record.wentlimp = nil
+		record.wentstill = nil
 	end
 
-	if #texts == 0 or not hg.AddOverheadMessage then return end
+	LearnSubject(record, ent.organism, not ent:IsPlayer(), scope)
+end)
 
-	hg.AddOverheadMessage(ent, "*is " .. table.concat(texts, ", ") .. "*", nil, nil, nil, true)
+local function ObserveSubject(ent, character, eye, forward, corpse)
+	local pos = character:WorldSpaceCenter()
+	local delta = pos - eye
+	local dist = delta:Length()
+	if dist > OBSERVE_MAX_DIST or delta:Dot(forward) < dist * VIEW_DOT or not HasLOS(ent, character, pos, eye) then return end
+
+	local record = Record(ent)
+	if not corpse and character == ent then ForgetDown(record) end
+
+	LearnSubject(record, ent.organism, corpse, nil, dist)
+end
+
+local function InheritMemory(corpse)
+	local owner = corpse:GetNWEntity("ply")
+	if not IsValid(owner) or not owner:IsPlayer() or owner:Alive() or not seen[owner] then return end
+
+	local record = Record(corpse)
+	for key, entry in pairs(seen[owner]) do record[key] = record[key] or entry end
+
+	seen[owner] = nil
 end
 
 local function Observe()
 	local lply = LocalPlayer()
-	if not IsValid(lply) or not lply:Alive() then return end
+	if not IsValid(lply) then return end
 
-	local now = CurTime()
+	if not lply:Alive() then
+		table.Empty(seen)
+		return
+	end
+
 	local eye, forward = EyePos(), EyeAngles():Forward()
-	local checking = lply:GetNWString("hg_ia_mode", "") == "check" and lply:GetNWEntity("hg_ia_target") or nil
 
 	for _, ply in player.Iterator() do
-		if ply == lply or not ply.organism or not ply:Alive() or ply:IsDormant() then continue end
+		if ply == lply then continue end
+
+		if not ply:Alive() then
+			fallen[ply] = true
+			continue
+		end
+
+		if fallen[ply] then
+			fallen[ply] = nil
+			seen[ply] = nil
+		end
+
+		if not ply.organism or ply:IsDormant() then continue end
 
 		local character = hg.GetCurrentCharacter(ply)
-		if IsValid(character) then ObserveSubject(ply, character, eye, forward, checking == ply, false) end
+		if IsValid(character) then ObserveSubject(ply, character, eye, forward, false) end
 	end
 
 	corpses = {}
@@ -306,61 +362,23 @@ local function Observe()
 		if not IsCorpse(ent) then continue end
 
 		corpses[#corpses + 1] = ent
-		ObserveSubject(ent, ent, eye, forward, checking == ent, true)
+		InheritMemory(ent)
+		ObserveSubject(ent, ent, eye, forward, true)
 	end
 
-	for ent, record in pairs(seen) do
-		if not IsValid(ent) then
-			seen[ent] = nil
-			continue
-		end
-
-		FlushNotices(ent, record, now)
-
-		for key, entry in pairs(record) do
-			if now - entry.at > MEMORY_TIME then record[key] = nil end
-		end
+	for ent in pairs(seen) do
+		if not IsValid(ent) then seen[ent] = nil end
 	end
 end
 
 timer.Create("HGCueObserve", OBSERVE_INTERVAL, 0, Observe)
 
-local function KnownCues(ply)
-	local record = seen[ply]
+local function KnownCues(ent)
+	local record = seen[ent]
 	if not record then return end
 
 	local list = {}
 	for _, entry in pairs(record) do list[#list + 1] = entry end
-	if #list == 0 then return end
-
-	table.sort(list, function(a, b) return a.def.sev > b.def.sev end)
-
-	return list
-end
-
-local INJURY_SEV = 0.65
-local CORPSE_CUE_MAX = 14
-
-local function CorpseCues(org)
-	local list = {}
-	local now = CurTime()
-
-	for i = 1, #cueDefs do
-		local def = cueDefs[i]
-		if def.corpse and def.test(org) then list[#list + 1] = {def = def, at = now} end
-	end
-
-	local injuries = hg.ChatLog and hg.ChatLog.Injuries
-	if injuries then
-		for i = 1, #injuries do
-			local injury = injuries[i]
-			if injury.check(org) then
-				injury.cueDef = injury.cueDef or {text = "their " .. injury.text, sev = INJURY_SEV}
-				list[#list + 1] = {def = injury.cueDef, at = now}
-			end
-		end
-	end
-
 	if #list == 0 then return end
 
 	table.sort(list, function(a, b) return a.def.sev > b.def.sev end)
@@ -377,7 +395,7 @@ local function PlayerTagColor(ent)
 	tagOutline.r, tagOutline.g, tagOutline.b = v, v, v
 end
 
-local function DrawPerson(ent, name, cues, offer, x, y, alpha, cueMax)
+local function DrawPerson(ent, name, cues, offer, x, y, alpha)
 	PlayerTagColor(ent)
 	tagColor.a = alpha
 	tagOutline.a = alpha
@@ -389,7 +407,7 @@ local function DrawPerson(ent, name, cues, offer, x, y, alpha, cueMax)
 
 	tagOutline.r, tagOutline.g, tagOutline.b = 0, 0, 0
 
-	local count = cues and math.min(#cues, cueMax or CUE_MAX) or 0
+	local count = cues and math.min(#cues, CUE_MAX) or 0
 	if count > 0 then
 		cueColor.r, cueColor.g, cueColor.b, cueColor.a = 255, 255, 255, alpha
 		draw.SimpleTextOutlined("is", cueFont, x + nameW / 2 + IS_GAP, y + nameH * 0.5, cueColor, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER, OUTLINE_WIDTH, tagOutline)
@@ -502,18 +520,10 @@ local function DrawTorsoTag(ent, character, faced, scan, offer, opacity, eye, fo
 	local y = screen.visible and Lerp(blend, screen.y, centerY) or centerY
 	local distanceFade = pinned and 1 or math_Clamp((fadeEnd - range) / (fadeEnd - fadeStart), 0, 1)
 	local alpha = opacity * math.ease.InOutSine(distanceFade) * (pinned and 1 or Lerp(blend, TAG_REST_ALPHA, 1))
-	local cues, cueMax
-
-	if scan then
-		if ent:IsPlayer() then
-			cues = KnownCues(ent)
-		elseif istable(ent.organism) then
-			cues, cueMax = CorpseCues(ent.organism), CORPSE_CUE_MAX
-		end
-	end
+	local cues = scan and KnownCues(ent) or nil
 
 	state.frame = FrameNumber()
-	DrawPerson(ent, name, cues, offer, x, y, alpha, cueMax)
+	DrawPerson(ent, name, cues, offer, x, y, alpha)
 end
 
 local function OfferFor(ply, lply)

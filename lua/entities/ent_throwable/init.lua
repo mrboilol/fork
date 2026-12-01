@@ -95,6 +95,29 @@ local function PlayPhysicsImpact(ent, data, phys)
 	ent:EmitSound(soundName, 60 + volume * 15, math.random(94, 106), volume, CHAN_BODY)
 end
 
+local function BounceSpeed(ent)
+	return math.min(ent.BounceDamageSpeed or 250, ent.MinDamageSpeed or 400)
+end
+
+local function IsBounceLive(ent)
+	return (ent.BounceUntil or 0) > CurTime()
+end
+
+local function MarkBounced(ent)
+	ent.BounceUntil = CurTime() + (ent.BounceWindow or 2)
+
+	timer.Simple(0, function()
+		if not IsValid(ent) or ent.Stuck or ent.removed then return end
+		ent:SetOwner()
+		ent:SetCollisionGroup(COLLISION_GROUP_NONE)
+		ent:NextThink(CurTime())
+	end)
+end
+
+local function IsBody(ent)
+	return IsValid(ent) and (ent:IsPlayer() or ent:IsNPC() or ent:IsNextBot() or ent:IsRagdoll() or ent.organism ~= nil)
+end
+
 local function PhysBoneOf(ent, modelBone)
 	local physBone = ent:TranslateBoneToPhysBone(modelBone)
 	if physBone and physBone >= 0 and ent:TranslatePhysBoneToBone(physBone) == modelBone then return physBone end
@@ -328,11 +351,18 @@ function ENT:Think()
 	if self.AeroDrag then
 		AeroDrag(self, self:GetAngles():Forward(), 10)
 	end
+	local bounceLive = IsBounceLive(self)
 	if not self.StickInWorld then
-		local collisionGroup = speed < 220000 and COLLISION_GROUP_WEAPON or COLLISION_GROUP_NONE
+		local minSpeedSqr = bounceLive and BounceSpeed(self) ^ 2 or 220000
+		local collisionGroup = speed < minSpeedSqr and COLLISION_GROUP_WEAPON or COLLISION_GROUP_NONE
 		if self:GetCollisionGroup() ~= collisionGroup then
 			self:SetCollisionGroup(collisionGroup)
 		end
+	end
+
+	if bounceLive then
+		self:NextThink(CurTime())
+		return true
 	end
 end
 
@@ -367,6 +397,10 @@ function ENT:PhysicsCollide(data, phys)
 	end
 	PlayPhysicsImpact(self, data, phys)
 
+	if isSharp and not self.Stuck and not IsBody(hitEnt) and data.Speed >= BounceSpeed(self) then
+		MarkBounced(self)
+	end
+
 	if not validHitEnt then return end
 
 	if self.Stuck then
@@ -382,8 +416,9 @@ function ENT:PhysicsCollide(data, phys)
 		return
 	end
 
-	if data.Speed < (self.MinDamageSpeed or 400) then return end
-	if self.DamageSpent then return end
+	local minDamageSpeed = isSharp and IsBounceLive(self) and BounceSpeed(self) or self.MinDamageSpeed or 400
+	if data.Speed < minDamageSpeed then return end
+	if self.DamageSpent or (self.NextBodyHit or 0) > CurTime() then return end
 
 	-- resolve ragdoll to real player
 	local ragdollOwner = IsValid(hitEnt) and hitEnt:GetNWEntity("ply")
@@ -476,7 +511,7 @@ function ENT:PhysicsCollide(data, phys)
 			hg.EquipmentImpact.ProcessedDamage[dmginfo] = {}
 		end
 	end
-	self.DamageSpent = true
+	self.DamageSpent = not isSharp or IsBody(hitEnt) or IsBody(target)
 	target:TakeDamageInfo(dmginfo)
 	local armorStoppedSharp = targetOrganism and targetOrganism.lastArmorSharpStopped
 	if armorStoppedSharp and isSharp then
@@ -484,6 +519,9 @@ function ENT:PhysicsCollide(data, phys)
 		if IsValid(phys) then
 			phys:SetVelocity(-hitDirection * math.max(data.Speed * 0.22, 80))
 		end
+		self.DamageSpent = false
+		self.NextBodyHit = CurTime() + 0.25
+		MarkBounced(self)
 		return
 	end
 

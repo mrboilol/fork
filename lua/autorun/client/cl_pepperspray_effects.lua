@@ -46,6 +46,8 @@ hook.Add("HUDPaint", "PepperSprayVisuals", function()
     local pulse = math.sin(CurTime() * 8) * 0.3 + 0.7
     surface.SetDrawColor(0, 0, 0, blackOverlayAlpha * 0.35 * pulse)
     surface.DrawRect(0, 0, ScrW(), ScrH())
+
+    if hg and hg.DrawBlindOutlines then hg.DrawBlindOutlines(blackOverlayAlpha / 255) end
 end)
 
 hook.Add("RenderScreenspaceEffects", "PepperSprayVisualsBlur", function()

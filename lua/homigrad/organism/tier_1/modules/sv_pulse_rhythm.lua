@@ -139,6 +139,7 @@ function hg.organism.UpdateCardiacRhythm(owner, org, timeValue, s)
 	local rhythmInstability = s.rhythmInstability
 	local arrhythmiaComplication = s.arrhythmiaComplication
 	local adrenalineRateTolerance = s.adrenalineRateTolerance
+	local adrenalineProtection = s.adrenalineProtection
 	local hypertensiveEmergency = s.hypertensiveEmergency
 	local cardiacWorkload = s.cardiacWorkload
 	local criticalHemorrhageDepth = s.criticalHemorrhageDepth
@@ -152,7 +153,7 @@ function hg.organism.UpdateCardiacRhythm(owner, org, timeValue, s)
 	org.internalBleedRhythmRisk = internalBleedRhythmRisk
 	org.traumaRhythmRisk = traumaRhythmRisk
 	local hypercapniaInstability = Clamp(((org.co2 or 0) - 14) / 12, 0, 1)
-	local stress = Clamp(hypercapniaInstability * 0.9 + myocardialInstability * 1.2 + ischemia * 0.8 + (org.heartStrain or 0) * 0.35 + (org.cardiacStressExposure or 0) * 0.45 + (org.otrub and org.hypertension or 0) * 0.35 + (org.hypotension or 0) * 0.3 + hemorrhageRhythmStress * 0.35 + hemorrhageElectricalInstability * 0.95 + hypothermiaInstability * 0.35 + traumaRhythmRisk * 0.8 + hypotensionInstability * 0.9 + Clamp(rhythmShock - 20, 0, 60) / 320 + max(rhythmPain - 80, 0) / 420 + max(org.heartbeat - 165, 0) / 190, 0, 2.5)
+	local stress = Clamp(hypercapniaInstability * 0.9 + myocardialInstability * 1.2 + ischemia * 0.8 + (org.heartStrain or 0) * 0.35 + (org.cardiacStressExposure or 0) * 0.45 + (org.otrub and org.hypertension or 0) * 0.35 + (org.hypotension or 0) * 0.3 + hemorrhageRhythmStress * 0.35 + hemorrhageElectricalInstability * 0.95 + hypothermiaInstability * 0.35 + traumaRhythmRisk * 0.8 + hypotensionInstability * 0.9 + Clamp(rhythmShock - 20, 0, 60) / 320 + max(rhythmPain - 80, 0) / 420 + max(org.heartbeat - 165 - adrenalineProtection * 80, 0) / 190, 0, 2.5)
 	local arrhythmiaTarget = Clamp(math.max(stress * 0.42, hemorrhageElectricalInstability * 0.88, traumaRhythmRisk * 0.72, hypercapniaInstability * 0.85) * math.Clamp(org.conditionResistanceMul or 1, 0.05, 1), 0, 1)
 	if org.seizureActive then arrhythmiaTarget = math.max(arrhythmiaTarget, 0.15) end
 	do
@@ -182,15 +183,11 @@ function hg.organism.UpdateCardiacRhythm(owner, org, timeValue, s)
 	end
 
 	local adrenalineRhythm = hg.organism.AdrenalineRhythm
-	local adrenalineHoldsRate = adrenalineRateTolerance >= adrenalineRhythm.rateHold
 
-	if not org.heartstop and not adrenalineHoldsRate and bloodNow < normalBloodVolume
-		and org.heartbeat >= terminalHeartRate - 10 and not restartCirculationActive then
+	if not org.heartstop and not org.fibrillation and not restartCirculationActive
+		and org.heartbeat >= hg.organism.HemorrhageHeart.guaranteedStopRate then
 		org.heartstop = true
 		org.terminalRhythm = "terminal_tachycardia"
-	elseif not org.heartstop and not adrenalineHoldsRate and org.heartbeat >= terminalHeartRate then
-		org.terminalRhythm = "terminal_tachycardia"
-		hg.organism.StartFibrillation(org)
 	end
 
 	if org.fibrillation then
@@ -198,8 +195,8 @@ function hg.organism.UpdateCardiacRhythm(owner, org, timeValue, s)
 		local vfElapsed = CurTime() - (org.fibrillationStart or CurTime())
 		local minVF = math.max(tonumber(cfg.HEMORRHAGE_VF_MIN_SECONDS) or 6, 1)
 		local noUsefulOutput = (org.cardiacOutput or 0) < 0.08
-		local vfLimit = 24 + adrenalineRateTolerance * adrenalineRhythm.arrestDelay - (org.despairHeart or 0) * 10
-		minVF = minVF + adrenalineRateTolerance * adrenalineRhythm.minArrestDelay
+		local vfLimit = 24 + adrenalineProtection * adrenalineRhythm.arrestDelay - (org.despairHeart or 0) * 10
+		minVF = minVF + adrenalineProtection * adrenalineRhythm.minArrestDelay
 		if vfElapsed >= vfLimit or (noUsefulOutput and vfElapsed >= minVF) then
 			org.heartstop = true
 			org.terminalRhythm = "ventricular_fibrillation"

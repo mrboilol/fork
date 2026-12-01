@@ -209,6 +209,15 @@ if CLIENT then
 			antialias = fontAntiAliasing
 		})
 
+		surface.CreateFont("zChatFontItalic", {
+			font = font,
+			size = ScreenScale(size),
+			extended = true,
+			weight = fontW,
+			italic = true,
+			antialias = fontAntiAliasing
+		})
+
 		surface.CreateFont("zChatFontSmall", {
 			font = font,
 			size = ScreenScale(4),

@@ -1382,9 +1382,9 @@ function PANEL:MergeRepeat(panel)
 	return previous
 end
 
-function PANEL:AddLine(elements, streaming, noPopup)
-	if not streaming and not noPopup and not self.bActive and hg.BigChatHidden and hg.BigChatHidden() and hg.PushChatPopup then
-		hg.PushChatPopup(elements)
+function PANEL:AddLine(elements, streaming, noPopup, italic)
+	if not streaming and not noPopup and not hg.SuppressChatPopup and not self.bActive and hg.BigChatHidden and hg.BigChatHidden() and hg.PushChatPopup then
+		hg.PushChatPopup(elements, italic)
 	end
 
 	local panel = self.history:Add("zChatMessage")
@@ -1425,7 +1425,7 @@ local popups = {}
 local POPUP_HOLD, POPUP_FADE, POPUP_MAX, POPUP_RISE = 1.8, 3.2, 8, 40
 local POPUP_LIFE = POPUP_HOLD + POPUP_FADE
 
-local function PushPopup(elements)
+local function PushPopup(elements, italic)
 	local segments, color = {}, color_white
 	for _, v in ipairs(elements) do
 		if type(v) == "IMaterial" then
@@ -1440,7 +1440,7 @@ local function PushPopup(elements)
 	end
 	if #segments == 0 then return end
 
-	popups[#popups + 1] = {segments = segments, born = CurTime()}
+	popups[#popups + 1] = {segments = segments, born = CurTime(), font = italic and "zChatFontItalic" or "zChatFont"}
 	while #popups > POPUP_MAX do table.remove(popups, 1) end
 end
 
@@ -1541,6 +1541,7 @@ local function DrawPopups(deathAlpha)
 			local y = baseY - lineHeight * 0.5 - (#popups - i) * lineHeight - progress * POPUP_RISE * scale
 
 			local total = 0
+			surface.SetFont(popup.font)
 			for _, segment in ipairs(popup.segments) do
 				total = total + surface.GetTextSize(segment[2])
 			end
@@ -1548,8 +1549,7 @@ local function DrawPopups(deathAlpha)
 			local x = right - total
 			for _, segment in ipairs(popup.segments) do
 				local color = segment[1]
-				draw.SimpleText(segment[2], "zChatFont", x + 1, y + 1, Color(0, 0, 0, alpha), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-				draw.SimpleText(segment[2], "zChatFont", x, y, Color(color.r, color.g, color.b, alpha), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+				draw.SimpleTextOutlined(segment[2], popup.font, x, y, Color(color.r, color.g, color.b, alpha), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER, 1, Color(0, 0, 0, alpha * 0.85))
 				x = x + surface.GetTextSize(segment[2])
 			end
 		end

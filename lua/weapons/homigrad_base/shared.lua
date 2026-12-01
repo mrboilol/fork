@@ -49,6 +49,7 @@ SWEP.shouldntDrawHolstered = false
 hg.weapons = hg.weapons or {}
 
 SWEP.ishgwep = true
+SWEP.UsePhysBullets = true
 
 SWEP.EyeSprayVel = Angle(0,0,0)
 
@@ -1294,9 +1295,9 @@ function SWEP:EmitShoot()
 	if GetGlobalBool("hg_shoot_tinnitus", false) and nearDist and !self.Supressor and !hadEarProtection then
 		local result = hook.Run("ZC_DisableShootTinnitus",lply,insideVal)
 		if !result then
-			lply.TinnitusFactor = (lply.TinnitusFactor or 0) + ( (self.Primary.Force * (self.NumBullet or 1) ) / 3) + insideVal
+			lply.TinnitusFactor = math.min((lply.TinnitusFactor or 0) + ( (self.Primary.Force * (self.NumBullet or 1) ) / 3) + insideVal, 300)
 			if lply.TinnitusFactor > 32 then
-				lply:AddTinnitus(lply.TinnitusFactor / 100)
+				lply:AddTinnitus(lply.TinnitusFactor / 100, false, false, true)
 			end
 		end
 	end

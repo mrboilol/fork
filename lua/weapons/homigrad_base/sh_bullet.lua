@@ -185,7 +185,81 @@ end
 local bulletHit
 local timer, util, math, IsValid, WorldToLocal, Vector, sound, EffectData, game = timer, util, math, IsValid, WorldToLocal, Vector, sound, EffectData, game
 local table_Copy = table.Copy
-local hg_bulletholes = CreateConVar("hg_bulletholes", "0", FCVAR_ARCHIVE + FCVAR_NOTIFY + FCVAR_REPLICATED, "Enable R6S bulletholes feature", 0, 1)
+local hg_bulletholes = CreateConVar("hg_bulletholes", "1", FCVAR_ARCHIVE + FCVAR_NOTIFY + FCVAR_REPLICATED, "Enable R6S bulletholes feature", 0, 1)
+
+if SERVER then
+	util.AddNetworkString("hg_bullethole_add")
+
+	local fleshMats = {
+		[MAT_FLESH] = true,
+		[MAT_BLOODYFLESH] = true,
+		[MAT_ALIENFLESH] = true,
+		[MAT_ANTLION] = true,
+	}
+
+	local function isHoleSurface(tr)
+		if tr.HitSky or fleshMats[tr.MatType] then return false end
+		if tr.HitWorld then return true end
+
+		local ent = tr.Entity
+		return IsValid(ent) and not (ent:IsPlayer() or ent:IsNPC() or ent:IsRagdoll() or ent.organism)
+	end
+
+	function hg.AddSeeThroughHole(entry, exit, diameter, numBullet)
+		if not hg_bulletholes:GetBool() or entry.Entity ~= exit.Entity or not isHoleSurface(entry) then return end
+
+		local ent = IsValid(entry.Entity) and entry.Entity or game.GetWorld()
+		local dir = entry.Normal
+		local size = (diameter or 7.62) / 25.4 * math.Rand(2, 4) * math.Rand(1, numBullet or 1)
+
+		local entryPos, entryDir = WorldToLocal(entry.HitPos, dir:Angle(), ent:GetPos(), ent:GetAngles())
+		local _, entryNormal = WorldToLocal(entry.HitPos, entry.HitNormal:Angle(), ent:GetPos(), ent:GetAngles())
+
+		for i = 1, #hg.bulletholes do
+			local other = hg.bulletholes[i]
+			if other[6] == ent and entryPos:IsEqualTol(other[1], size * 1.414) then return end
+		end
+
+		local dist = entry.HitPos:Distance(exit.HitPos)
+		local exitPos, exitDir = WorldToLocal(exit.HitPos, (-dir):Angle(), ent:GetPos(), ent:GetAngles())
+		local _, exitNormal = WorldToLocal(exit.HitPos, exit.HitNormal:Angle(), ent:GetPos(), ent:GetAngles())
+
+		if hgIsDoor(ent) then
+			for _, portal in ipairs(ents.FindByClass("func_areaportal")) do
+				if portal:GetInternalVariable("target") == ent:GetName() then
+					portal:SetKeyValue("target", "")
+					portal:Fire("Open")
+					break
+				end
+			end
+		end
+
+		local added = {
+			{entryPos, entryDir, dist, entryNormal, size, ent},
+			{exitPos, exitDir, dist, exitNormal, size, ent},
+		}
+
+		net.Start("hg_bullethole_add")
+		for i = 1, 2 do
+			local hole = added[i]
+			hg.bulletholes[#hg.bulletholes + 1] = hole
+			net.WriteVector(hole[1])
+			net.WriteAngle(hole[2])
+			net.WriteFloat(hole[3])
+			net.WriteAngle(hole[4])
+			net.WriteFloat(hole[5])
+			net.WriteEntity(hole[6])
+		end
+		net.Broadcast()
+
+		while #hg.bulletholes > 160 do
+			table.remove(hg.bulletholes, 1)
+		end
+
+		zb.net.globals.BulletHoles = hg.bulletholes
+	end
+end
+
 local knockbackMul, knockbackMin = 0.35, 25
 
 local function scaleBulletForce(force, pellets)
@@ -289,11 +363,7 @@ local function callbackBullet(self, tr, dmg, force, bullet, penetration)
 		end
 
 		if Penetrated then
-			if hit and HG_BulletHoles and HG_BulletHoles.Handles(hit) then
-				HG_BulletHoles.Emit(hit, dir, bullet.Diameter, bullet.KineticEnergy, HG_BulletHoles.FLAG_EXIT)
-			else
-				util.Decal("Impact.Concrete",SearchPos + dir*5, SearchPos - dir*15)
-			end
+			util.Decal("Impact.Concrete",SearchPos + dir*5, SearchPos - dir*15)
 			timer.Simple(0.15,function()
 				if effect[tr.MatType] then
 					local effectdata2 = EffectData()
@@ -361,57 +431,7 @@ local function callbackBullet(self, tr, dmg, force, bullet, penetration)
 			
 			self:FireLuaBullets( tBullet )
 
-			if hg_bulletholes:GetBool() then
-				local ent = IsValid(tr.Entity) and tr.Entity or Entity(0)
-								
-				local hitPos2, dir2 = WorldToLocal(hitPos, dir:Angle(), ent:GetPos(), ent:GetAngles())
-				local _, hitNormal2 = WorldToLocal(hitPos, hitNormal:Angle(), ent:GetPos(), ent:GetAngles())
-				
-				local size = bullet.Diameter / 25.4 * math.Rand(2, 4) * math.Rand(1, (self.NumBullet or 1))
-				local dontadd = false
-				for i = 1, #hg.bulletholes do
-					if hitPos2:IsEqualTol(hg.bulletholes[i][1], size * 1.414) then --sqrt of 2, cuz it's a square
-						local lerp = size / (hg.bulletholes[i][5] + size)
-						--hg.bulletholes[i][1] = LerpVector(lerp, hitPos2, hg.bulletholes[i][1])
-						--hg.bulletholes[i][5] = math.min(3, (size + hg.bulletholes[i][5]) * 0.9)
-						
-						if hg.bulletholes[i + 1] then
-							--hg.bulletholes[i + 1][5] = math.min(3, (size + hg.bulletholes[i + 1][5]) * 0.9)
-						end
-
-						dontadd = true
-						break
-					end
-				end
-				
-				if !dontadd then
-					local dist = hitPos:Distance(hit.HitPos)
-					table.insert(hg.bulletholes, {hitPos2, dir2, dist, hitNormal2, size, ent})
-					
-					local hitPos2, dir2 = WorldToLocal(hit.HitPos, (-dir):Angle(), ent:GetPos(), ent:GetAngles())
-					local _, hitNormal2 = WorldToLocal(hit.HitPos, hit.HitNormal:Angle(), ent:GetPos(), ent:GetAngles())
-					table.insert(hg.bulletholes, {hitPos2, dir2, dist, hitNormal2, size, ent})
-
-					if hgIsDoor(ent) then -- open the areaportal so it can be seen through
-						for i, enta in ipairs(ents.FindByClass("func_areaportal")) do
-							if enta:GetInternalVariable("target") == ent:GetName() then
-								enta:SetKeyValue("target", "")
-								enta:Fire("Open")
-								-- that door is now always "open"
-								-- fuck your optimisation mr mapping guy!!!
-								break
-							end
-						end
-					end
-
-					if #hg.bulletholes > 160 then
-						table.remove(hg.bulletholes, 1)
-						table.remove(hg.bulletholes, 1)
-					end
-				end
-
-				SetNetVar("BulletHoles", hg.bulletholes, nil, true)
-			end
+			if hit then hg.AddSeeThroughHole(tr, hit, bullet.Diameter, self.NumBullet) end
 
 			local tr = util.TraceLine( {
 				start = SearchPos + dir,
@@ -438,11 +458,7 @@ local function callbackBullet(self, tr, dmg, force, bullet, penetration)
 		end
 		--sound.Play("snd_jack_hmcd_ricochet_" .. math.random(1, 2) .. ".ogg", hitPos, 75, math.random(90, 110))
 		--sound.Play("weapons/arccw/ricochet0" .. math.random(1, 5) .. "_quiet.ogg", hitPos, 75, math.random(90, 110))
-		if HG_BulletHoles and HG_BulletHoles.Handles(tr) then
-			HG_BulletHoles.Emit(tr, dir, bullet.Diameter, bullet.KineticEnergy, HG_BulletHoles.FLAG_RICOCHET + HG_BulletHoles.FLAG_SCRAPE)
-		else
-			util.Decal("ManhackCut", tr.HitPos + tr.HitNormal, tr.HitPos - tr.HitNormal)
-		end
+		util.Decal("ManhackCut", tr.HitPos + tr.HitNormal, tr.HitPos - tr.HitNormal)
 		local NewVec = dir:Angle()
 		NewVec:RotateAroundAxis(hitNormal, 180)
 		NewVec = NewVec:Forward()

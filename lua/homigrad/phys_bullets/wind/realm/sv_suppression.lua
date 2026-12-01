@@ -1,3 +1,6 @@
+util.AddNetworkString("ZCity_WindDebug_Hit")
+util.AddNetworkString("ZCity_Wind_SuppressionForce")
+
 local ZW = ZCityWind
 local config = ZW.Config
 local distanceToLine = util.DistanceToLine
@@ -180,15 +183,8 @@ function ZW.SendServerSuppressionForBullet(bullet, startPos, endPos)
 
         if blocked then continue end
 
-        -- Cracks carry much farther than the tight radius that causes camera
-        -- kick and panic. Keep those two ranges independent so an audible
-        -- round at distance does not behave like it shaved the player's head.
         local soundOnly = dist > SUPPRESSION_RADIUS
 
-        -- A bullet can first become audible at long range and then enter the tight
-        -- suppression radius a moment later. Keep one distant crack and one close
-        -- fly-by event per listener instead of letting the distant event suppress
-        -- the much more important near-head crack/whizz.
         local playSound
         if soundOnly then
             playSound = not (playerState and playerState.audioDistant)
@@ -218,7 +214,6 @@ function ZW.SendServerSuppressionForBullet(bullet, startPos, endPos)
         end
         sentPlayers[ply] = playerState
 
-        -- Apply Z-City adrenaline and fear from nearby flying bullets
         local org = ply.organism
         if org and not org.otrub then
             if not soundOnly then SendSuppressionFlinch(ply, eyePos, closestPos) end
@@ -254,9 +249,6 @@ function ZW.SendServerSuppressionForBullet(bullet, startPos, endPos)
     end
 end
 
--- Native FireBullets weapons do not enter the physical-bullet Think hooks.
--- Feed their actual shot segment through the same closest-pass calculation so
--- suppression audio is not exclusive to the custom projectile implementation.
 hook.Add("PostEntityFireBullets", "ZCity_Wind_HitscanNearMissAudio", function(shooter, data)
     if not config.Suppression or not istable(data) then return end
     if not isvector(data.Src) or not isvector(data.Dir) then return end
@@ -280,8 +272,6 @@ hook.Add("PostEntityFireBullets", "ZCity_Wind_HitscanNearMissAudio", function(sh
     ZW.SendServerSuppressionForBullet(synthetic, data.Src, endPos)
 end)
 
--- A hit is suppression too. Physical bullets may die during their impact tick,
--- so send this from damage dispatch rather than relying on a later path hook.
 hook.Add("EntityTakeDamage", "ZCity_Wind_BulletHitSuppression", function(ent, dmgInfo)
 	if not config.Suppression or not dmgInfo:IsDamageType(DMG_BULLET + DMG_BUCKSHOT) then return end
 
@@ -430,33 +420,34 @@ timer.Create("ZCity_Wind_FlyingThreats", 0.1, 0, function()
     end
 end)
 
-function ZW.RegisterServerSuppressionBridge()
-    local plugin = hg and hg.PhysBullet
-    if not plugin then return false end
-    if plugin._ZCityWindServerSuppressionBridgeRegistered then
-        SetGlobalBool("ZCity_Wind_ServerSuppressionAudio", true)
-        return true
+hook.Add("HG.Plugin.List[PhysBullet].Hooks[BulletPreThink]", "ZCity_Wind_ServerSuppressionBridge_Pre", function(bullet)
+    if not config.Suppression or not bullet.Pos then return end
+    bullet._ZCityWindServerSuppressionLastPos = Vector(bullet.Pos)
+end)
+
+hook.Add("HG.Plugin.List[PhysBullet].Hooks[BulletPostThink]", "ZCity_Wind_ServerSuppressionBridge_Post", function(bullet)
+    if not config.Suppression then return end
+    ZW.SendServerSuppressionForBullet(bullet, bullet._ZCityWindServerSuppressionLastPos, bullet.Pos)
+end)
+
+hook.Add("HG.Plugin.List[PhysBullet].Hooks[BulletRemoved]", "ZCity_Wind_BulletRemoved_Server", function(bullet)
+    if config.Debug then
+        MsgC(ZW.Colors.Magenta, "[Z-City Wind] Server bullet removed! Key=" .. tostring(bullet.Key) .. " Pos=" .. tostring(bullet.Pos) .. " CreationTime=" .. tostring(bullet.CreationTime) .. "\n")
     end
 
-    local pluginID = plugin.ID or "PhysBullet"
-    local preEventName = "HG.Plugin.List[" .. pluginID .. "].Hooks[BulletPreThink]"
-    local postEventName = "HG.Plugin.List[" .. pluginID .. "].Hooks[BulletPostThink]"
+    ZW.SendServerSuppressionForBullet(bullet, bullet._ZCityWindServerSuppressionLastPos, bullet.Pos)
 
-    hook.Add(preEventName, "ZCity_Wind_ServerSuppressionBridge_Pre", function(bullet)
-        if not config.Suppression then return end
-        if not bullet or not bullet.Pos then return end
-        bullet._ZCityWindServerSuppressionLastPos = Vector(bullet.Pos)
-    end)
+    if config.Debug and bullet.CreationTime ~= CurTime() then
+        net.Start("ZCity_WindDebug_Hit")
+            net.WriteVector(bullet.Pos)
+            net.WriteFloat(bullet.CreationTime)
+        net.Broadcast()
+    end
+end)
 
-    hook.Add(postEventName, "ZCity_Wind_ServerSuppressionBridge_Post", function(bullet)
-        if not config.Suppression then return end
-        if not bullet then return end
-
-        ZW.SendServerSuppressionForBullet(bullet, bullet._ZCityWindServerSuppressionLastPos, bullet.Pos)
-    end)
-
-    plugin._ZCityWindServerSuppressionBridgeRegistered = true
+local function PublishSuppressionAudio()
     SetGlobalBool("ZCity_Wind_ServerSuppressionAudio", true)
-    MsgC(ZW.Colors.Magenta, "[Z-City Wind] Physical bullet server suppression fallback registered successfully!\n")
-    return true
 end
+
+hook.Add("InitPostEntity", "ZCity_Wind_ServerSuppressionAudio", PublishSuppressionAudio)
+PublishSuppressionAudio()

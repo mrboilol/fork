@@ -367,7 +367,6 @@ coldMat = Material("effects/shaders/zb_colda")
 grainMat = Material("effects/shaders/zb_grain2")
 heatMat = Material("effects/shaders/zb_heat")
 chromaticMat = Material("effects/shaders/merc_chromaticaberration")
-blindMat = Material("effects/shaders/zb_blind")
 zombMat = grainMat -- Material("effects/shaders/zb_zomb")
 
 local depressionState = {
@@ -1423,6 +1422,7 @@ function hg.DrawO2Vignette(org)
 	render.DrawScreenQuad()
 
 	drawO2GrainCenter(org.otrub and 0.35 or 0.6, o2Severity)
+	return o2Severity
 end
 
 drawFinalVitalsVignettes = function()
@@ -1581,8 +1581,10 @@ drawFinalVitalsVignettes = function()
 		DrawColorModify(collapseColor)
 	end
 
+	local blinkDarkness = 0
 	if wholeScreenBlink and blink > 0.005 and engulf > 0.35 then
 		local criticalBlink = math.Clamp((blinkSeverity - 0.68) / 0.32, 0, 1)
+		blinkDarkness = math.Clamp(blink * Lerp(criticalBlink, 120, 245), 0, 245) / 255
 		surface.SetDrawColor(3, 4, 5, math.Clamp(blink * Lerp(criticalBlink, 120, 245), 0, 245))
 		surface.DrawRect(0, 0, ScrW(), ScrH())
 		surface.SetDrawColor(255, 255, 255, 255)
@@ -1613,9 +1615,11 @@ drawFinalVitalsVignettes = function()
 		or 0
 	painThresholdIntensityLerp = LerpFT(painLayerFadeLerp, painThresholdIntensityLerp or 1, 1 + excruciatingBlend * painEffectIntensity)
 
+	local painDarkness = 0
 	if PainLerp > 0.001 or (org.pain or 0) > 5 or org.otrub then
 		local pain = (PainLerp + getPainPulse(org)) * painThresholdIntensityLerp
 		local painVignette = math.Clamp(pain / 40 + math.max((shockLerp or 0) - 5, 0) / 6, 0, 5)
+		painDarkness = scaleVignette(painVignette) / 5
 		render.UpdateScreenEffectTexture()
 		vignetteMat:SetFloat("$c2_x", CurTime() + 10000)
 		vignetteMat:SetFloat("$c0_z", scaleVignette(painVignette))
@@ -1642,7 +1646,20 @@ drawFinalVitalsVignettes = function()
 		end
 	end
 
-	if hg.O2VignetteOrg then hg.DrawO2Vignette(hg.O2VignetteOrg) end
+	local o2Darkness = hg.O2VignetteOrg and hg.DrawO2Vignette(hg.O2VignetteOrg) or 0
+
+	if not org.otrub then
+		hg.DrawBlindOutlines(math.max(
+			consciousnessBlackout,
+			lowConsciousnessDarkness,
+			blinkDarkness,
+			painDarkness,
+			o2Darkness,
+			scaleVignette(shockVignetteLerp) / 4.25,
+			math.Clamp(((tonumber(org.brainOccipital) or 0) - 0.6) / 0.4, 0, 1) * 0.82,
+			(amtflashed or 0) - 0.1
+		))
+	end
 end
 end
 
@@ -1835,15 +1852,7 @@ hook.Add("Post Post Processing", "ItHurts", function()
 	if blindness ~= nil or amtflashed >= 0.8 then
 		local eyesmode = amtflashed >= 0.8 and 0 or (blindness ~= nil and math.Round(blindness) or 0)
 
-		render.UpdateScreenEffectTexture()
-		render.UpdateFullScreenDepthTexture()
-
-		blindMat:SetFloat("$c0_x", 5)
-		blindMat:SetFloat("$c0_y", CurTime())
-		blindMat:SetFloat("$c0_z", eyesmode)
-
-		render.SetMaterial(blindMat)
-		render.DrawScreenQuad()
+		hg.DrawBlindEyes(eyesmode)
 	end
 
 	local painMode = getServerSoundMode("hg_painsound", 6)

@@ -56,6 +56,41 @@ function MB.Get(id)
 	return definitions[id]
 end
 
+MB.SensationStops = {0.05, 0.3, 0.55, 0.8}
+
+local function strongestCause(causes, ply, org)
+	local best, hint = 0, nil
+	for _, cause in ipairs(causes) do
+		local score = cause[1](org, ply)
+		if score > best then best, hint = score, cause[2] end
+	end
+	return math.min(best, 1), hint
+end
+
+function MB.Sensation(id, definition)
+	local causes = definition.causes
+	local stops = definition.stops or MB.SensationStops
+
+	MB.Define(id, {
+		position = definition.position,
+		mood = definition.mood,
+		active = function(ply, org)
+			if org.otrub then return end
+			local score = strongestCause(causes, ply, org)
+			for level = 4, 1, -1 do
+				if score >= stops[level] then return level end
+			end
+		end,
+		name = {unchipped = definition.name, chipped = false, simplehealth = false},
+		description = {
+			unchipped = function(_, _, ply, org)
+				local _, hint = strongestCause(causes, ply, org)
+				return hint
+			end,
+		},
+	})
+end
+
 function MB.GetVariant(ply, org)
 	if org.simpleMode or hg.SimpleHealth and hg.SimpleHealth.ConVar and hg.SimpleHealth.ConVar:GetInt() > 0 then return "simplehealth" end
 	if ply:GetNWBool("hg_chipped") then return "chipped" end

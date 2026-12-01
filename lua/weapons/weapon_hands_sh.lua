@@ -1580,19 +1580,19 @@ function SWEP:ApplyForce()
 						//org.explosionwounds = 0
 
 						if org.bulletwounds > 0 then
-							ply:ChatPrint("You notice "..org.bulletwounds.." bullet wounds on this body.")
+							ply:ChatPrint("Bullet wounds on this body: "..org.bulletwounds..".")
 						end
 
 						if org.stabwounds > 0 then
-							ply:ChatPrint("You notice "..org.stabwounds.." stab wounds on this body.")//28 STAB WOUNDS. YOU WOULDNT LEAVE HIM A CHANCE, HUH?
+							ply:ChatPrint("Stab wounds on this body: "..org.stabwounds..".")//28 STAB WOUNDS. YOU WOULDNT LEAVE HIM A CHANCE, HUH?
 						end
 
 						if org.slashwounds > 0 then
-							ply:ChatPrint("You notice "..org.slashwounds.." slashes on this body.")
+							ply:ChatPrint("Slash wounds on this body: "..org.slashwounds..".")
 						end
 
 						if org.bruises > 0 then
-							ply:ChatPrint("You notice "..org.bruises.." bruises on this body.")
+							ply:ChatPrint("Bruises on this body: "..org.bruises..".")
 						end
 
 						if org.burns > 0 then
@@ -1602,6 +1602,8 @@ function SWEP:ApplyForce()
 						if org.explosionwounds > 0 then
 							ply:ChatPrint("The body appears to have blast trauma.")
 						end
+
+						if SERVER and hg.ChatLog and hg.ChatLog.SendCheck then hg.ChatLog.SendCheck(ply, self.CarryEnt, true, false, bone == "ValveBiped.Bip01_Head1") end
 
 						if (bone == "ValveBiped.Bip01_Head1") then
 							if (org.o2.curregen == 0 or not org.alive or org.holdingbreath) then

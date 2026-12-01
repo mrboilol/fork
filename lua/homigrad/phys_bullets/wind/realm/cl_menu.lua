@@ -5,14 +5,12 @@ hook.Add("PopulateToolMenu", "ZCityWindMenu", function()
     spawnmenu.AddToolMenuOption("Utilities", "Z-City Ballistics", "ZCityWindSettings", "Ballistics & Wind Settings", "", "", function(panel)
         panel:ClearControls()
 
-        -- Title
         local title = panel:Help("Z-City Realistic Ballistics & Wind Simulation")
         title:SetFont("DermaDefaultBold")
         panel:Help("Configure physical bullets, wind deflection forces, and barometric atmosphere conditions.")
 
         local isAdmin = LocalPlayer():IsAdmin()
 
-        -- CLIENT SETTINGS
         local clientGroup = panel:Help("\n--- CLIENT / VISUAL SETTINGS ---")
         clientGroup:SetFont("DermaDefaultBold")
         clientGroup:SetTextColor(Color(0, 128, 255))
@@ -20,7 +18,6 @@ hook.Add("PopulateToolMenu", "ZCityWindMenu", function()
         local dbgDraw = panel:CheckBox("Draw Bullet Trajectories & Hits", "cl_zcity_wind_debug_draw")
         panel:ControlHelp("Draws the flight path of your bullets and marks client/server hit locations. Useful for debugging.")
 
-        -- SERVER SETTINGS
         local serverGroup = panel:Help("\n--- SERVER SETTINGS (ADMIN ONLY) ---")
         serverGroup:SetFont("DermaDefaultBold")
         if isAdmin then
@@ -34,19 +31,10 @@ hook.Add("PopulateToolMenu", "ZCityWindMenu", function()
         windMul:SetEnabled(isAdmin)
         panel:ControlHelp("Multiplies the wind force applied to physical bullets. Set to 0 to disable wind deflection.")
 
-        local replaceZC = panel:CheckBox("Enable Wind on Z-City Weapons", "sv_zcity_wind_replace_zcity_bullets")
-        replaceZC:SetEnabled(isAdmin)
-        panel:ControlHelp("Enables physical, wind-affected bullets on native Z-City and Homigrad weapon bases.")
-
-        local replaceSB = panel:CheckBox("Enable Wind on Sandbox Weapons", "sv_zcity_wind_replace_sandbox_bullets")
-        replaceSB:SetEnabled(isAdmin)
-        panel:ControlHelp("Converts standard GMod weapon trace bullets (HL2, CSS, etc.) into physical wind-affected bullets.")
-
         local suppress = panel:CheckBox("Enable Near-Miss Suppression Effects", "sv_zcity_wind_suppression")
         suppress:SetEnabled(isAdmin)
         panel:ControlHelp("Applies screen shake and suppression overlay to players when high-velocity bullets fly near their head.")
 
-        -- ATMOSPHERE SETTINGS
         local atmosGroup = panel:Help("\n--- ATMOSPHERIC PHYSICS (ADMIN ONLY) ---")
         atmosGroup:SetFont("DermaDefaultBold")
         atmosGroup:SetTextColor(isAdmin and Color(210, 180, 0) or Color(150, 150, 150))
@@ -63,12 +51,10 @@ hook.Add("PopulateToolMenu", "ZCityWindMenu", function()
         btnCalibrate:SetEnabled(isAdmin)
         panel:ControlHelp("Traces down from your current position to detect the exact ground level and saves it as the 0m baseline for this map.")
 
-        -- DEBUG LOGS
         local debugToggle = panel:CheckBox("Enable Server Console Telemetry", "sv_zcity_wind_debug")
         debugToggle:SetEnabled(isAdmin)
         panel:ControlHelp("Prints detailed tick-by-tick ballistics data (velocity, coordinates, humidity, temp, drag) to the server console.")
 
-        -- WIND OVERRIDES
         local overrideGroup = panel:Help("\n--- WIND OVERRIDES (ADMIN ONLY) ---")
         overrideGroup:SetFont("DermaDefaultBold")
         overrideGroup:SetTextColor(isAdmin and Color(210, 100, 0) or Color(150, 150, 150))

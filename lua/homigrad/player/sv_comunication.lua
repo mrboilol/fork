@@ -43,14 +43,6 @@ end)
 
 local plymeta = FindMetaTable("Player")
 
-function plymeta:AddTinnitus(time, needSound)
-	needSound = needSound or false
-	net.Start("send_tinnitus")
-		net.WriteFloat(time)
-		net.WriteBool(needSound)
-	net.Send(self)
-end
-
 function plymeta:AddCustomTinnitus(soundFile)
 	net.Start("send_custom_tinnitus")
 		net.WriteString(soundFile)

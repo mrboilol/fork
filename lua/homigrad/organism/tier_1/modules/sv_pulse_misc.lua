@@ -66,7 +66,9 @@ local hypertensionCrisisThoughts = {
 
 function hg.organism.UpdateCirculatoryEffects(owner, org, timeValue, o2Value, arrhythmiaComplication)
 	local totalAdrenaline = (org.adrenaline or 0) + (org.noradrenaline or 0)
-	local adrenalineStabilizer = totalAdrenaline > 0.8
+	local starvation = org.coronaryStarvation or 0
+	local adrenalineStabilizer = totalAdrenaline > 0.8 and starvation < 0.15
+	local starvationIschemia = starvation * hg.organism.HemorrhageHeart.starvationIschemia
 
 	local hasAntiIschemia = (org.tranexamic_acid or 0) > 0 or (org.thiamine or 0) > 0
 
@@ -82,7 +84,7 @@ function hg.organism.UpdateCirculatoryEffects(owner, org, timeValue, o2Value, ar
 
 		local decayRate = (adrenalineStabilizer or hasAntiIschemia) and timeValue / 4 or timeValue / 10
 		decayRate = decayRate * (1 - math.Clamp(arrhythmiaComplication * 0.9, 0, 0.9))
-		org.ischemia = math.max(org.ischemia - decayRate, 0)
+		org.ischemia = math.max(org.ischemia - decayRate, math.min(org.ischemia, starvationIschemia))
 	end
 
 	if org.hypotension > 0.55 then

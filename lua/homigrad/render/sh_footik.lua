@@ -1257,6 +1257,14 @@ end
 
 local function footIK(ent, ply)
 	if not ply:IsPlayer() or not IKFoot.GetFloat then return end
+	if not IKFoot.Enabled() then
+		if ply.hg_FootIK or ply.hg_Body then
+			IKFoot.HardReset(ply)
+			ply.hg_Body = nil
+		end
+
+		return
+	end
 	if CLIENT and ent ~= ply or hardBlocked(ply) then
 		ply.hg_FootIK = nil
 		ply.hg_Body = nil
@@ -1323,6 +1331,11 @@ end
 local headBoneCache = {}
 
 function hg.FootIK(ent, ply)
+	if not IKFoot.Enabled or not IKFoot.Enabled() then
+		ply.hg_IKHeadOffset = nil
+
+		return footIK(ent, ply)
+	end
 	if SERVER or ent ~= ply or ply.hg_IKHeadFrame == FrameNumber() then return footIK(ent, ply) end
 
 	local model = ply:GetModel()
@@ -1371,7 +1384,7 @@ function IKFoot.HardReset(ply)
 end
 
 function hg.CaptureIKPose(ent)
-	if not CLIENT or not ent:IsPlayer() then return end
+	if not CLIENT or not ent:IsPlayer() or not IKFoot.Enabled() then return end
 	local matrices = {}
 	for bone = 0, ent:GetBoneCount() - 1 do
 		local matrix = ent:GetBoneMatrix(bone)
@@ -1433,7 +1446,7 @@ local function updateServerPose(ply)
 	if ply.SetupBones then ply:SetupBones() end
 	pose = setmetatable({ply = ply, frame = FrameNumber(), origin = origin, model = ply:GetModel(), matrices = {}, applied = {}, edits = {}}, serverPose)
 	ply.hg_IKPose = pose
-	hg.FootIK(pose, ply)
+	if IKFoot.Enabled() then hg.FootIK(pose, ply) end
 	return pose
 end
 
@@ -1463,6 +1476,13 @@ end
 if SERVER then
 	hook.Add("Tick", "HGFootIKPose", function()
 		if not IKFoot.GetFloat or not hg.GaitStepRate then return end
+		if not IKFoot.Enabled() then
+			for _, ply in player.Iterator() do
+				if ply.hg_FootIK or ply.hg_Body or ply.hg_IKPelvisOffset ~= 0 then IKFoot.HardReset(ply) end
+			end
+
+			return
+		end
 		for _, ply in player.Iterator() do
 			if ply:Alive() then updateServerPose(ply) else IKFoot.HardReset(ply) end
 		end

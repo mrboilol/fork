@@ -41,13 +41,13 @@ local function decalBlood(pos, normal, trace, part, quiet)
 
 	local count
 	if trace.HitWorld and normal.z >= floorZ then
-		count = not ZCBlood.LandDrop(pos, part.volume or 1, owner) and 1
+		count = not ZCBlood.LandDrop(pos, part.volume or 1, owner, artery) and 1
 	else
 		count = stackLayer(pos)
 	end
 
 	if count and count < maxSpotLayers then
-		local tier = math.Clamp(artery and count or count + math_random(0, 2), 1, 5)
+		local tier = math.Clamp(count + math_random(artery and 1 or 0, 2), 1, 5)
 		util.Decal((artery and "Arterial.Blood2" or "Normal.Blood2") .. tier, pos + normal, pos - normal, owner)
 	end
 

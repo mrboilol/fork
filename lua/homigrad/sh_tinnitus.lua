@@ -33,27 +33,41 @@ if CLIENT then
     local tinnitusExposure = 0
     local lastTinnitusThink = CurTime()
 
-    local function AddTinnitus(time, needSound, brainDamage)
+    local stackCap = 90
+    local burstWindow = 0.25
+    local burstStart, burstBase, burstAdd = 0, 0, 0
+
+    local function AddTinnitus(time, brainDamage, noStack)
         local lply = LocalPlayer()
         if not IsValid(lply) then return end
-        lply.tinnitus = math.max(lply.tinnitus or 0, CurTime() + time * 2.25)
+        local now = CurTime()
+        local current = math.max((lply.tinnitus or 0) - now, 0)
+        local added = math.max(time, 0) * 2.25
+        local total = math.max(current, added)
+
+        if not noStack then
+            if current <= 0 or math.abs(now - burstStart) > burstWindow then
+                burstStart, burstBase, burstAdd = now, current, 0
+            end
+
+            burstAdd = math.max(burstAdd, added)
+            total = math.max(total, math.min(burstBase + burstAdd, stackCap))
+        end
+
+        lply.tinnitus = now + total
         lply.tinnitusBrainDamage = brainDamage or false
         lply:SetDSP(32)
-        if needSound then
-            -- intentionally empty; sound is handled by callers
-        end
     end
 
-    function plymeta:AddTinnitus(time, needSound, brainDamage)
-        needSound = needSound or false
-        AddTinnitus(time, needSound, brainDamage)
+    function plymeta:AddTinnitus(time, needSound, brainDamage, noStack)
+        AddTinnitus(time, brainDamage, noStack)
     end
 
     net.Receive("send_tinnitus", function()
         local time = net.ReadFloat()
-        local bool = net.ReadBool()
+        net.ReadBool()
         local brainDamage = net.ReadBool()
-        AddTinnitus(time, bool, brainDamage)
+        AddTinnitus(time, brainDamage)
     end)
 
     net.Receive("send_custom_tinnitus", function()

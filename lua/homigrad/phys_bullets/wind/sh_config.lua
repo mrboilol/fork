@@ -24,8 +24,6 @@ local config = ZW.Config
 
 cvarsTable.WindMultiplier = CreateConVar("sv_zcity_wind_multiplier", "1.0", flags, "Wind deflection multiplier for bullets.")
 cvarsTable.Debug = CreateConVar("sv_zcity_wind_debug", "0", flags, "Toggle console debug prints for bullet wind simulation.")
-cvarsTable.ReplaceZCityBullets = CreateConVar("sv_zcity_wind_replace_zcity_bullets", "1", flags, "Enable physical bullets for Z-City/Homigrad weapons through the weapon base, without replacing EntityFireBullets globally.")
-cvarsTable.ReplaceSandboxBullets = CreateConVar("sv_zcity_wind_replace_sandbox_bullets", "1", flags, "Replace Sandbox default FireBullets with physical bullets so wind can affect them.")
 cvarsTable.Suppression = CreateConVar("sv_zcity_wind_suppression", "1", flags, "Enable lightweight near-miss suppression effects for physical bullets.")
 cvarsTable.MapSeaLevelZ = CreateConVar("sv_zcity_wind_sea_level", "0", bit.bor(FCVAR_REPLICATED), "The absolute world Z coordinate of the map's sea level (baseline ground level).")
 cvarsTable.AtmosphereEnabled = CreateConVar("sv_zcity_wind_atmosphere", "1", flags, "Toggle realistic atmospheric parameters (altitude, temperature, pressure, humidity) influencing bullet drag.")
@@ -52,8 +50,6 @@ end
 
 CacheFloat("WindMultiplier", cvarsTable.WindMultiplier, 1)
 CacheBool("Debug", cvarsTable.Debug)
-CacheBool("ReplaceZCityBullets", cvarsTable.ReplaceZCityBullets)
-CacheBool("ReplaceSandboxBullets", cvarsTable.ReplaceSandboxBullets)
 CacheBool("Suppression", cvarsTable.Suppression)
 CacheFloat("MapSeaLevelZ", cvarsTable.MapSeaLevelZ, 0)
 CacheBool("AtmosphereEnabled", cvarsTable.AtmosphereEnabled)
