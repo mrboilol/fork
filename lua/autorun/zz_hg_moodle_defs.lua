@@ -297,8 +297,8 @@ Define("bleeding", {
 	},
 	description = {
 		"You are losing a little blood.",
-		"You are bleeding steadily. Bandage the wound.",
-		"You are losing blood fast. Stop it now.",
+		"You are bleeding steadily.",
+		"You are losing blood fast.",
 		"Blood is pouring out. You will die without help.",
 	},
 })
@@ -660,7 +660,7 @@ Define("burning", {
 		if count > 0 then return math.Clamp(count, 1, 4), count end
 	end,
 	name = "On Fire",
-	description = "You are burning. Put the fire out.",
+	description = "STOP READING THIS AND PUT THE FIRE OUT",
 })
 
 Define("fracture", {
@@ -689,7 +689,7 @@ Define("fracture", {
 	description = function(_, _, _, org)
 		local broken = limbBreaks(org)
 		if #broken == 0 and not isAxialBreak(org) then return "A bone is cracked but not broken through. Straining it will snap it." end
-		return "Broken bones make moving painful. Splint the limb."
+		return "One or more bones are broken."
 	end,
 })
 
@@ -737,7 +737,7 @@ Define("spine_break", {
 		if spine1 >= 0.95 or spine2 >= 0.95 or spine3 >= 0.95 then return (spine2 >= 0.95 or spine3 >= 0.95) and 4 or 3 end
 	end,
 	name = {chipped = "Spinal Fracture", all = "Broken Back"},
-	description = "Your spine is broken. Moving makes it worse.",
+	description = "Your spine is broken.",
 })
 
 Define("organ_damage", {
@@ -782,7 +782,7 @@ Define("internal_bleed", {
 		unchipped = {"Aching Inside", "Bruised Inside", "Swelling Inside", "Bleeding Inside"},
 		simplehealth = false,
 	},
-	description = "You are bleeding inside. Only a surgeon can stop it.",
+	description = "You are bleeding inside.",
 })
 
 Define("weakness", {
@@ -965,8 +965,8 @@ Define("analgesia", {
 		return ({"Numbed", "Pain Relief", "Heavy Pain Relief", "Deep Pain Relief"})[level]
 	end,
 	description = function(_, _, _, org)
-		if select(2, analgesiaState(org)) == "bad" then return "The medication is too much for your body." end
-		return "Medication is dulling your pain."
+		if select(2, analgesiaState(org)) == "bad" then return "You are overdosing on opioids." end
+		return "You are on opioids."
 	end,
 })
 
@@ -995,7 +995,7 @@ Define("adrenaline", {
 		if level > 0 then return level, math.Round(adrenaline, 1) end
 	end,
 	name = {"Alert", "Adrenaline", "Adrenaline Rush", "Adrenaline Overload"},
-	description = "Adrenaline is sharpening you and numbing the pain.",
+	description = "Adrenaline is numbing your pain for now.",
 })
 
 Define("zerlked", {
@@ -1168,17 +1168,6 @@ Define("immobilization", {
 	description = "Your injuries are keeping you from moving freely.",
 })
 
-Define("splinted", {
-	position = 67.5,
-	mood = "good",
-	active = function(ply)
-		local count = countEntries(ply:GetNetVar("Splints", {}))
-		if count > 0 then return math.min(count, 4), count end
-	end,
-	name = "Splinted",
-	description = "A splint is holding the broken limb in place while it heals.",
-})
-
 Define("lactate", {
 	position = 58.5,
 	active = function(_, org)
@@ -1205,7 +1194,7 @@ Define("simple_countdown", {
 		if state and state.countdownEnd and state.countdownEnd > CurTime() then return 4, math.ceil(state.countdownEnd - CurTime()) .. "s" end
 	end,
 	name = {simplehealth = "Dying"},
-	description = "Your death countdown is running. Get help now.",
+	description = "boi ur cooked",
 })
 
 Define("simple_toxin", {
@@ -1253,12 +1242,12 @@ end
 
 clinical("arterial_bleed", 10.1, rising("arterialBleed", {0.05, 2, 6, 12}, " ml/s"),
 	{"Minor Arterial Hemorrhage", "Arterial Hemorrhage", "Severe Arterial Hemorrhage", "Massive Arterial Hemorrhage"},
-	"An artery is open. Pressure or a tourniquet is needed now.")
+	"One or more of your arteries is open.")
 
 clinical("aortic_injury", 10.2, function(_, org)
 	local aorta = num(org, "aorta")
 	if aorta > 0 then return aorta >= 1 and 4 or 3, pct(math.min(aorta, 1)) end
-end, {[3] = "Aortic Injury", [4] = "Aortic Rupture"}, "Your aorta is torn. Only surgery can fix it.")
+end, {[3] = "Aortic Injury", [4] = "Aortic Rupture"}, "Your aorta is torn.")
 
 clinical("tissue_perfusion", 12.5, falling("perfusion", 1, {0.75, 0.55, 0.35, 0.15}),
 	{"Reduced Perfusion", "Hypoperfusion", "Severe Hypoperfusion", "Perfusion Failure"},
@@ -1468,6 +1457,7 @@ local icons = {
 	rage = "anger",
 	bleeding = staged("bleeding", "bigbleed"),
 	arterial_bleed = "artery",
+	internal_bleed = "internalbleeding",
 	hypovolemia = staged("anemic", "reallyanemic"),
 	shock = staged("shock", "supershock"),
 	tissue_perfusion = "lowperfusion",
