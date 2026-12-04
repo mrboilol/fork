@@ -416,11 +416,6 @@ function SWEP:PrimaryShootPre()
 			net.WriteInt(ammoTypes[self.Primary.Ammo], 4)
 		net.Broadcast()
 	end
-	local ply = self:GetOwner()
-	if SERVER and self:GetChamber() != "Nothing" and ply.suiciding then
-		ply:AddNaturalAdrenaline(1.5)
-		ply.organism.fearadd = ply.organism.fearadd + 0.5
-	end
 end
 
 function SWEP:CanPrimaryAttack()

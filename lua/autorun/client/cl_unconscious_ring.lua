@@ -139,8 +139,8 @@ local AWAKE_GIVEUP_DELAY = 4
 local awakeGiveUpStart
 local awakeGiveUpAlpha = 0
 
-local function GetSuicideBinding()
-    local binding = input.LookupBinding and input.LookupBinding("suicide") or nil
+local function GetGiveUpBinding()
+    local binding = input.LookupBinding and input.LookupBinding("giveup") or nil
     return binding and binding ~= "" and string.upper(binding) or "K"
 end
 
@@ -1242,7 +1242,7 @@ hook.Add("HUDPaint", "DrawUnconsciousRing", function()
     awakeGiveUpAlpha = SmoothAlpha(awakeGiveUpAlpha, showAwakeGiveUp and 1 or 0, showAwakeGiveUp and 1.5 or 6)
     if awakeGiveUpAlpha > 0.01 then
         draw.SimpleTextOutlined(
-            "Press " .. GetSuicideBinding() .. " to give up.",
+            "Press " .. GetGiveUpBinding() .. " to give up.",
             "HomigradFontTypewriterSmall",
             ScrW() * 0.5,
             math.max(ScrH() * 0.1, ScreenScaleH(20)) + ScreenScaleH(4),
@@ -1291,7 +1291,7 @@ hook.Add("HUDPaint", "DrawUnconsciousRing", function()
         local promptColor = Color(225, 225, 225, 70 * fade)
 
         draw.SimpleTextOutlined(
-            "Press " .. GetSuicideBinding() .. " to give up.",
+            "Press " .. GetGiveUpBinding() .. " to give up.",
             "HomigradFontTypewriterSmall",
             incapPromptX,
             incapPromptY + ScreenScaleH(4),

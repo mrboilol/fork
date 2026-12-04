@@ -1648,7 +1648,7 @@ hook.Add("PlayerDeath", "HMCD_PlayerDeath", function(ply, inflictor, attacker)
 			if not biggest_attacker or not IsValid(ply) then return end
 			
 			if biggest_attacker == ply:Name() then
-				ply:ChatPrint("You suicided.")
+				ply:ChatPrint("You died.")
 			elseif not biggest_attacker then
 				ply:ChatPrint("You have died.")
 			else

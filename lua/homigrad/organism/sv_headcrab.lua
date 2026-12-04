@@ -106,9 +106,6 @@ function PLAYER:StartHeadcrabRemovalAttempt()
 	if not org or not org.headcrabAttached or (self.headcrabRemovalAttemptUntil or 0) > CurTime() then return false end
 
 	self.headcrabRemovalAttemptUntil = CurTime() + 3
-	self.suiciding = false
-	self.startsuicide = nil
-	self:SetNWBool("suiciding", false)
 	self:DoAnimationEvent(PLAYERANIMEVENT_ATTACK_PRIMARY)
 	self:SetAnimation(PLAYER_ATTACK1)
 	self:EmitSound("npc/headcrab/attack1.wav", 48, math.random(85, 95), 0.3)

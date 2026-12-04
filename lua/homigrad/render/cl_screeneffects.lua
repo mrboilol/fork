@@ -10,12 +10,6 @@ local function DrawSunEffect()
 	DrawSunbeams(0.1, 0.15 * dot * sun.obstruction, 0.1, scrpos.x / ScrW(), scrpos.y / ScrH())
 end
 
-surface.CreateFont("ZCity_Suicide_Text", {
-	font = "Mx437 IBM PS/55 re.",
-	size = ScreenScaleH(20),
-	weight = 700,
-	antialias = true
-})
 hg.postprocess = hg.postprocess or {}
 local postprs = hg.postprocess
 postprs.addtiveLayer = {
@@ -612,8 +606,6 @@ AnalgesiaLerp = 0
 assimilatedLerp = 0
 tempLerp = 36.6
 headtraumaSaturation = 0
-suicideLerp = 0
-suicideViewAng = Angle()
 show_image_time = 0
 show_some_images_time = 0
 lobotomy_index = 0
@@ -1166,7 +1158,6 @@ local function stopthings()
 		EndStation = nil
 	end
 
-	suicideLerp = 0
 
 end
 
@@ -2634,11 +2625,13 @@ hook.Add("Post Post Processing", "ItHurts", function()
 	end
 	local bleedDyingBlood = org.blood or 5000
 	local bleedDyingSeverity = (bleedDyingBlood < 4000 and (org.bleed or 0) > 0) and math.Clamp((3500 - bleedDyingBlood) / 3500, 0, 1) or 0
-	if O2Lerp > 1 or incapacitated or bleedDyingSeverity > 0 then
+	local simpleDying = hg.SimpleHealth.GetDyingAudioTarget(org)
+	if O2Lerp > 1 or incapacitated or bleedDyingSeverity > 0 or simpleDying > 0 then
 		o2 = O2Lerp
 
-		if (o2 > 1 or bleedDyingSeverity > 0) and not org.otrub then
-			local dyingMode = getServerSoundMode("hg_dyingsound", 12)
+		if ((o2 > 1 or bleedDyingSeverity > 0) and not org.otrub) or simpleDying > 0 or (incapacitated and not IsValid(IncapacitatedStation)) then
+			local simpleState = hg.SimpleHealth.GetLocalState()
+			local dyingMode = simpleState and 2 or getServerSoundMode("hg_dyingsound", 12)
 
 			if canRetrySound("NoiseStation2", NoiseStation2) then
 				sound.PlayFile("sound/zbattle/conscioustypebeat.mp3", "noblock noplay", function(station)
@@ -2689,9 +2682,8 @@ hook.Add("Post Post Processing", "ItHurts", function()
 				end)
 			end
 
-			local simpleState = hg.SimpleHealth.GetLocalState()
 			local lowO2Audio = ((org.o2[1] or 30) + (org.CO or 0)) < 25 or (simpleState and simpleState.oxy >= 50)
-			local dyingAudioTarget = math.Clamp((lowO2Audio and (o2 - 1) / 99 or 0) +(brain > 0.2 and (brain - 0.2) * 2.5 or 0), 0, 1.2)
+			local dyingAudioTarget = math.max(math.Clamp((lowO2Audio and (o2 - 1) / 99 or 0) +(brain > 0.2 and (brain - 0.2) * 2.5 or 0), 0, 1.2), simpleDying)
 			if bleedDyingSeverity > 0 then
 				dyingAudioTarget = math.max(dyingAudioTarget, bleedDyingSeverity * 1.15)
 			end
@@ -2699,8 +2691,6 @@ hook.Add("Post Post Processing", "ItHurts", function()
 				dyingAudioTarget = math.max(dyingAudioTarget, Lerp(incapacitationProgress, 0.65, 0.9))
 			end
 
-			-- Low-O2/bleedout ambience ramps into the requested volume instead of
-			-- appearing at full level on the first qualifying frame.
 			dyingAudioFade = LerpFT(0.035, dyingAudioFade, dyingAudioTarget)
 			local rawConsciousVol = math.Clamp(dyingAudioFade * (incapacitated and Lerp(incapacitationProgress, 0.9, 0.55) or 1), 0, 1.2)
 			local consciousVol = rawConsciousVol * hg.screeneffects_config.dyingSoundVolumeMul
@@ -2749,23 +2739,22 @@ hook.Add("Post Post Processing", "ItHurts", function()
 					SillydyingStation:SetVolume(0)
 				end
 			elseif dyingMode == 2 then
-				-- Dying track with sound peak detection for screen shake
 				if IsValid(NoiseStation2) then
 					NoiseStation2:SetVolume(0)
 				end
 				if IsValid(EndStation) then
 					EndStation:SetVolume(0)
 				end
-				local dyingStation = incapacitated and IncapacitatedStation or DyingStation
+				local terminalTrack = incapacitated and IsValid(IncapacitatedStation) and IncapacitatedStation:GetState() == GMOD_CHANNEL_PLAYING
+				local dyingStation = terminalTrack and IncapacitatedStation or DyingStation
 				if IsValid(DyingStation) then
-					DyingStation:SetVolume(incapacitated and 0 or consciousVol)
+					DyingStation:SetVolume(terminalTrack and 0 or consciousVol)
 				end
 				if IsValid(IncapacitatedStation) then
 					IncapacitatedStation:SetVolume(incapacitated and consciousVol or 0)
 				end
-				if IsValid(dyingStation) then
+				if IsValid(dyingStation) and not org.otrub then
 
-					-- Sound peak detection for screen shake
 					if hg_dyingpulse:GetInt() == 1 and dyingStation.FFT and dyingStation:GetState() == GMOD_CHANNEL_PLAYING then
 						local fft = {}
 						dyingStation:FFT(fft, FFT_512)
@@ -3141,7 +3130,7 @@ hook.Add("Post Post Processing", "ItHurts", function()
 		if IsValid(NoiseStation2) then NoiseStation2:SetVolume(0) end
 		if IsValid(NoiseStation2Dying) then NoiseStation2Dying:SetVolume(0) end
 		if IsValid(EndStation) then EndStation:SetVolume(0) end
-		if incapacitated and IsValid(DyingStation) then DyingStation:SetVolume(0) end
+		if incapacitated and IsValid(IncapacitatedStation) and IncapacitatedStation:GetState() == GMOD_CHANNEL_PLAYING and IsValid(DyingStation) then DyingStation:SetVolume(0) end
 		if IsValid(SillydyingStation) then SillydyingStation:SetVolume(0) end
 		if IsValid(ItssooverStation) then ItssooverStation:SetVolume(0) end
 		if IsValid(SonimCookedStation) then SonimCookedStation:SetVolume(0) end
@@ -3167,77 +3156,6 @@ hook.Add("Post Post Processing", "ItHurts", function()
 		if IsValid(NoisesStation) then
 			NoisesStation:SetVolume(0)
 		end
-	end
-
-	-- Suicide state visual effects
-	if lply.suiciding and lply:Alive() and not org.otrub then
-		local startTime = lply.startsuicide or CurTime()
-		local duration = CurTime() - startTime
-		local aimScale = lply:GetNWFloat("rem_suicide_aim", 0)
-		if aimScale <= 0 then aimScale = 1 end
-		local targetIntensity = math.Clamp(duration / 3, 0, 1) * aimScale
-
-		suicideLerp = math.Approach(suicideLerp, targetIntensity, FrameTime() * 0.4)
-
-		local pulse = (math.sin(CurTime() * 1.2) + 1) * 0.5
-		local pulseEffect = pulse * suicideLerp * 0.15
-
-		-- Desaturation and darkening
-		local suiGray = suicideLerp * 0.55
-		tab["$pp_colour_colour"] = math.min(tab["$pp_colour_colour"] or 1, 1 - suiGray)
-		tab["$pp_colour_brightness"] = (tab["$pp_colour_brightness"] or 0) - suicideLerp * 0.12
-		tab["$pp_colour_contrast"] = math.min(tab["$pp_colour_contrast"] or 1, 1 - suicideLerp * 0.08)
-		tab["$pp_colour_mulr"] = (tab["$pp_colour_mulr"] or 0) - suicideLerp * 0.02
-		tab["$pp_colour_mulg"] = (tab["$pp_colour_mulg"] or 0) - suicideLerp * 0.02
-		tab["$pp_colour_mulb"] = (tab["$pp_colour_mulb"] or 0) - suicideLerp * 0.01
-
-		-- Strong vignette with slow pulse
-		render.UpdateScreenEffectTexture()
-		vignetteMat:SetFloat("$c2_x", CurTime() + 10000)
-		vignetteMat:SetFloat("$c0_z", scaleVignette(suicideLerp * 0.6 + pulseEffect * 0.5))
-		vignetteMat:SetFloat("$c1_y", scaleVignette(suicideLerp * 0.85 + pulseEffect * 2))
-		render.SetMaterial(vignetteMat)
-		render.DrawScreenQuad()
-
-		-- Chromatic aberration
-		-- View wobble for disorientation
-		if suicideLerp > 0.3 then
-			local wobbleTime = CurTime() * (1.5 + suicideLerp * 2)
-			local wobbleStrength = (suicideLerp - 0.3) * 0.3
-			ViewPunch(Angle(
-				math.sin(wobbleTime) * wobbleStrength,
-				math.cos(wobbleTime * 0.7) * wobbleStrength * 0.7,
-				math.sin(wobbleTime * 0.5) * wobbleStrength * 0.3
-			))
-		end
-		chromaticMat:SetFloat("$c0_x", suicideLerp * 0.025)
-		chromaticMat:SetInt("$c0_y", 1)
-		render.SetMaterial(chromaticMat)
-		render.DrawScreenQuad()
-
-		-- Motion blur disorientation
-		if suicideLerp > 0.15 then
-			local blurAlpha = 0.1 + suicideLerp * 0.15
-			local blurDraw = suicideLerp * 1.5
-			hg.DrawWorldMotionBlur(blurAlpha, blurDraw, 0.001)
-		end
-
-		-- ToyTown blur at high intensity
-		if suicideLerp > 0.4 then
-			DrawToyTown((suicideLerp - 0.4) * 2.5, ScrH() / 2)
-		end
-
-		-- View wobble for disorientation
-		if suicideLerp > 0.3 then
-			local wobbleTime = CurTime() * (1.5 + suicideLerp * 2)
-			local wobbleStrength = (suicideLerp - 0.3) * 0.3
-			suicideViewAng[1] = math.sin(wobbleTime) * wobbleStrength
-			suicideViewAng[2] = math.cos(wobbleTime * 0.7) * wobbleStrength * 0.7
-			suicideViewAng[3] = math.sin(wobbleTime * 0.5) * wobbleStrength * 0.3
-			ViewPunch(suicideViewAng)
-		end
-	else
-		suicideLerp = math.Approach(suicideLerp, 0, FrameTime() * 3)
 	end
 
 	do
@@ -3563,65 +3481,6 @@ hook.Add("Player Spawn", "ItDoesntNow", function(ply)
 	if ply != lply then return end
 
 	stopthings()
-end)
-
-local suicidePhrases = {
-	"theres no other way.",
-	"just end it.",
-	"nobody would care.",
-	"its not worth it anymore.",
-	"pull the trigger.",
-	"everyone would be better off.",
-}
-local suicideTextLerp = 0
-local suicidePhraseIndex = 1
-local suicideNextPhraseTime = 0
-
-hook.Add("DrawOverlay", "suicide_text", function()
-	local ply = IsValid(lply) and lply or LocalPlayer()
-	if not IsValid(ply) or !ply:Alive() then
-		suicideTextLerp = LerpFT(0.15, suicideTextLerp, 0)
-		return
-	end
-
-	if not ply.suiciding then
-		suicideTextLerp = LerpFT(0.1, suicideTextLerp, 0)
-		return
-	end
-
-	local org = ply.new_organism or ply.organism
-	if org and org.otrub then
-		suicideTextLerp = 0
-		return
-	end
-
-	local startTime = ply.startsuicide or CurTime()
-	local duration = CurTime() - startTime
-	local aimScale = ply:GetNWFloat("rem_suicide_aim", 0)
-	if aimScale <= 0 then aimScale = 1 end
-
-	-- Only show text after 2 seconds in suicide state
-	if duration < 2 then return end
-
-	local target = math.Clamp((duration - 2) / 3, 0, 1) * aimScale
-	suicideTextLerp = LerpFT(0.02, suicideTextLerp, target)
-	if suicideTextLerp <= 0.001 then return end
-
-	-- Cycle phrases every 5 seconds
-	if CurTime() > suicideNextPhraseTime then
-		suicidePhraseIndex = math.random(#suicidePhrases)
-		suicideNextPhraseTime = CurTime() + 5
-	end
-
-	local time = CurTime()
-	local sway = 8 + 12 * suicideTextLerp
-	local x = ScrW() * 0.5 + math.sin(time * 0.5) * sway + math.cos(time * 0.27) * sway * 0.6
-	local y = ScrH() * 0.92 + math.sin(time * 0.43) * sway * 0.3
-	local alpha = math.floor(200 * suicideTextLerp)
-
-	local text = suicidePhrases[suicidePhraseIndex]
-	draw.SimpleText(text, "ZCity_Suicide_Text", x + 2, y + 2, Color(0, 0, 0, math.floor(alpha * 0.7)), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-	draw.SimpleText(text, "ZCity_Suicide_Text", x, y, Color(210, 210, 210, alpha), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
 end)
 
 local function removeflash()

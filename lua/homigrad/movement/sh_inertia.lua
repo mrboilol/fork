@@ -857,7 +857,7 @@ hook.Add("PlayerSpawn", "HG/Movement/SurfaceTraction", resetSurfaceFriction)
 			k = k * 0.25
 		end
 
-		if ply:GetNWBool("selfharming", false) then
+		if ply:GetNWBool("hg_move_slow", false) then
 			k = k * 0.3
 		end
 

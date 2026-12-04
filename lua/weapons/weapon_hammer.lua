@@ -14,15 +14,6 @@ end
 
 SWEP.bloodID = 1
 
-SWEP.SuicidePos = Vector(-12, -4, -8)
-SWEP.SuicideAng = Angle(-0, 30, -50)
-SWEP.SuicideCutVec = Vector(-2, -6, 2)
-SWEP.SuicideCutAng = Angle(10, 0, 0)
-SWEP.SuicideTime = 0.5
-SWEP.SuicideSound = "player/flesh/flesh_bullet_impact_03.wav"
-SWEP.CanSuicide = true
-SWEP.SuicideNoLH = true
-SWEP.SuicidePunchAng = Angle(5, -15, 0)
 SWEP.WorldModel = "models/weapons/hammer/w.mdl"
 SWEP.WorldModelReal = "models/weapons/tfa_nmrih/v_me_hatchet.mdl"
 SWEP.WorldModelExchange = "models/weapons/hammer/w.mdl"
@@ -122,10 +113,6 @@ SWEP.StaminaPrimary = 25
 SWEP.HammerModeLerpSpeed = 10
 function SWEP:ThinkAdd()
 	local ply = self:GetOwner()
-	if SERVER and ply.suiciding then
-		self:SetNetVar("AttackMode", 1)
-	end
-
 	if not self._hammerCurPos then
 		self._hammerCurPos = Vector(0, 0, -6)
 		self._hammerCurAng = Angle(-5, -90, 0)

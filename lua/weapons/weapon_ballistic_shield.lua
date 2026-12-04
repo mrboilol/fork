@@ -17,7 +17,6 @@ SWEP.weight = 5
 SWEP.setlh = true
 SWEP.setrh = true
 SWEP.TwoHanded = false
-SWEP.CanSuicide = false
 SWEP.WorkWithFake = true
 SWEP.WepSelectIcon = Material("entities/shit.png")
 SWEP.WepSelectIcon2 = Material("entities/shit.png")

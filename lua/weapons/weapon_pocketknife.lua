@@ -16,14 +16,6 @@ SWEP.HoldType = "knife"
 
 SWEP.noreverse = true
 
-SWEP.SuicidePos = Vector(-10, 5, -7)
-SWEP.SuicideAng = Angle(-30, 0, 0)
-SWEP.SuicideCutVec = Vector(-1, -5, 1)
-SWEP.SuicideCutAng = Angle(10, 0, 0)
-SWEP.SuicideTime = 0.5
-SWEP.CanSuicide = true
-SWEP.SuicideNoLH = true
-SWEP.SuicidePunchAng = Angle(5, -15, 0)
 
 SWEP.BreakBoneMul = 0.25
 

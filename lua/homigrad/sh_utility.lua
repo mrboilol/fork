@@ -524,7 +524,6 @@ end
 			if SERVER then
 				ply.organism.lightstun = 0
 				ply:SetLocalVar("stun", ply.organism.lightstun)
-				ply.suiciding = false
 			end
 
 			ply.posture = 0
@@ -879,19 +878,6 @@ local IsValid = IsValid
 	end
 --//
 
---\\ Suicide
-	if SERVER then
-		concommand.Add("suicide", function(ply)
-			ply.suiciding = !ply.suiciding
-		end)
-	end
-
-	function hg.CanSuicide(ply)
-		if not IsValid(ply) or not ply.GetActiveWeapon then return false end
-		local wep = ply:GetActiveWeapon()
-		return ishgweapon(wep) and wep.CanSuicide and not wep.reload
-	end
---//
 --\\ Calculate Weight 
 	function hg.CalculateWeight(ply,maxweight)
 		return 1 / (hg.GetCarryWeight(ply) / maxweight + 1)

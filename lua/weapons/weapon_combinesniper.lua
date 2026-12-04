@@ -94,7 +94,6 @@ SWEP.LocalMuzzlePos = Vector(31,0,1.2)
 SWEP.LocalMuzzleAng = Angle(0,0,0)
 SWEP.WeaponEyeAngles = Angle(0,0,0)
 
-SWEP.CanSuicide = false
 
 SWEP.RestPosition = Vector(10, -1, 4)
 

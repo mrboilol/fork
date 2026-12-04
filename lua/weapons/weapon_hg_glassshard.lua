@@ -11,13 +11,6 @@ SWEP.WorldModel = "models/z_city/wep_glass_shard.mdl"
 SWEP.WorldModelReal = "models/weapons/salat/reanim/c_s&wch0014.mdl"
 SWEP.WorldModelExchange = "models/z_city/wep_glass_shard.mdl"
 
-SWEP.SuicidePos = Vector(-12, 5, -7)
-SWEP.SuicideAng = Angle(-30, 0, 0)
-SWEP.SuicideCutVec = Vector(-1, -5, 1)
-SWEP.SuicideCutAng = Angle(10, 0, 0)
-SWEP.SuicideTime = 0.5
-SWEP.CanSuicide = true
-SWEP.SuicideNoLH = true
 
 SWEP.CantClash = true
 

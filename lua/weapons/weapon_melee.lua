@@ -691,47 +691,6 @@ if CLIENT then
                 WorldModel:SetBoneMatrix(i, mata)
             end
 
-            local isCutting = self.Canselfharm and self:IsSelfHarming() and self.SelfHarmStart and self.SelfHarmStart + self.SelfHarmTime > CurTime()
-            if isCutting then
-                local t = math.Clamp((CurTime() - self.SelfHarmStart) / self.SelfHarmTime, 0, 1)
-                local curve = t < 0.5 and math.ease.OutQuad(t * 2) or 1 - math.ease.InQuad((t - 0.5) * 2)
-                local cutPos = (self.SelfHarmCutVec or vector_origin) * curve
-                local cutAng = (self.SelfHarmCutAng or angle_zero) * curve
-                local shakePos, shakeAng = self:GetSelfHarmShake(curve)
-                local handBone = WorldModel:LookupBone("ValveBiped.Bip01_R_Hand")
-                local handMatrix = handBone and WorldModel:GetBoneMatrix(handBone)
-
-                if handMatrix then
-                    local basePos = handMatrix:GetTranslation()
-                    local baseAng = handMatrix:GetAngles()
-                    local movedPos, movedAng = LocalToWorld(cutPos + shakePos, cutAng + shakeAng, basePos, baseAng)
-
-                    for _, boneName in ipairs(hg.TPIKBonesRH or {}) do
-                        local boneIndex = WorldModel:LookupBone(boneName)
-                        if not boneIndex then continue end
-
-                        local boneMatrix = WorldModel:GetBoneMatrix(boneIndex)
-                        if not boneMatrix then continue end
-
-                        local relPos, relAng = WorldToLocal(boneMatrix:GetTranslation(), boneMatrix:GetAngles(), basePos, baseAng)
-                        local newPos, newAng = LocalToWorld(relPos, relAng, movedPos, movedAng)
-                        boneMatrix:SetTranslation(newPos)
-                        boneMatrix:SetAngles(newAng)
-                        WorldModel:SetBoneMatrix(boneIndex, boneMatrix)
-                    end
-
-                    for _, boneIndex in ipairs(self.SelfHarmRightBones or {}) do
-                        local boneMatrix = WorldModel:GetBoneMatrix(boneIndex)
-                        if not boneMatrix then continue end
-
-                        local relPos, relAng = WorldToLocal(boneMatrix:GetTranslation(), boneMatrix:GetAngles(), basePos, baseAng)
-                        local newPos, newAng = LocalToWorld(relPos, relAng, movedPos, movedAng)
-                        boneMatrix:SetTranslation(newPos)
-                        boneMatrix:SetAngles(newAng)
-                        WorldModel:SetBoneMatrix(boneIndex, boneMatrix)
-                    end
-                end
-            end
         end
 
         if updatePose and self.CustomWorldModelBones and not hg.UsesLeftHand(owner) then
@@ -817,55 +776,13 @@ function SWEP:CustomBlockAnim(addPosLerp, addAngLerp)
     return false
 end
 
-function SWEP:IsSuicidePosing()
-    local owner = self:GetOwner()
-    return owner.suiciding or owner:GetNWBool("suiciding") or self.SuicideStart
-        or owner:GetNWFloat("rem_suicide_aim", 0) > 0
-end
-
-local wristCutHints = {
-    "knife", "machete", "blade", "shard", "glass", "axe", "hatchet", "tomahawk",
-    "katana", "kukri", "bottle", "scythe", "labrys", "taiga", "akula", "rebel", "hultafors",
-}
-
-function SWEP:IsSharpBlade()
-    if self.Canselfharm then return true end
-    local class = string.lower(self:GetClass())
-    for _, hint in ipairs(wristCutHints) do
-        if string.find(class, hint, 1, true) then return true end
-    end
-    return false
-end
-
-function SWEP:IsWristSuicide()
-    return self.CanSuicide and self:IsSharpBlade() and self:GetOwner():GetNWBool("hg_wrist_suicide", false) and self:IsSuicidePosing()
-end
-
 function SWEP:GetLHIKStateOffset()
     local owner = self:GetOwner()
     if not IsValid(owner) then return vector_origin, angle_zero end
-    if (self.Canselfharm and self:IsSelfHarming()) or self:IsWristSuicide() then
-        return self.SelfHarmLeftPos or self.LHIKSelfHarmPos or vector_origin, self.SelfHarmLeftAng or self.LHIKSelfHarmAng or angle_zero
-    end
-    if self.CanSuicide and self:IsSuicidePosing() then
-        local aimScale = owner:GetNWFloat("rem_suicide_aim", 0)
-        if aimScale <= 0 then aimScale = 1 end
-        return (self.LHIKSuicidePos or vector_origin) * aimScale, (self.LHIKSuicideAng or angle_zero) * aimScale
-    end
     if self.GetBlocking and self:GetBlocking() then
         return self.LHIKBlockPos or vector_origin, self.LHIKBlockAng or angle_zero
     end
     return vector_origin, angle_zero
-end
-
-function SWEP:GetSelfHarmShake(curve)
-    local time = CurTime() * 38
-    local posAmount = (self.SelfHarmShakePos or 0.35) * curve
-    local angAmount = (self.SelfHarmShakeAng or 5) * curve
-    local shakePos = Vector(math.sin(time * 1.17), math.cos(time * 1.43), math.sin(time * 1.71)) * posAmount
-    local shakeAng = Angle(math.sin(time * 1.31), math.cos(time * 1.57), math.sin(time * 1.89)) * angAmount
-
-    return shakePos, shakeAng
 end
 
 function SWEP:DrawPostWorldModel()
@@ -874,16 +791,7 @@ function SWEP:DrawPostWorldModel()
     local wm = self:GetWM()
     if not IsValid(wm) then return end
 
-    local isCutting = self.Canselfharm and self:IsSelfHarming() and self.SelfHarmStart and self.SelfHarmStart + self.SelfHarmTime > CurTime()
     local offsetPos, offsetAng = self:GetLHIKStateOffset()
-
-    if isCutting then
-        local t = math.Clamp((CurTime() - self.SelfHarmStart) / self.SelfHarmTime, 0, 1)
-        local curve = t < 0.5 and math.ease.OutQuad(t * 2) or 1 - math.ease.InQuad((t - 0.5) * 2)
-        local shakePos, shakeAng = self:GetSelfHarmShake(curve)
-        offsetPos = offsetPos + shakePos
-        offsetAng = offsetAng + shakeAng
-    end
 
     local lerpSpeed = self.LHIKLerpSpeed or 0.15
     self.LHIKLerpedPos = LerpFT(lerpSpeed, self.LHIKLerpedPos or Vector(), offsetPos)
@@ -1030,13 +938,7 @@ function SWEP:StartReverseRewind(duration, shakeState)
     end)
 end
 
-SWEP.SuicidePos = Vector(5, -24, 5)
-SWEP.SuicideAng = Angle(0, 90, 20)
-SWEP.SuicideCutVec = Vector(2, -5, 6)
-SWEP.SuicideCutAng = Angle(10, 0, 0)
-SWEP.SuicideTime = 0.5
 
-SWEP.CanSuicide = false -- for weapon_melee its configured in Initialize
 
 function SWEP:GetEquipmentImpactModel()
     if not SERVER or not self:InUse() then return end
@@ -1153,22 +1055,7 @@ function SWEP:ModelAnim(model, pos, ang)
        addAngLerp.p = addAngLerp.p - math.min(math.abs(math.max(eyeAng.p,0)),25)
     end
 
-    if self:IsWristSuicide() then
-        addPosLerp:Set(self.SelfHarmPos)
-        addAngLerp:Set(self.SelfHarmAng)
-    elseif self.CanSuicide and self:IsSuicidePosing() then
-        local aimScale = owner:GetNWFloat("rem_suicide_aim", 0)
-        if aimScale <= 0 then aimScale = 1 end
-        addPosLerp:Set(self.SuicidePos * aimScale)
-        addAngLerp:Set(self.SuicideAng * aimScale)
-    end
-
-    if self.Canselfharm and self:IsSelfHarming() then
-        addPosLerp:Set(self.SelfHarmPos)
-        addAngLerp:Set(self.SelfHarmAng)
-    end
-
-    local holdLerp = self:IsSelfHarming() and 0.14 or 0.06
+    local holdLerp = 0.06
     self.lerpedAddPos = LerpFT(holdLerp, self.lerpedAddPos or Vector(), addPosLerp)
     self.lerpedAddAng = LerpFT(holdLerp, self.lerpedAddAng or Angle(), addAngLerp)
 
@@ -1206,25 +1093,6 @@ function SWEP:ModelAnim(model, pos, ang)
     local hpos = LerpVector(self.chargeHoldLerp, self.HoldPos, chargePos)
     local hang = LerpAngle(self.chargeHoldLerp, self.HoldAng, chargeAng)
     
-    local wristCut = self:IsWristSuicide()
-    local cutVec = wristCut and self.SelfHarmCutVec or self.SuicideCutVec
-    local cutAng = wristCut and self.SelfHarmCutAng or self.SuicideCutAng
-
-    if self.SuicideStart and self.SuicideStart + self.SuicideTime > CurTime() then
-        local animpos = (1 - math.Clamp((self.SuicideStart + self.SuicideTime - CurTime()) / self.SuicideTime, 0, 1))
-        animpos = math.ease.InOutCubic(animpos)
-        
-        addPos:Add(cutVec * animpos)
-        addAng:Add(cutAng * animpos)
-    end
-
-    if self.cutthroat then
-        local animpos = math.Clamp((self.cutthroat - CurTime() + 1) / 1, 0, 1)
-        animpos = math.ease.InOutCubic(animpos)
-        addPos:Add(cutVec * animpos)
-        addAng:Add(cutAng * animpos)
-    end
-
     local pos, ang = LocalToWorld(hpos + addPos + self.lerpedAddPos, hang + addAng + self.lerpedAddAng, tr.StartPos, eyeAng)
 
 	self.timetick2 = SysTime()
@@ -1241,29 +1109,9 @@ function SWEP:ModelAnim(model, pos, ang)
     return pos, ang
 end
 
-SWEP.Canselfharm = false
 
-SWEP.SelfHarmPos = Vector(16, -1, -3)
-SWEP.SelfHarmAng = Angle(-40, 180, 0)
-SWEP.SelfHarmCutVec = Vector(1, -5, 4)
-SWEP.SelfHarmCutAng = Angle(10, 0, 0)
-SWEP.SelfHarmTime = 0.5
-SWEP.SelfHarmPunchAng = Angle(-5, -15, 0)
 
-SWEP.LHIKSelfHarmPos = Vector(-4, 1, 14)
-SWEP.LHIKSelfHarmAng = Angle(75, 155, -245)
 
-SWEP.SelfHarmLeftPos = Vector(-4, 1, 14)
-SWEP.SelfHarmLeftAng = Angle(75, 155, -245)
-
-function SWEP:IsSelfHarming()
-    local owner = self:GetOwner()
-    if not IsValid(owner) then return false end
-
-    if SERVER then return owner.selfharming == true end
-
-	return owner:GetNWBool("selfharming", false)
-end
 
 SWEP.KickAng = Angle(0,0,0)
 
@@ -1352,7 +1200,6 @@ function SWEP:SetHandPos(noset)
 	end
 	self.lhandik = self.setlh and not (self.DisableLHIKWhileBlocking and self:GetBlocking()) and IsValid(owner)
 		and ((ply:GetTable().ChatGestureWeight or 0) < 0.1) and hg.CanUseLeftHand(ply)
-		and not (self:IsSuicidePosing() and self.SuicideNoLH and not self:IsWristSuicide())
 	local leftDraw = self:UsesMeleeSling() and self.lhandik
 
 	local rightHandBone = ent:LookupBone("ValveBiped.Bip01_R_Hand")
@@ -2493,10 +2340,6 @@ function SWEP:Attack(owner, ent, vellen, attacktype, inattackLength)
             self.Penetration = self:GetAttackConfigValue(self.PenetrationPrimary, self.PenetrationSecondary, self.ChargePenetration, attacktype)
             self.PenetrationSize = self:GetAttackConfigValue(self.PenetrationSizePrimary, self.PenetrationSizeSecondary, self.ChargePenetrationSize, attacktype)
             self.FirstAttackTick = true
-            if owner:IsPlayer() and owner:HasTrait("clumsy") and (self.HGClumsySelfHitNext or 0) <= CurTime() and math.Rand(0, 1) < 0.04 then
-                self.HGClumsySelfHitNext = CurTime() + 1.5
-                self:DoSelfHarmCut()
-            end
             
             self:PlaySwingSound(owner, attacktype)
             if SERVER and hg.ChatLog and hg.ChatLog.Swing then hg.ChatLog.Swing(owner, self) end
@@ -3872,237 +3715,6 @@ local function TraceMeleeAttack(self, owner, ent, vellen, attacktype, inattackLe
 	return trace
 end
 
-local selfharm_part_alias = {
-    leye = "eyeL",
-    reye = "eyeR",
-    larm = "larmdown",
-    rarm = "rarmdown",
-    lleg = "llegdown",
-    rleg = "rlegdown",
-}
-
-function SWEP:GetSelfHarmParts()
-    local harmwhere = self.harmwhere
-    if not harmwhere then return end
-
-    if isstring(harmwhere) then
-        harmwhere = {harmwhere}
-    end
-
-    if not istable(harmwhere) then return end
-
-    local parts = {}
-
-    for key, value in pairs(harmwhere) do
-        local part, weight
-
-        if isnumber(key) then
-            part = value
-            weight = 1
-        else
-            part = key
-            weight = isnumber(value) and value or 1
-        end
-
-        if isstring(part) then
-            part = selfharm_part_alias[string.lower(part)] or part
-            parts[part] = math.max((parts[part] or 0) + weight, 0)
-        end
-    end
-
-    if table.IsEmpty(parts) then return end
-
-    return parts
-end
-
-function SWEP:GetSelfHarmCutLocal(ent)
-    local forearm = ent:LookupBone("ValveBiped.Bip01_L_Forearm")
-    if not forearm then return end
-
-    local bonePos, boneAng = ent:GetBonePosition(forearm)
-    if not bonePos then return end
-
-    local hand = ent:LookupBone("ValveBiped.Bip01_L_Hand")
-    local wristPos = hand and ent:GetBonePosition(hand) or bonePos + boneAng:Forward() * 12
-
-    local cutPos = wristPos
-    local weaponHand = ent:LookupBone("ValveBiped.Bip01_R_Hand")
-
-    if weaponHand then
-        local handPos = ent:GetBonePosition(weaponHand)
-        local dir = wristPos - bonePos
-        local len = dir:Length()
-
-        if handPos and len > 1 then
-            dir:Div(len)
-            local frac = math.Clamp((handPos - bonePos):Dot(dir) / len, 0, 1)
-            cutPos = bonePos + dir * (len * math.max(frac, 0.75))
-        end
-    end
-
-    cutPos = cutPos + VectorRand(-1, 1)
-
-    local localPos, localAng = WorldToLocal(cutPos, angle_zero, bonePos, boneAng)
-
-    return localPos, localAng, "ValveBiped.Bip01_L_Forearm"
-end
-
-function SWEP:DoSelfHarmCut()
-    local owner = self:GetOwner()
-    if not IsValid(owner) or not owner.organism then return end
-
-    local org = owner.organism
-    if not org.alive or org.otrub or org.heartstop then return end
-
-    local ent = hg.GetCurrentCharacter(owner)
-    if not IsValid(ent) then return end
-
-    local localPos, localAng, boneName = self:GetSelfHarmCutLocal(ent)
-    if not localPos then return end
-
-    local dmgInfo = DamageInfo()
-    dmgInfo:SetAttacker(owner)
-    dmgInfo:SetInflictor(self)
-    dmgInfo:SetDamageType(DMG_SLASH)
-
-    local totalDmg = 0
-    local parts = self:GetSelfHarmParts()
-
-    if parts then
-        local input_list = hg.organism.input_list
-
-        for part, weight in pairs(parts) do
-            local func = input_list[part]
-            if func then
-                local dmg = math.Rand(0.25, 1) * weight
-                totalDmg = totalDmg + dmg
-
-                func(org, 1, dmg, dmgInfo)
-            end
-        end
-    end
-
-    org.painadd = org.painadd + 3 + totalDmg * 3
-    owner:AddNaturalAdrenaline(math.max(0.3 - (org.adrenaline or 0), 0))
-
-    hg.organism.AddWoundManual(owner, 15 + totalDmg * 35, localPos + VectorRand(-1, 1), localAng, boneName, CurTime() + math.Rand(0, 2))
-
-    if (org.larmartery or 0) < 1 and not org.larmamputated then
-        local chance = math.Clamp(0.3 + math.max((self.ArteryChance or 1) - 1, 0) * 0.4, 0.1, 0.9)
-
-        if math.Rand(0, 1) <= chance then
-            org.larmartery = math.min((org.larmartery or 0) + 1, 1)
-            org.painadd = org.painadd + 5
-
-            local squirtDir = localPos:LengthSqr() > 0.01 and -localPos:GetNormalized() * 100 or Vector(0, 0, 100)
-
-            local wound = {6, localPos, localAng, boneName, CurTime(), squirtDir, "larmartery"}
-            table.insert(org.arterialwounds, wound)
-            owner:SetNetVar("arterialwounds", org.arterialwounds)
-        end
-    end
-
-    org.depression = math.max((org.depression or 0) - totalDmg * 0.05, 0)
-
-    owner:ViewPunch(self.SelfHarmPunchAng or Angle(5, 10, 0))
-
-	if SERVER then
-		owner:SetNWFloat("rem_selfharm_cut", CurTime())
-	end
-end
-
-function SWEP:DoWristSuicideCut()
-    local owner = self:GetOwner()
-    local org = owner.organism
-    local ent = hg.GetCurrentCharacter(owner)
-    if not IsValid(ent) then return false end
-
-    local localPos, localAng, boneName = self:GetSelfHarmCutLocal(ent)
-    local bone = localPos and ent:LookupBone(boneName)
-    if not bone then return false end
-    local bonePos, boneAng = ent:GetBonePosition(bone)
-    if not bonePos or not boneAng then return false end
-
-    local cutPos = LocalToWorld(localPos, angle_zero, bonePos, boneAng)
-
-    local dmgInfo = DamageInfo()
-    dmgInfo:SetDamageType(DMG_SLASH)
-    dmgInfo:SetAttacker(owner)
-    dmgInfo:SetInflictor(self)
-    dmgInfo:SetDamagePosition(cutPos)
-
-    hg.organism.input_list.larmartery(org, 0, math.Rand(2, 3) * math.max(self.ArteryChance or 1, 1), dmgInfo, boneName, boneAng:Up(), cutPos)
-
-    for i = 1, 3 do
-        hg.organism.AddWoundManual(owner, math.Rand(30, 45), localPos + VectorRand(-1, 1), localAng, boneName, CurTime() + math.Rand(0, 1.5))
-    end
-
-    org.painadd = org.painadd + 25
-    owner:AddNaturalAdrenaline(math.max(1.6 - (org.adrenaline or 0), 0))
-    org.fear = math.max(org.fear, 1)
-
-    hook.Run("HomigradDamage", owner, dmgInfo, HITGROUP_LEFTARM, ent, 6)
-    owner:ViewPunch(self.SelfHarmPunchAng or Angle(5, 10, 0))
-
-    return true
-end
-
-function SWEP:StartSuicide()
-    if self.SuicideStart or not self.CanSuicide then return false end
-
-    local owner = self:GetOwner()
-    local org = IsValid(owner) and owner.organism
-    local ent = IsValid(owner) and hg.GetCurrentCharacter(owner)
-    if not org or not org.alive or not IsValid(ent) then return false end
-
-    self.SuicideStart = CurTime()
-
-    if CLIENT then return true end
-
-    self:SetNWFloat("HGMeleeSuicideStart", self.SuicideStart)
-
-    if self.SuicideFunc then
-        self:SuicideFunc()
-        return true
-    end
-
-    if self:IsWristSuicide() then
-        if self:DoWristSuicideCut() then return true end
-
-        self.SuicideStart = nil
-        self:SetNWFloat("HGMeleeSuicideStart", 0)
-        return false
-    end
-
-    local neck = ent:LookupBone("ValveBiped.Bip01_Neck1")
-    local matrix = neck and ent:GetBoneMatrix(neck)
-    if not matrix then
-        self.SuicideStart = nil
-        self:SetNWFloat("HGMeleeSuicideStart", 0)
-        return false
-    end
-
-    local dmgInfo = DamageInfo()
-    dmgInfo:SetDamageType(DMG_SLASH)
-    dmgInfo:SetAttacker(owner)
-    dmgInfo:SetInflictor(self)
-
-    local _, ang = LocalToWorld(vector_origin, Angle(0, -60, 0), vector_origin, matrix:GetAngles())
-
-    hg.organism.input_list["arteria"](org, 0, 5, dmgInfo, nil, -ang:Forward())
-
-    for i = 1, 5 do
-        hg.organism.AddWoundManual(owner, 50, VectorRand(-2, 2), ang, "ValveBiped.Bip01_Neck1", CurTime() + math.Rand(0, 2))
-    end
-
-    owner:AddNaturalAdrenaline(math.max(2 - org.adrenaline, 0))
-    org.fear = math.max(org.fear, 1)
-
-    hook.Run("HomigradDamage", owner, dmgInfo, HITGROUP_HEAD, ent, 15)
-
-    return true
-end
-
 function SWEP:CustomThink()
     local owner = self:GetOwner()
     local actwep = owner.GetActiveWeapon and owner:GetActiveWeapon()
@@ -4151,58 +3763,7 @@ function SWEP:CustomThink()
 		return
 	end
 
-    if CLIENT then
-        local suicideStart = self:GetNWFloat("HGMeleeSuicideStart", 0)
-        if suicideStart > 0 then self.SuicideStart = suicideStart end
-    end
-
-    local attackDown = hg.KeyDown(owner, IN_ATTACK)
-    local attackHeld = self.SuicideAttackHeld
-    self.SuicideAttackHeld = attackDown
-
-    if self.CanSuicide and attackDown and not (attackHeld and self:IsWristSuicide()) and owner.suiciding and !self.SuicideStart and owner:GetNWFloat("rem_suicide_aim", 0) <= 0 and owner:GetNWFloat("rem_urges_end", 0) < CurTime() then
-        self:StartSuicide()
-    end
-
-    if self.SuicideStart and self.SuicideStart + self.SuicideTime < CurTime() then
-        if SERVER then
-            if not self:IsWristSuicide() then
-                owner.suiciding = false
-                owner.startsuicide = nil
-            end
-            self:SetNWFloat("HGMeleeSuicideStart", 0)
-        end
-        self.cutthroat = CurTime()
-        self.SuicideStart = nil
-    end
-
-    if self.Canselfharm and self:IsSelfHarming() and not self.SelfHarmStart and (self.NextSelfHarmCut or 0) < CurTime() and hg.KeyDown(owner, IN_ATTACK) and owner:GetNWFloat("rem_urges_end", 0) < CurTime() and owner:GetNWFloat("rem_selfharm_wave_end", 0) < CurTime() then
-        self.SelfHarmStart = CurTime()
-        self.NextSelfHarmCut = CurTime() + self.SelfHarmTime + 0.4
-
-        if SERVER then
-            self:DoSelfHarmCut()
-        end
-    end
-
-    if self.SelfHarmStart and self.SelfHarmStart + self.SelfHarmTime < CurTime() then
-        self.SelfHarmStart = nil
-    end
-
-    if CLIENT and self.Canselfharm then
-        local cutSig = owner:GetNWFloat("rem_selfharm_cut", 0)
-        if cutSig ~= (self.lastSelfHarmCutSig or -1) then
-            self.lastSelfHarmCutSig = cutSig
-            if cutSig > 0 and self:IsSelfHarming() and (not self.SelfHarmStart or self.SelfHarmStart + (self.SelfHarmTime or 0.5) < CurTime()) then
-                self.SelfHarmStart = CurTime()
-                self.NextSelfHarmCut = CurTime() + (self.SelfHarmTime or 0.5) + 0.4
-            end
-        end
-    end
-
-    self:SetHold((self.Canselfharm and self:IsSelfHarming() and self.SelfHarmHoldType)
-        or (self:IsWristSuicide() and (self.SelfHarmHoldType or self.SuicideHoldType))
-        or (self:IsSuicidePosing() and self.SuicideHoldType) or self.HoldType)
+    self:SetHold(self.HoldType)
 
     if SERVER and not hg.HasUsableArm(owner.organism) then
         self:RemoveFake()
@@ -4912,9 +4473,6 @@ function SWEP:PrimaryAttack()
     if self:GetNextPrimaryFire() > CurTime() then return end
     local ply = self:GetOwner()
 
-    if self.cutthroat and self.cutthroat + 1 > CurTime() then return end
-    if self.CanSuicide and ply.suiciding then return end
-    if self.Canselfharm and self:IsSelfHarming() then return end
     if self.Charging then return end
 
     if ply:GetNetVar("ducttaped_hands", false) then return end
@@ -5046,7 +4604,6 @@ function SWEP:SecondaryAttack(override)
     if self:GetNextSecondaryFire() > CurTime() then return end
     local ply = self:GetOwner()
 
-    if self.Canselfharm and self:IsSelfHarming() then return end
 
     if self:CutDuct() then
         return
@@ -5137,8 +4694,6 @@ function SWEP:Initialize()
         self.BreakBoneMul = 0.5
         self.ShockMultiplier = 0.5
         self.PainMultiplier = 2
-
-        self.CanSuicide = true
 
         function self:Reload()
             if SERVER then

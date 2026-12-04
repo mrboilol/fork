@@ -561,12 +561,6 @@ module[2] = function(owner, org, timeValue)
 
 	
 
-	--if owner.suiciding and org.adrenaline < 1.5 then
-
-	--	org.adrenalineAdd = Approach(org.adrenalineAdd, 4, timeValue / 5)
-
-	--end
-
 
 
 	local betaBlocked = CurTime() < (org.betaBlockerUntil or 0)

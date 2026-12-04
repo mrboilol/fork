@@ -11,7 +11,6 @@ SWEP.WorldModelReal = "models/swordtemp/c_kf2_katana.mdl"
 SWEP.WorldModelExchange = "models/berserk/dragonslayer/dragonslayer.mdl"
 SWEP.ViewModel = ""
 
-SWEP.CanSuicide = false
 
 
 SWEP.bloodID = 3

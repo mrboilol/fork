@@ -979,6 +979,25 @@ local function restoreHeartAfterResuscitation(org, now, resusBloodK)
 	return true
 end
 
+local function stabilizeRhythmAfterAED(org, now)
+	org.aedStabilizeUntil = now + 90
+	org.rhythmRecoveryUntil = now + 60
+	org.nextArrhythmiaRoll = now + 60
+	org.nextColdRhythmRoll = now + 60
+	org.nextVTRoll = now + 60
+	org.arrhythmia = 0
+	org.arrhythmiaAdapt = 0
+	org.palpitationTreatmentUntil = math.max(org.palpitationTreatmentUntil or 0, now + 10)
+	org.heartStrain = math.min(org.heartStrain or 0, 0.25)
+	org.ischemia = math.min(org.ischemia or 0, 0.25)
+	org.cardiacStressExposure = 0
+	org.myocardialOxygen = max(org.myocardialOxygen or 0, 0.75)
+	org.bradycardicLowOutputTime = 0
+	org.terminalHeartbeat = nil
+	org.ecgState = "normal_sinus"
+	org._ecgStateSince = now
+end
+
 function hg.organism.ApplyAEDResuscitation(org)
 	if not org or not org.alive or org.deathStateKilled then return false end
 	if (org.brain or 0) >= 0.85 or (org.heart or 0) >= 1 then return false end
@@ -986,7 +1005,10 @@ function hg.organism.ApplyAEDResuscitation(org)
 
 	local resusBloodK = getBloodPerfusion(org.blood or 5000)
 	if resusBloodK <= 0.03 then return false end
-	return restoreHeartAfterResuscitation(org, CurTime(), resusBloodK)
+	local now = CurTime()
+	restoreHeartAfterResuscitation(org, now, resusBloodK)
+	stabilizeRhythmAfterAED(org, now)
+	return true
 end
 
 function hg.organism.TryRestartHeartWithResuscitation(org, cprDuration)
@@ -1432,9 +1454,7 @@ module[2] = function(owner, org, timeValue)
 	local runnin_or_exhausted = org.analgesia < 1 and (org.stamina.sub > 0 or org.stamina[1] < (org.stamina.max * 0.66))
 	org.heartbeat = math.Approach(org.heartbeat, math.max(heartbeat - 10, runnin_or_exhausted and ((1 - math.min(1, org.stamina[1] / (org.stamina.max * 1))) * 110 + 90) or 60), !runnin_or_exhausted and timeValue * 2 or timeValue * 15)
 	
-	local suicideAim = owner.hgSuicideAim or 1
-	if suicideAim <= 0 then suicideAim = 1 end
-	heartbeat = heartbeat + (owner.suiciding and suicideAim or 0) * 50
+	heartbeat = heartbeat + (owner.hgHeartbeatAdd or 0)
 	local injuryRateMul = 1 - bleedOwnership * 0.5
 	heartbeat = heartbeat + math.Clamp(rhythmShock - 20, 0, 40) * 0.6 * injuryRateMul
 	heartbeat = heartbeat + (math.Clamp(rhythmPain, 40, 80) - 40) * 0.75 * injuryRateMul

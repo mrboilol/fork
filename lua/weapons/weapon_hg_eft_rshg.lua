@@ -80,7 +80,6 @@ SWEP.Ergonomics = 0.6
 SWEP.Penetration = 7
 SWEP.OpenBolt = true
 
-SWEP.CanSuicide = false
 
 SWEP.Supressor = true
 SWEP.SetSupressor = true

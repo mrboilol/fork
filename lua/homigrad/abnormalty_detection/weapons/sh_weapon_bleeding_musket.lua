@@ -50,7 +50,6 @@ SWEP.WepSelectIcon2 = Material("entities/zcity/bloodymusket.png")
 SWEP.WepSelectIcon2box = false
 SWEP.IconOverride = "entities/zcity/bloodymusket.png"
 SWEP.weight = 3
-SWEP.CanSuicide = true
 SWEP.weaponInvCategory = 1
 SWEP.EjectPos = Vector(0,5,5)
 SWEP.EjectAng = Angle(-5,180,0)
@@ -460,8 +459,8 @@ function SWEP:Step()
 					bullet.Damage = 0
 					bullet.Force = 100
 					bullet.AmmoType = "Blood"
-					bullet.Attacker = owner.suiciding and Entity(0) or owner
-					bullet.IgnoreEntity = not owner.suiciding and (owner.InVehicle and owner:InVehicle() and owner:GetVehicle() or owner) or nil
+					bullet.Attacker = owner
+					bullet.IgnoreEntity = owner.InVehicle and owner:InVehicle() and owner:GetVehicle() or owner
 					bullet.Penetration = 50
 					
 					hg.PhysBullet.CreateBullet(bullet)
@@ -527,8 +526,8 @@ function SWEP:Shoot(override)
 		bullet.Damage = 350
 		bullet.Force = 10
 		bullet.AmmoType = "Armature"
-		bullet.Attacker = owner.suiciding and Entity(0) or owner
-		bullet.IgnoreEntity = not owner.suiciding and (owner.InVehicle and owner:InVehicle() and owner:GetVehicle() or owner) or nil
+		bullet.Attacker = owner
+		bullet.IgnoreEntity = owner.InVehicle and owner:InVehicle() and owner:GetVehicle() or owner
 		bullet.Penetration = 10
 
 		hg.PhysBullet.CreateBullet(bullet)

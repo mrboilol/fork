@@ -12,37 +12,11 @@ SWEP.AutoSwitchTo = false
 SWEP.AutoSwitchFrom = false
 
 
-SWEP.SuicidePos = Vector(-7, -11, 2)
-SWEP.SuicideAng = Angle(0, 60, 0)
-SWEP.SuicideCutVec = Vector(1, -5, 4)
-SWEP.SuicideCutAng = Angle(10, 0, 0)
-SWEP.SuicideTime = 0.5
-SWEP.CanSuicide = true
-SWEP.SuicidePunchAng = Angle(-5, -15, 0)
 
-SWEP.Canselfharm = true
-SWEP.harmwhere = {larmartery = 1}
-SWEP.SelfHarmCutLocalPos = Vector(6, -0.8, 0)
-SWEP.SelfHarmCutLocalAng = Angle(0, 0, 0)
 
-SWEP.SelfHarmPos = Vector(17, -7, -5)
-SWEP.SelfHarmAng = Angle(-40, 115, 15)
-SWEP.SelfHarmCutVec = Vector(4, -5, 7)
-SWEP.SelfHarmCutAng = Angle(25, 35, 14)
-SWEP.SelfHarmTime = 0.6
-SWEP.SelfHarmPunchAng = Angle(-1, -1, 0)
-SWEP.SelfHarmHoldType = "revolver"
-SWEP.SelfHarmShakePos = 0.04
-SWEP.SelfHarmShakeAng = 0.75
 
-SWEP.LHIKSelfHarmPos = Vector(2, 1, 15)
-SWEP.LHIKSelfHarmAng = Angle(-12, 70, 85)
 
-SWEP.SelfHarmLeftPos = Vector(2, 1, 15)
-SWEP.SelfHarmLeftAng = Angle(-12, 70, 85)
 
-SWEP.SelfHarmCutLeftPos = Vector(-2, 1, 16)
-SWEP.SelfHarmCutLeftAng = Angle(-12, 70, 85)
 
 SWEP.WorldModel = "models/weapons/hammer/w.mdl"
 SWEP.WorldModelReal = "models/weapons/cs2/c_melee_knife_m7_bayo.mdl"
@@ -134,24 +108,10 @@ SWEP.HoldAng = Angle(0,0,0)
 SWEP.LHIKLerpSpeed = 0.15
 SWEP.LHIKBlockPos = Vector(4, -7 , 6)
 SWEP.LHIKBlockAng = Angle(-35,55,-90)
-SWEP.LHIKSuicidePos = Vector(7, -8 , 5)
-SWEP.LHIKSuicideAng = Angle(-35,55,-180)
 SWEP.basebone = 1
 
 
-SWEP.CanSuicide = true
 SWEP.InspectTime = 4
-
-function SWEP:GetSelfHarmCutLocal(ent)
-    local boneName = "ValveBiped.Bip01_L_Forearm"
-    local bone = ent:LookupBone(boneName)
-    if not bone then return end
-
-    local bonePos = ent:GetBonePosition(bone)
-    if not bonePos then return end
-
-    return self.SelfHarmCutLocalPos, self.SelfHarmCutLocalAng, boneName
-end
 
 function SWEP:Reload()
     local owner = self:GetOwner()
@@ -225,43 +185,10 @@ end
 function SWEP:GetLHIKStateOffset()
     local owner = self:GetOwner()
     if not IsValid(owner) then return vector_origin, angle_zero end
-    if (self.Canselfharm and self:IsSelfHarming()) or self:IsWristSuicide() then
-        return self.SelfHarmLeftPos or self.LHIKSelfHarmPos or vector_origin, self.SelfHarmLeftAng or self.LHIKSelfHarmAng or angle_zero
-    end
-    if self.CanSuicide and owner.suiciding then
-        return self.LHIKSuicidePos or vector_origin, self.LHIKSuicideAng or angle_zero
-    end
     if self.GetBlocking and self:GetBlocking() then
         return self.LHIKBlockPos or vector_origin, self.LHIKBlockAng or angle_zero
     end
     return vector_origin, angle_zero
-end
-
-if CLIENT then
-    function SWEP:ModelAnim(model)
-        local pos, ang = weapons.GetStored("weapon_melee").ModelAnim(self, model)
-        local isCutting = self.Canselfharm and self:IsSelfHarming() and self.SelfHarmStart and self.SelfHarmStart + self.SelfHarmTime > CurTime()
-        local cutTarget = 0
-
-        if isCutting then
-            local t = math.Clamp((CurTime() - self.SelfHarmStart) / self.SelfHarmTime, 0, 1)
-            cutTarget = t < 0.5 and math.ease.OutQuad(t * 2) or 1 - math.ease.InQuad((t - 0.5) * 2)
-        end
-
-        self.SelfHarmCutLerp = Lerp(math.min(FrameTime() * 8, 1), self.SelfHarmCutLerp or 0, cutTarget)
-
-        if self.SelfHarmCutLerp > 0.001 then
-            local cutPos = (self.SelfHarmCutVec or vector_origin) * self.SelfHarmCutLerp
-            local cutAng = (self.SelfHarmCutAng or angle_zero) * self.SelfHarmCutLerp
-            local shakePos, shakeAng = vector_origin, angle_zero
-            if isCutting then
-                shakePos, shakeAng = self:GetSelfHarmShake(self.SelfHarmCutLerp)
-            end
-            pos, ang = LocalToWorld(cutPos + shakePos, cutAng + shakeAng, pos, ang)
-        end
-
-        return pos, ang
-    end
 end
 
 function SWEP:DrawPostWorldModel()
@@ -270,20 +197,7 @@ function SWEP:DrawPostWorldModel()
     local wm = self:GetWM()
     if not IsValid(wm) then return end
 
-    local isCutting = self.Canselfharm and self:IsSelfHarming() and self.SelfHarmStart and self.SelfHarmStart + self.SelfHarmTime > CurTime()
-    local offsetPos, offsetAng
-
-    if isCutting then
-        offsetPos = self.SelfHarmCutLeftPos or self.SelfHarmLeftPos or self.LHIKSelfHarmPos or vector_origin
-        offsetAng = self.SelfHarmCutLeftAng or self.SelfHarmLeftAng or self.LHIKSelfHarmAng or angle_zero
-        local t = math.Clamp((CurTime() - self.SelfHarmStart) / self.SelfHarmTime, 0, 1)
-        local curve = t < 0.5 and math.ease.OutQuad(t * 2) or 1 - math.ease.InQuad((t - 0.5) * 2)
-        local shakePos, shakeAng = self:GetSelfHarmShake(curve)
-        offsetPos = offsetPos + shakePos
-        offsetAng = offsetAng + shakeAng
-    else
-        offsetPos, offsetAng = self:GetLHIKStateOffset()
-    end
+    local offsetPos, offsetAng = self:GetLHIKStateOffset()
 
     local lerpSpeed = self.LHIKLerpSpeed or 0.15
     self.LHIKLerpedPos = LerpFT(lerpSpeed, self.LHIKLerpedPos or Vector(), offsetPos)

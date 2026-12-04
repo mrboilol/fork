@@ -171,8 +171,8 @@ function SWEP:Shoot(override)
 			-- bullet.Size = 0.5
 			-- bullet.Spread = ammotype.Spread or self.Primary.Spread or 0
 		bullet.AmmoType = "Armature"
-		bullet.Attacker = owner.suiciding and Entity(0) or owner
-		bullet.IgnoreEntity = not owner.suiciding and (owner.InVehicle and owner:InVehicle() and owner:GetVehicle() or hg.GetCurrentCharacter(owner)) or nil
+		bullet.Attacker = owner
+		bullet.IgnoreEntity = owner.InVehicle and owner:InVehicle() and owner:GetVehicle() or hg.GetCurrentCharacter(owner)
 			-- bullet.Callback = bulletHit
 			-- bullet.TracerName = self.Tracer or "nil"
 			-- bullet.Speed = ammotype.Speed
@@ -246,7 +246,6 @@ SWEP.LocalMuzzlePos = Vector(25.041,2.587,3.508)
 SWEP.LocalMuzzleAng = Angle(2.264,0,0)
 SWEP.WeaponEyeAngles = Angle(-2,0,0)
 
-SWEP.CanSuicide = true
 
 --local to head
 SWEP.RHPos = Vector(5.5,-7.5,4)

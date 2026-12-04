@@ -27,7 +27,6 @@ SWEP.CustomSecShell = "m60len"
 SWEP.EjectPos = Vector(5.2, 17, -4.5)
 SWEP.EjectAng = Angle(0, -90, 0)
 
-SWEP.CanSuicide = false
 
 SWEP.ScrappersSlot = "Primary"
 SWEP.weight = 5

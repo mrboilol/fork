@@ -133,7 +133,6 @@ SWEP.ShockMultiplier = 1
 SWEP.weight = 1
 SWEP.NoWINCHESTERFIRE = true
 SWEP.AutomaticDraw = false
-SWEP.CanSuicide = true
 SWEP.DeployAnim = ACT_VM_DRAW
 SWEP.ShootAnim = ACT_VM_PRIMARYATTACK
 SWEP.IdleAnim = ACT_VM_IDLE

@@ -380,6 +380,17 @@ SimpleHealth.Config = {
 		blipVolume = 1,
 	},
 
+	dyingAudio = {
+		healthStart = 35,
+		healthFull = -25,
+		oxyStart = 15,
+		oxyFull = 75,
+		bloodStart = 3750,
+		bloodFull = 2750,
+		minVolume = 0.35,
+		softCrit = 0.75,
+	},
+
 	death = {
 		sound = "ouchie.wav",
 		delay = 1.05,
@@ -400,7 +411,6 @@ SimpleHealth.Config = {
 		burn = "You burned to death.",
 		brute = "You succumbed to your injuries.",
 		neck = "Your neck snapped.",
-		suicide = "You took your own life.",
 		cold = "You froze to death.",
 		heat = "You died of heatstroke.",
 		shot = "You were shot dead.",

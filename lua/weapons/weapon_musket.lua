@@ -17,7 +17,6 @@ SWEP.WepSelectIcon2 = Material("entities/zcity/musket.png")
 SWEP.WepSelectIcon2box = false
 SWEP.IconOverride = "entities/zcity/musket.png"
 SWEP.weight = 8
-SWEP.CanSuicide = false
 SWEP.weaponInvCategory = 1
 SWEP.EjectPos = Vector(0,5,5)
 SWEP.EjectAng = Angle(-5,180,0)

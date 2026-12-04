@@ -584,14 +584,14 @@ local function send_organism(org, ply, recipientForce, reliable)
 	sendtable.depression = org.depression
 	sendtable.hopelessness = org.hopelessness
 	sendtable.desolation = org.desolation
-	sendtable.suicidal = org.suicidal
+	sendtable.resignation = org.resignation
 	sendtable.despairShake = org.despairShake
 	sendtable.concussion = org.concussion
 	sendtable.nausea = org.nausea
 	sendtable.concussion_tinnitus = org.concussion_tinnitus
 	for _, key in ipairs({
 		"painkiller", "goodmood", "hungry", "satiety", "palpitations", "unstableRhythm", "ecgState",
-		"strokeVolume", "strokeRisk", "strokeExposure", "breathObstructed", "painHabit", "hypoxiaTime", "intracranialPressure", "peripheralperfusion", "perfusionMoveMul",
+		"strokeVolume", "strokeRisk", "strokeExposure", "breathObstructed", "painHabit", "stun", "paralyzed", "hypoxiaTime", "intracranialPressure", "peripheralperfusion", "perfusionMoveMul",
 		"legstrength", "armstrength", "losing_oxy", "respiratoryArrest", "pneumothorax", "hemothorax", "lungWater", "pneumonia",
 		"skull", "chest", "heart", "trachea", "liver", "flank", "gut", "lungsL", "lungsR",
 		"spine1", "spine2", "spine3", "spine2stabilized", "spine3stabilized", "spine2splinted", "spine3splinted",
@@ -604,7 +604,7 @@ local function send_organism(org, ply, recipientForce, reliable)
 		"bloodph", "bicarb", "hepaticFailure", "hepaticToxin", "septicShock", "acidosis", "alkalosis", "infection", "antibiotics", "wbc", "leukopenia",
 		"simpleMode", "simple", "fever", "paco2", "lactaid", "sepsisSource", "renalFailure", "heatProduction", "shivering", "metabolicDemand",
 		"chronicStrain", "pulseDeficit", "clotBurden", "pulmonaryEmbolism", "streptokinase", "hydration", "hemothoraxL", "hemothoraxR",
-		"citrate", "thiamine", "tranexamic_acid", "naloxone", "fearadd", "goodmood", "hopelessness", "desolation", "suicidal", "medical_infection",
+		"citrate", "thiamine", "tranexamic_acid", "naloxone", "fearadd", "goodmood", "hopelessness", "desolation", "resignation", "medical_infection",
 		"brainFog", "cerebralHypoperfusion", "cerebralFlowMul", "rhabdo", "myoglobin", "hyperkalemia", "peritonitis", "gutPerforation", "uremia", "acidContractility", "catecholamineResponse", "thirst", "regeneratehp", "bodyoxygen"
 	}) do
 		sendtable[key] = org[key]
@@ -842,7 +842,7 @@ local function send_bareinfo(org, force, reliable)
 		"bloodph", "bicarb", "hepaticFailure", "hepaticToxin", "septicShock", "acidosis", "alkalosis", "infection", "antibiotics", "wbc", "leukopenia",
 		"simpleMode", "simple", "fever", "paco2", "lactaid", "sepsisSource", "renalFailure", "heatProduction", "shivering", "metabolicDemand",
 		"chronicStrain", "pulseDeficit", "clotBurden", "pulmonaryEmbolism", "streptokinase", "hydration", "hemothoraxL", "hemothoraxR",
-		"citrate", "thiamine", "tranexamic_acid", "naloxone", "fearadd", "goodmood", "hopelessness", "desolation", "suicidal", "medical_infection",
+		"citrate", "thiamine", "tranexamic_acid", "naloxone", "fearadd", "goodmood", "hopelessness", "desolation", "resignation", "medical_infection",
 		"brainFog", "cerebralHypoperfusion", "cerebralFlowMul", "rhabdo", "myoglobin", "hyperkalemia", "peritonitis", "gutPerforation", "uremia", "acidContractility", "catecholamineResponse", "thirst", "regeneratehp", "bodyoxygen"
 	}) do
 		sendtable[key] = org[key]

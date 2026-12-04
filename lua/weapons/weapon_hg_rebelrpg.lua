@@ -70,7 +70,6 @@ SWEP.AnimShootMul = 5
 SWEP.AnimShootHandMul = 5
 SWEP.addSprayMul = 1
 SWEP.ReloadTime = 5
-SWEP.CanSuicide = false
 SWEP.ShootAnimMul = 8
 SWEP.punchmul = 8
 SWEP.punchspeed = 6
@@ -219,7 +218,6 @@ if CLIENT then
 end
 SWEP.NoWINCHESTERFIRE = true
 
-SWEP.CanSuicide = false
 
 -- RELOAD ANIM AKM
 SWEP.ReloadAnimLH = {

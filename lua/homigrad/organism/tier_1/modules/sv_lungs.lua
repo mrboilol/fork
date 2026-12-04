@@ -972,17 +972,17 @@ module[2] = function(owner, org, timeValue)
 		org.lungsL[1] or 0,
 		org.lungsR[1] or 0
 	), 0, 1)
-	local bleedSeverity = math.Clamp(internalBleedPeak / 10, 0, 1)
-	local delayedBleed = internalBleedComplication * bleedSeverity
-	local incidentalHemothorax = org.internalBleedHemothoraxRisk and delayedBleed * 0.35 or 0
-	local hemothoraxDrive = math.max(thoracicOrganDamage * delayedBleed, incidentalHemothorax)
-	if hemothoraxDrive > 0.005 then
+	local bleedSeverity = math.Clamp((internalBleedPeak - 0.5) / 5.5, 0, 1)
+	local traumaHemothorax = thoracicOrganDamage > 0.05 and math.Clamp(0.35 + thoracicOrganDamage * 1.1, 0, 1) * math.Clamp(internalBleedPeak / 2.5, 0, 1) or 0
+	local incidentalHemothorax = org.internalBleedHemothoraxRisk and (org.internalBleedDuration or 0) > 30 and math.Clamp(0.5 + (internalBleedPeak - 4) / 12, 0, 0.9) or 0
+	local hemothoraxDrive = math.max(traumaHemothorax, incidentalHemothorax)
+	if hemothoraxDrive > 0.005 and (org.internalBleed or 0) > 0.05 then
 		if org.internalBleedLungSide != "L" and org.internalBleedLungSide != "R" then
 			org.internalBleedLungSide = math.random(2) == 1 and "L" or "R"
 		end
 
-		local fillTime = Lerp(delayedBleed, 900, 180)
-		local bilateral = delayedBleed >= 0.6 and thoracicOrganDamage >= 0.75
+		local fillTime = Lerp(math.max(bleedSeverity, internalBleedComplication), 240, 90)
+		local bilateral = bleedSeverity >= 0.8 and thoracicOrganDamage >= 0.75
 		local hemothoraxTarget = hemothoraxDrive
 		local targetL = (bilateral or org.internalBleedLungSide == "L") and hemothoraxTarget or 0
 		local targetR = (bilateral or org.internalBleedLungSide == "R") and hemothoraxTarget or 0
@@ -992,7 +992,8 @@ module[2] = function(owner, org, timeValue)
 		org.hemothoraxR = max(org.hemothoraxR, math.Approach(org.hemothoraxR, targetR, timeValue / fillTime * conditionMul))
 	end
 
-	org.hemothorax = math.Clamp(max(org.hemothoraxTrauma, (org.hemothoraxL + org.hemothoraxR) / 2), 0, 1)
+	local hemothoraxSides = max(org.hemothoraxL, org.hemothoraxR) * 0.75 + math.min(org.hemothoraxL, org.hemothoraxR) * 0.25
+	org.hemothorax = math.Clamp(max(org.hemothoraxTrauma, hemothoraxSides), 0, 1)
 
 	-- Relative arterial oxygenation (0..30 game scale). The nonlinear reserve
 	-- means moderate gas-exchange impairment does not immediately equal severe

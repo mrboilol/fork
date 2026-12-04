@@ -242,7 +242,7 @@ local DEV_LIST = {
 	{"chest", 1, true}, {"pelvis", 1, true}, {"lleg", 1, true}, {"rleg", 1, true}, {"larm", 1, true}, {"rarm", 1, true},
 	{"stamina.1", "stamina.max"}, {"satiety", 100}, {"hydration", 100}, {"thirst", 100, true}, {"bodyoxygen", 1}, {"regeneratehp", 1}, {"nausea", 1, true},
 	{"fear", 1, true}, {"panicattack", 1, true}, {"goodmood", 1}, {"depression", 1, true}, {"anger", 1, true}, {"chronicStrain", 1, true},
-	{"hopelessness", 1, true}, {"desolation", 1, true}, {"suicidal", 1, true},
+	{"hopelessness", 1, true}, {"desolation", 1, true}, {"resignation", 1, true},
 }
 
 local DEV_TIMERS = {{"DEATH TIMER", "deathStateEnd"}, {"defib grace", "defibDeathGrace"}, {"rhythm recovery", "rhythmRecoveryUntil"}, {"otrub min", "otrubMinUntil"}}

@@ -10,15 +10,6 @@ SWEP.WorldModel = "models/weapons/tfa_nmrih/w_me_crowbar.mdl"
 SWEP.WorldModelExchange = "models/weapons/tfa_nmrih/w_me_crowbar.mdl"
 SWEP.ViewModel = ""
 
-SWEP.SuicidePos = Vector(9, 12, 18)
-SWEP.SuicideAng = Angle(60, -30, 0)
-SWEP.SuicideCutVec = Vector(1, 5, 1)
-SWEP.SuicideCutAng = Angle(10, 0, 0)
-SWEP.SuicideTime = 0.5
-SWEP.SuicideSound = "player/flesh/flesh_bullet_impact_03.wav"
-SWEP.CanSuicide = false
-SWEP.SuicideNoLH = false
-SWEP.SuicideHoldType = "slam"
 
 SWEP.NoHolster = true
 

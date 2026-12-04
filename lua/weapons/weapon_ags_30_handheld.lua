@@ -18,7 +18,6 @@ SWEP.EjectPos = Vector(11,0,19)
 SWEP.EjectAng = Angle(0,0,0)
 SWEP.EjectAddAng = Angle(0,0,-90)
 
-SWEP.CanSuicide = false
 
 SWEP.ScrappersSlot = "Primary"
 SWEP.weight = 5

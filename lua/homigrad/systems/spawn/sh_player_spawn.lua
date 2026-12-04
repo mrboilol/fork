@@ -167,7 +167,6 @@ hook.Add("player_spawn", "homigrad-spawn3", function(data)
 		if SERVER then
 			ply.organism.lightstun = 0
 			ply:SetLocalVar("stun", ply.organism.lightstun)
-			ply.suiciding = false
 		end
 
 		ply.posture = 0

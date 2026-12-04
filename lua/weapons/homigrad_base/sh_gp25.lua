@@ -93,7 +93,6 @@ if CLIENT then
 		local reloadLHIKWeight = self:GetARC9ReloadLHIKWeight()
 		local actionActive = self.reload
 		local usePose = IsValid(owner)
-			and not owner.suiciding
 			and self.lhandik
 			and hg.CanUseLeftHand(owner)
 			and not hg.UsesLeftHand(owner)

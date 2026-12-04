@@ -40,7 +40,6 @@ SWEP.LocalMuzzleAng = Angle(.3,0,0)
 SWEP.WeaponEyeAngles = Angle(-0.7,0.1,0)
 
 SWEP.CustomShell = "762x54"
-SWEP.CanSuicide = false
 
 SWEP.ReloadSound = "weapons/tfa_ins2/k98/m40a1_boltlatch.wav"
 SWEP.CockSound = "weapons/tfa_ins2/k98/m40a1_boltlatch.wav"

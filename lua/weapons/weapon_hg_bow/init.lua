@@ -36,9 +36,9 @@ function SWEP:PrimaryAttack()
 		bullet.Damage = 35
 		bullet.Force = 80
 		bullet.AmmoType = "Arrow"
-		bullet.Attacker = ply.suiciding and Entity(0) or ply
+		bullet.Attacker = ply
 		--bullet.Shooter = ply
-		bullet.IgnoreEntity = not ply.suiciding and (ply.InVehicle and ply:InVehicle() and ply:GetVehicle() or hg.GetCurrentCharacter(ply)) or nil
+		bullet.IgnoreEntity = ply.InVehicle and ply:InVehicle() and ply:GetVehicle() or hg.GetCurrentCharacter(ply)
 		bullet.Penetration = 1
 		--ply:LagCompensation(true)
 		hg.PhysBullet.CreateBullet(bullet)

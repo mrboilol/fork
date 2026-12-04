@@ -784,7 +784,7 @@ local function getMoodShift(org, state)
 
 	local config = CONFIG.mood
 	local depression = rampUp(tonumber(org.depression) or 0, config.depressionStart, config.depressionFull)
-	local mood = math.max(depression, tonumber(org.desolation) or 0, tonumber(org.suicidal) or 0)
+	local mood = math.max(depression, tonumber(org.desolation) or 0, tonumber(org.resignation) or 0)
 
 	return math.Clamp(mood, 0, 1) * config.maxShift
 end
@@ -939,14 +939,8 @@ module[2] = function(owner, org, timeValue)
 	sendState(owner, org)
 end
 
-function SimpleHealth.Suicide(org)
-	if not SimpleHealth.GetState(org) or not org.alive then return end
-
-	die(org, "suicide", "self-inflicted blow")
-end
-
 local function resolveDeathCause(org, state)
-	if org.simpleDeathCause == "suicide" then return "suicide" end
+	if org.simpleDeathCauseForce and org.simpleDeathCause then return org.simpleDeathCause end
 	if org.fatalBrainDeath and (tonumber(org.spine3) or 0) >= 1 then return "neck" end
 
 	local recent = state.lastDamageTime and CurTime() - state.lastDamageTime <= CONFIG.recentDamageTime

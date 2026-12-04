@@ -12,15 +12,6 @@ SWEP.WorldModelExchange = "models/weapons/w_melee_rebel_axe.mdl"
 SWEP.ViewModel = ""
 SWEP.modelscale = 1.1
 
-SWEP.SuicidePos = Vector(25, 1, -31.2)
-SWEP.SuicideAng = Angle(-90, -180, 90)
-SWEP.SuicideCutVec = Vector(3, -6, 0)
-SWEP.SuicideCutAng = Angle(10, 0, 0)
-SWEP.SuicideTime = 0.5
-SWEP.SuicideSound = "weapons/knife/knife_hit1.wav"
-SWEP.CanSuicide = true
-SWEP.SuicideNoLH = true
-SWEP.SuicidePunchAng = Angle(0, -15, 0)
 
 SWEP.bloodID = 3
 

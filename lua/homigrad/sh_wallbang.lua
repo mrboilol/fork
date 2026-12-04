@@ -1,26 +1,12 @@
 hg.WallBang = hg.WallBang or {}
 local WB = hg.WallBang
 
-WB.Reach = 80
-WB.MaxDist = 36
-WB.BraceDist = 22
-WB.HandReach = 32
-WB.ApproachTime = 3
-WB.ApproachSpeed = 120
-WB.Windup = 0.22
-WB.Impact = 0.29
-WB.Duration = 0.68
-WB.Cooldown = 0.75
-WB.HandSpread = 9
-WB.HandDrop = 7
-WB.HandOff = 5
 WB.ConcussionScale = 0.4
 WB.BrainScale = 0.4
 WB.SkullHit = 0.4
 WB.AdrenalinePerHit = 0.45
 WB.AdrenalineMax = 4
 WB.WoundMul = 1.6
-WB.TerminalBrain = 0.4
 WB.SimpleSkullMul = 2.25
 
 local vecUp = Vector(0, 0, 1)
@@ -29,224 +15,16 @@ function WB.Active(ply)
 	return IsValid(ply) and ply:GetNWBool("hg_wallbang", false)
 end
 
-function WB.Plane(ply)
-	return ply:GetNWVector("hg_wallbang_pos"), ply:GetNWVector("hg_wallbang_norm")
-end
-
-function WB.WallDist(ply)
-	local pos, norm = WB.Plane(ply)
-	return (ply:EyePos() - pos):Dot(norm)
-end
-
-function WB.SlamCurve(t)
-	if t < 0 or t >= WB.Duration then return 0 end
-	if t < WB.Windup then
-		return -0.35 * math.ease.OutQuad(t / WB.Windup)
-	end
-	if t < WB.Impact then
-		return Lerp(math.ease.InCubic((t - WB.Windup) / (WB.Impact - WB.Windup)), -0.35, 1)
-	end
-	return 1 - math.ease.OutBack((t - WB.Impact) / (WB.Duration - WB.Impact))
-end
-
-function WB.SlamValue(ply)
-	local start = ply:GetNWFloat("hg_wallbang_slam", 0)
-	if start <= 0 then return 0 end
-	return WB.SlamCurve(CurTime() - start)
-end
-
-hook.Add("StartCommand", "hg_wallbang_input", function(ply, cmd)
-	if not WB.Active(ply) then
-		ply.wallbangAttackHeld = nil
-		return
-	end
-
-	local attack = cmd:KeyDown(IN_ATTACK)
-	if SERVER and attack and not ply.wallbangAttackHeld then
-		WB.Slam(ply)
-	end
-	ply.wallbangAttackHeld = attack
-
-	if SERVER then cmd:RemoveKey(IN_ATTACK) end
-	cmd:RemoveKey(IN_ATTACK2)
-	cmd:RemoveKey(IN_JUMP)
-	cmd:RemoveKey(IN_SPEED)
-
-	local _, norm = WB.Plane(ply)
-	local fwd, side = 0, 0
-	local dist = WB.WallDist(ply)
-	if dist > WB.BraceDist then
-		local ang = cmd:GetViewAngles()
-		ang.p = 0
-		local speed = WB.ApproachSpeed * math.Clamp((dist - WB.BraceDist) / 10, 0.3, 1)
-		fwd = ang:Forward():Dot(-norm) * speed
-		side = ang:Right():Dot(-norm) * speed
-	end
-	cmd:SetForwardMove(fwd)
-	cmd:SetSideMove(side)
-end)
-
-local angBend = Angle()
-hook.Add("Bones", "hg_wallbang_bones", function(ply, dtime)
-	if not WB.Active(ply) or IsValid(ply.FakeRagdoll) then
-		ply.wallbangBrace = nil
-		return
-	end
-
-	local close = WB.WallDist(ply) <= WB.HandReach
-	ply.wallbangBrace = math.Approach(ply.wallbangBrace or 0, close and 1 or 0, (dtime or FrameTime()) * 3)
-	local brace = math.ease.InOutSine(ply.wallbangBrace)
-
-	local reach = math.Clamp((WB.WallDist(ply) - 5) / 28, 0, 0.9)
-	local bend = math.deg(math.asin(reach))
-	local slam = WB.SlamValue(ply)
-	local amount = bend * (0.15 * brace + slam * 0.85)
-
-	angBend:SetUnpacked(0, amount * 0.25, 0)
-	hg.bone.Set(ply, "spine", vector_origin, angBend, "wallbang")
-	angBend:SetUnpacked(0, amount * 0.35, 0)
-	hg.bone.Set(ply, "spine1", vector_origin, angBend, "wallbang")
-	angBend:SetUnpacked(0, amount * 0.25, 0)
-	hg.bone.Set(ply, "spine2", vector_origin, angBend, "wallbang")
-	angBend:SetUnpacked(0, 6 * brace + slam * 18, slam > 0.9 and math.sin(CurTime() * 40) * 2 or 0)
-	hg.bone.Set(ply, "head", vector_origin, angBend, "wallbang")
-end)
-
-if CLIENT then
-	local angLH = Angle(-135, -90, 180)
-	local angRH = Angle(-135, 90, 0)
-
-	local function placeHand(ply, bone, pos, ang)
-		local id = ply:LookupBone(bone)
-		local mat = id and ply:GetBoneMatrix(id)
-		if not mat then return end
-		mat:SetTranslation(pos)
-		mat:SetAngles(ang)
-		hg.bone_apply_matrix(ply, id, mat)
-	end
-
-	function hg.WallBangTPIK(ent, ply, wpn)
-		if ent ~= ply or not IsValid(wpn) or not WB.Active(ply) or WB.WallDist(ply) > WB.HandReach then return end
-
-		local wallPos, norm = WB.Plane(ply)
-		local eye = ply:EyePos()
-		local center = eye - norm * (eye - wallPos):Dot(norm)
-		local inAng = (-norm):Angle()
-		local right = inAng:Right()
-		local slam = math.max(WB.SlamValue(ply), 0)
-
-		local base = center - vecUp * (WB.HandDrop - slam * 1.5) + norm * (WB.HandOff - slam * 0.6)
-		local _, lang = LocalToWorld(vector_origin, angLH, vector_origin, inAng)
-		local _, rang = LocalToWorld(vector_origin, angRH, vector_origin, inAng)
-
-		placeHand(ply, "ValveBiped.Bip01_L_Hand", base - right * WB.HandSpread, lang)
-		placeHand(ply, "ValveBiped.Bip01_R_Hand", base + right * WB.HandSpread, rang)
-
-		wpn.lhandik = true
-		wpn.rhandik = true
-	end
-
-	return
-end
-
-local function stop(ply)
-	if not IsValid(ply) then return end
-	ply:SetNWBool("hg_wallbang", false)
-	ply:SetNWFloat("hg_wallbang_slam", 0)
-	ply.wallbangNext = nil
-	ply.wallbangReached = nil
-	ply.wallbangApproachEnd = nil
-	ply.wallbangQueued = nil
-end
-WB.Stop = stop
+if CLIENT then return end
 
 local handsClasses = {
 	weapon_hands_sh = true,
 	weapon_hg_coolhands = true,
 }
 
-local function handsClass(ply)
-	return hg.GetHandsWeaponClass and hg.GetHandsWeaponClass(ply) or "weapon_hands_sh"
-end
-
 local function holdingHands(ply)
 	local wep = ply:GetActiveWeapon()
 	return IsValid(wep) and handsClasses[wep:GetClass()] and wep or nil
-end
-
-local function canBrace(ply, allowSwitch)
-	if not IsValid(ply) or not ply:Alive() or IsValid(ply.FakeRagdoll) or ply:InVehicle() then return false end
-	if not holdingHands(ply) and not (allowSwitch and ply:HasWeapon(handsClass(ply))) then return false end
-	if IsValid(ply:GetNetVar("carryent")) or IsValid(ply:GetNetVar("carryent2")) then return false end
-	if ply:GetNetVar("handcuffed", false) then return false end
-	local org = ply.organism
-	if org and (org.otrub or not org.canmove) then return false end
-	return hg.CanUseLeftHand(ply) and hg.CanUseRightHand(ply)
-end
-
-local function wallSurface(ent)
-	if not IsValid(ent) then return false end
-	if ent:IsPlayer() or ent:IsNPC() or ent:IsRagdoll() then return false end
-	local phys = ent:GetPhysicsObject()
-	return not IsValid(phys) or not phys:IsMotionEnabled()
-end
-
-local sweepYaw = {0, 25, -25, 50, -50, 75, -75, 100, -100}
-
-local function findWall(ply)
-	local eye = ply:EyePos()
-	local ang = ply:EyeAngles()
-	local baseYaw = ang.y
-	ang.p = 0
-	ang.r = 0
-
-	local bestPos, bestNorm, bestDist
-	for _, yaw in ipairs(sweepYaw) do
-		ang.y = baseYaw + yaw
-		local tr = util.TraceLine({
-			start = eye,
-			endpos = eye + ang:Forward() * WB.Reach,
-			filter = ply,
-			mask = MASK_PLAYERSOLID
-		})
-
-		if tr.Hit and not tr.StartSolid and math.abs(tr.HitNormal.z) <= 0.4 and (tr.HitWorld or wallSurface(tr.Entity)) then
-			local norm = Vector(tr.HitNormal.x, tr.HitNormal.y, 0)
-			norm:Normalize()
-			local dist = (eye - tr.HitPos):Dot(norm)
-			if dist >= 1 and (not bestDist or dist < bestDist) then
-				bestPos, bestNorm, bestDist = tr.HitPos, norm, dist
-			end
-		end
-	end
-
-	return bestPos, bestNorm
-end
-
-function WB.Start(ply)
-	if not canBrace(ply, true) then return false end
-
-	local hitPos, norm = findWall(ply)
-	if not hitPos then return false end
-
-	local wep = holdingHands(ply)
-	if not wep then
-		ply:SelectWeapon(handsClass(ply))
-		wep = holdingHands(ply)
-		if not wep then return false end
-	end
-	if wep.SetFists then wep:SetFists(false) end
-
-	ply:SetNWVector("hg_wallbang_pos", hitPos)
-	ply:SetNWVector("hg_wallbang_norm", norm)
-	ply:SetNWFloat("hg_wallbang_slam", 0)
-	ply:SetNWBool("hg_wallbang", true)
-	ply.wallbangCount = ply.wallbangCount or 0
-	ply.wallbangReached = nil
-	ply.wallbangApproachEnd = CurTime() + WB.ApproachTime
-	ply.wallbangQueued = nil
-
-	return true
 end
 
 local function headPos(ply)
@@ -344,36 +122,10 @@ local function impact(ply, wallPos, norm, scale)
 	dmgInfo:SetDamage(12 * mul)
 	hook.Run("HomigradDamage", ply, dmgInfo, HITGROUP_HEAD, ply, 4 * mul)
 
-	if simple and (scale or 1) >= 1 and hg.SimpleHealth.GetCritState(hg.SimpleHealth.GetHealth(simple), simple) ~= hg.SimpleHealth.CRIT_NONE then
-		hg.SimpleHealth.Suicide(org)
-		return
-	end
-
-	local braindead = hg.organism.IsBrainDamageIgnored and hg.organism.IsBrainDamageIgnored(org)
-	if oldSkull >= 1 and (scale or 1) >= 1 and not braindead and ply:Alive() then
-		org.brain = math.max(org.brain or 0, WB.TerminalBrain)
-		if hg.organism.StartConvulsion then hg.organism.StartConvulsion(ply, org) end
-	end
+	return oldSkull, simple
 end
 
-function WB.Slam(ply)
-	if (ply.wallbangNext or 0) > CurTime() or not ply.wallbangReached then
-		ply.wallbangQueued = true
-		return
-	end
-	if WB.WallDist(ply) > WB.HandReach then return end
-
-	ply.wallbangQueued = nil
-	ply.wallbangNext = CurTime() + WB.Cooldown
-	local start = CurTime()
-	ply:SetNWFloat("hg_wallbang_slam", start)
-
-	timer.Simple(WB.Impact, function()
-		if not IsValid(ply) or not WB.Active(ply) or ply:GetNWFloat("hg_wallbang_slam", 0) ~= start then return end
-		if not ply:Alive() then return end
-		impact(ply, WB.Plane(ply))
-	end)
-end
+WB.HeadImpact = impact
 
 WB.HeadbuttReach = 25
 WB.HeadbuttTilt = 20
@@ -494,35 +246,10 @@ hook.Add("Player Think", "hg_headbutt_think", function(ply)
 	WB.Headbutt(ply, delta / math.max(now - ply.headbuttPitchTime, 0.01))
 end)
 
-hook.Add("Player Think", "hg_wallbang_think", function(ply)
-	if not WB.Active(ply) then return end
-
-	local dist = WB.WallDist(ply)
-	if not ply.wallbangReached and dist <= WB.HandReach then
-		ply.wallbangReached = true
-		ply.wallbangNext = math.max(ply.wallbangNext or 0, CurTime() + 0.3)
-		ply:EmitSound("physics/body/body_medium_impact_soft" .. math.random(1, 7) .. ".wav", 55, math.random(95, 110), 0.5)
-	end
-
-	if ply.organism then ply.organism.wallbangGritUntil = CurTime() + 1.5 end
-
-	if ply.wallbangQueued and ply.wallbangReached and (ply.wallbangNext or 0) <= CurTime() then
-		WB.Slam(ply)
-	end
-
-	if not canBrace(ply) or dist < 1
-		or (ply.wallbangReached and dist > WB.MaxDist)
-		or (not ply.wallbangReached and (dist > WB.Reach + 8 or (ply.wallbangApproachEnd or 0) < CurTime())) then
-		stop(ply)
-	end
-end)
-
 hook.Add("PlayerDeath", "hg_wallbang_death", function(ply)
-	stop(ply)
 	ply.wallbangCount = nil
 end)
 
 hook.Add("PlayerSpawn", "hg_wallbang_spawn", function(ply)
-	stop(ply)
 	ply.wallbangCount = nil
 end)

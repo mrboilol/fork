@@ -11,15 +11,6 @@ SWEP.WorldModelReal = "models/swordtemp/c_kf2_katana.mdl"
 SWEP.WorldModelExchange = "models/hatedmekkr/boneworks/weapons/melee/blades/swords/bw_wpn_swd_katana.mdl"
 SWEP.ViewModel = ""
 
-SWEP.SuicidePos = Vector(20, 1, -27)
-SWEP.SuicideAng = Angle(-90, -180, 90)
-SWEP.SuicideCutVec = Vector(3, -6, 0)
-SWEP.SuicideCutAng = Angle(10, 0, 0)
-SWEP.SuicideTime = 0.5
-SWEP.SuicideSound = "weapons/knife/knife_hit1.wav"
-SWEP.CanSuicide = false
-SWEP.SuicideNoLH = true
-SWEP.SuicidePunchAng = Angle(5, -15, 0)
 
 SWEP.NoHolster = true
 

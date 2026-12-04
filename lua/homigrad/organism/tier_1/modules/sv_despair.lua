@@ -21,18 +21,18 @@ local K = {
 
 	switchMargin = 0.15,
 	giveUpStart = 0.6,
-	suicidalRise = 1 / 50,
-	suicidalFall = 1 / 70,
+	resignationRise = 1 / 50,
+	resignationFall = 1 / 70,
 
 	hopeDepression = 0.012,
 	desolationDepression = 0.006,
 	hopeHeartStrain = 1 / 140,
 	hopeArrhythmia = 0.004,
-	suicidalHeart = 0.5,
+	resignationHeart = 0.5,
 	desolationAdrenaline = 0.65,
-	suicidalAdrenaline = 0.5,
+	resignationAdrenaline = 0.5,
 	adrenalineFloor = 0.15,
-	suicidalSuccumb = 0.35,
+	resignationSuccumb = 0.35,
 	shockMax = 0.85,
 	shockHold = 25,
 	hopeSuccumb = 0.1,
@@ -53,11 +53,6 @@ local THOUGHTS = {
 		{"I'm not getting out of this...", "Why won't it get easier...", "I can't stop shaking..."},
 		{"I'm going to die here. I know it.", "It's over. It's all over.", "There's no point to it..."},
 	},
-	suicidal = {
-		{"What's even the point anymore...", "Maybe it's better if it just ends.", "I don't care anymore."},
-		{"Im fucking done.", "I don't want to feel this anymore.", "Let it end. Please."},
-		{"Make it quick. Just make it quick.", "I'm done. I just want it over.", "Why won't it just end already..."},
-	},
 	givingUp = {
 		{"What's even the point anymore...", "I can't keep this up...", "I'm so tired of this..."},
 		{"I'm done trying.", "I've got nothing left.", "I can't do this anymore..."},
@@ -65,16 +60,11 @@ local THOUGHTS = {
 	},
 }
 
-local FIELDS = {"hopelessness", "desolation", "suicidal"}
+local FIELDS = {"hopelessness", "desolation", "resignation"}
 
 local function depressionOn()
 	local cvar = GetConVar("hg_depression")
 	return not cvar or cvar:GetBool()
-end
-
-local function selfHarmOn()
-	local cvar = GetConVar("hg_selfharm")
-	return depressionOn() and (not cvar or cvar:GetBool())
 end
 
 local function isImmune(ply)
@@ -84,7 +74,7 @@ end
 local function clearDespair(org)
 	org.hopelessness = 0
 	org.desolation = 0
-	org.suicidal = 0
+	org.resignation = 0
 	org.despairHeart = 0
 	org.despairShake = 0
 	org.despairSuccumb = 0
@@ -131,6 +121,8 @@ end
 function hg.organism.ShockDespair(ply, amount)
 	local org = ply.organism
 	if not org or not org.alive or org.otrub or isImmune(ply) then return end
+	amount = amount * (1 - hg.organism.GetLifeHold(org))
+	if amount <= 0 then return end
 
 	local now = CurTime()
 	local kind = org.despairKind
@@ -181,7 +173,7 @@ local function updateThoughts(ply, org, now)
 	if stage == 0 or stage <= (org.despairStage[best] or 0) or now < (org.despairNextThought or 0) then return end
 	org.despairStage[best] = stage
 	org.despairNextThought = now + K.thoughtCooldown
-	local pool = THOUGHTS[best == "suicidal" and not selfHarmOn() and "givingUp" or best][stage]
+	local pool = THOUGHTS[(hg.DespairPoolOverride and hg.DespairPoolOverride(best)) or (best == "resignation" and "givingUp" or best)][stage]
 	if hg.organism.EmotionThought then
 		hg.organism.EmotionThought(ply, pool[math.random(#pool)], 6, "despair_" .. best)
 	end
@@ -224,23 +216,26 @@ local function updatePlayer(ply, org, counts, twoTeams, now)
 			end
 		end
 
+		local open = 1 - hg.organism.GetLifeHold(org)
+		hopeTarget, desoTarget = hopeTarget * open, desoTarget * open
+
 		org.hopelessness = Approach(hope, hopeTarget, dt * (hopeTarget > hope and K.hopelessRise or K.hopelessFall))
 		org.desolation = Approach(deso, desoTarget, dt * (desoTarget > deso and K.desolationRise or K.desolationFall))
 		if org.hopelessness <= 0 and org.desolation <= 0 then kind = nil end
 		org.despairKind = kind
 
 		local h, d = org.hopelessness, org.desolation
-		local suicidalTarget = Clamp((max(h, d) - K.giveUpStart) / (1 - K.giveUpStart), 0, 1) * Lerp(Clamp(org.depression or 0, 0, 1), 0.7, 1)
-		local s = org.suicidal or 0
-		org.suicidal = Approach(s, suicidalTarget, dt * (suicidalTarget > s and K.suicidalRise or K.suicidalFall))
+		local resignationTarget = not hg.SelfHarmAddon and 0 or Clamp((max(h, d) - K.giveUpStart) / (1 - K.giveUpStart), 0, 1) * Lerp(Clamp(org.depression or 0, 0, 1), 0.7, 1) * open
+		local s = org.resignation or 0
+		org.resignation = Approach(s, resignationTarget, dt * (resignationTarget > s and K.resignationRise or K.resignationFall))
 	end
 
-	local h, d, s = org.hopelessness or 0, org.desolation or 0, org.suicidal or 0
+	local h, d, s = org.hopelessness or 0, org.desolation or 0, org.resignation or 0
 	local full = gameplay >= 1
-	org.despairHeart = full and Clamp(h + s * K.suicidalHeart, 0, 1) or 0
+	org.despairHeart = full and Clamp(h + s * K.resignationHeart, 0, 1) or 0
 	org.despairShake = max(d, s * 0.5) * gameplay
-	org.despairSuccumb = (s * K.suicidalSuccumb + h * K.hopeSuccumb) * gameplay
-	org.despairAdrenalineMul = max(1 - (d * K.desolationAdrenaline + s * K.suicidalAdrenaline) * gameplay, K.adrenalineFloor)
+	org.despairSuccumb = (s * K.resignationSuccumb + h * K.hopeSuccumb) * gameplay
+	org.despairAdrenalineMul = max(1 - (d * K.desolationAdrenaline + s * K.resignationAdrenaline) * gameplay, K.adrenalineFloor)
 
 	if full and hg.organism.AddDepression then
 		if h > 0 then hg.organism.AddDepression(org, h * K.hopeDepression * dt, "dying") end
@@ -271,7 +266,7 @@ timer.Create("HG_Despair", K.interval, 0, function()
 		local org = ply.organism
 		if not org then continue end
 		if not ply:Alive() or not org.alive or isImmune(ply) then
-			if (org.hopelessness or 0) > 0 or (org.desolation or 0) > 0 or (org.suicidal or 0) > 0 then clearDespair(org) end
+			if (org.hopelessness or 0) > 0 or (org.desolation or 0) > 0 or (org.resignation or 0) > 0 then clearDespair(org) end
 			continue
 		end
 		updatePlayer(ply, org, counts, twoTeams, now)

@@ -201,7 +201,7 @@ local function updateIsolation(owner, org, timeValue, now, K)
 	end
 
 	org.psycheIsolatedFor = (org.psycheIsolatedFor or 0) + timeValue
-	if org.psycheIsolatedFor < K.isolationTime then return end
+	if org.psycheIsolatedFor < K.isolationTime or hg.organism.GetLifeHold(org) >= 0.5 then return end
 	if hg.organism.AddDepression then hg.organism.AddDepression(org, timeValue * K.isolationRate, "dying") end
 	psycheThought(owner, "isolation")
 end

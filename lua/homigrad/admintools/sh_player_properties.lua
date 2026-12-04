@@ -245,7 +245,7 @@ local organismEditorTabs = {
 	}},
 	{name = "Mind", icon = "icon16/emoticon_unhappy.png", fields = {
 		"fear", "fearadd", "panicattack", "panicattackadd", "panicattackActive", "goodmood", "depression", "anger", "chronicStrain",
-		"hopelessness", "desolation", "suicidal", "cotard",
+		"hopelessness", "desolation", "resignation", "cotard",
 	}},
 	{name = "Body", icon = "icon16/user_gray.png", fields = {
 		"stamina.current", "stamina.max", "stamina.range", "stamina.regen", "stamina.sub", "stamina.subadd", "satiety", "hydration", "thirst",
@@ -272,7 +272,7 @@ local organismEditorUnitFields = {
 	hemothorax = true, jaw = true, larm = true, lleg = true, liver = true, myocardialOxygen = true, rarm = true, rleg = true,
 	pelvis = true, perfusion = true, peripheralperfusion = true, pneumothorax = true, skull = true, spine1 = true, spine2 = true,
 	spine3 = true, trachea = true, infection = true, pneumonia = true, lungWater = true, hepaticFailure = true, hepaticToxin = true,
-	goodmood = true, depression = true, panicattack = true, hopelessness = true, desolation = true, suicidal = true,
+	goodmood = true, depression = true, panicattack = true, hopelessness = true, desolation = true, resignation = true,
 	chronicStrain = true, cotard = true, septicShock = true, ["lungsL.1"] = true, ["lungsR.1"] = true,
 	["simple.heartEfficiency"] = true, ["simple.consciousnessCap"] = true,
 }

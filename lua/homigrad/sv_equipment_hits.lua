@@ -1307,7 +1307,7 @@ end
 
 function hg.SkipOwnGripHit(trace, startPos, endPos, shooter, filter, mask)
     if IsValid(shooter) and shooter:IsWeapon() then shooter = shooter:GetOwner() end
-    if not IsValid(shooter) or not shooter:IsPlayer() or shooter.suiciding then return trace end
+    if not IsValid(shooter) or not shooter:IsPlayer() or shooter.hgNoGripSkip then return trace end
     local direction = (endPos - startPos):GetNormalized()
     for _ = 1, 4 do
         if not trace or not trace.Hit or not TraceBelongsToPlayer(trace, shooter) or not IsOwnGripHit(trace, shooter) then break end

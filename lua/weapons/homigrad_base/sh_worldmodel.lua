@@ -43,7 +43,6 @@ local angZero, vecZero = Angle(0, 0, 0), Vector(0, 0, 0) -- а неисполь�
 -- local angPosture6 = Angle(30, 20, 0)
 -- local angPosture7 = Angle(5, -30, 0)
 -- local angPosture8 = Angle(40, 10, -30)
--- local angSuicide = Angle(-35, 120, 0)
 -- local angReload = Angle(-20, 10, 0)
 
 SWEP.AllowedInspect = true
@@ -158,7 +157,6 @@ function SWEP:ChangeGunPos(dtime)
 	if not IsValid(ply) then return end
 	if not ply:IsPlayer() then return end
 
-	if ply.suiciding then self.weaponAngLerp:Zero() self.weaponAng:Zero() return end
 	
 	local fakeRagdoll = IsValid(ply.FakeRagdoll)
 
@@ -266,7 +264,7 @@ function SWEP:ChangeGunPos(dtime)
 	-- 	func(self, ply, huya)
 	-- end
 
-	if (ply.posture == 7 or ply.posture == 8) and not self.reload and not ply.suiciding then
+	if (ply.posture == 7 or ply.posture == 8) and not self.reload then
 		--gangsta mode!!!
 		if ply.posture == 7 then
 			self.weaponAng[3] = self.weaponAng[3] - (not self:IsZoom() and 60 or 0)
@@ -340,8 +338,7 @@ function SWEP:PosAngChanges(ply, desiredPos, desiredAng, bNoAdditional, closeani
 	local inuse = self:InUse()
 		
 	self.setrhik = true
-	self.setlhik = !self:IsPistolHoldType() or !ply.suiciding
-	self.setlhik = !self:IsResting() and (not (ply.posture == 7 or ply.posture == 8 or ( (self:IsPistolHoldType() or self.CanEpicRun) and self:IsSprinting() and !(ply.organism and ply.organism.rarmamputated) ) or (self:IsPistolHoldType() and ply.posture == 9) or (self:IsPistolHoldType() and ply.suiciding) ) or self.reload and self.setlhik or false)
+	self.setlhik = !self:IsResting() and (not (ply.posture == 7 or ply.posture == 8 or ( (self:IsPistolHoldType() or self.CanEpicRun) and self:IsSprinting() and !(ply.organism and ply.organism.rarmamputated) ) or (self:IsPistolHoldType() and ply.posture == 9) ) or self.reload and self.setlhik or false)
 	self.setlhik = !(self:IsPistolHoldType() and (self:GetButtstockAttack() - CurTime() > -0.5)) and self.setlhik
 	local handSupport = self.GetHandSupportState and self:GetHandSupportState(ply)
 	if handSupport then
@@ -448,18 +445,6 @@ function SWEP:PosAngChanges(ply, desiredPos, desiredAng, bNoAdditional, closeani
 	veccopy.y = -(y or 0)
 	veccopy.z = z or 0
 
-	local willsuicide = ply:GetNWFloat("willsuicide", 0)
-	if ply.suiciding then--willsuicide > 0 then
-		local amt = 0.05 * math.Clamp(((ply.organism and ply.organism.heartbeat or 70) - 70) / 50, 0, 1)
-		if willsuicide > 0 then
-			amt = amt * (1 - math.max((willsuicide - CurTime()) / 5, 0))
-		else
-			amt = amt * (1 - math.max(((ply.startsuicide or CurTime()) - CurTime() + 1), 0))
-		end
-		desiredPos[1] = desiredPos[1] + math.Rand(-amt, amt)
-		desiredPos[2] = desiredPos[2] + math.Rand(-amt, amt)
-		desiredPos[3] = desiredPos[3] + math.Rand(-amt, amt)
-	end
 	
 	local angnorm = ang:Forward():Angle()
 

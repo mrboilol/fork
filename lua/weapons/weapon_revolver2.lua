@@ -398,7 +398,7 @@ function SWEP:Shoot(override)
 		self.shooanim = 1
 
 		local ply = self:GetOwner()
-		if SERVER and IsValid(ply) and ply:IsPlayer() and not ply.suiciding then
+		if SERVER and IsValid(ply) and ply:IsPlayer() then
 			hook.Run("HG_RussianRouletteSurvived", ply)
 		end
 

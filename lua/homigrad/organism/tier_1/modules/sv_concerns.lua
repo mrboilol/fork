@@ -8,6 +8,13 @@ end
 
 local FEAR_SHIELD_COST = 0.35
 local INJURY_CAP_DRAIN = 0.1
+local DYING_STRESS = {
+    dyingMin = 0.05,
+    panicStart = 0.1,
+    panicFull = 0.4,
+    adrenalineStart = 1.5,
+    adrenalineFull = 2.5,
+}
 local WOUND_THOUGHT_DEPRESSION_MAX = 0.25
 local WOUND_THOUGHT_MIN = 30
 local WOUND_THOUGHT_MAX = 60
@@ -170,6 +177,15 @@ local function getInjury(org)
     return severity, kind
 end
 
+local function getDyingMoodDrain(org)
+    if not hg.organism.GetDyingLevel or hg.organism.GetDyingLevel(org) <= DYING_STRESS.dyingMin then return 1 end
+
+    local panic = math.Clamp(((tonumber(org.panicattack) or 0) - DYING_STRESS.panicStart) / (DYING_STRESS.panicFull - DYING_STRESS.panicStart), 0, 1)
+    local adrenaline = math.Clamp(((tonumber(org.adrenaline) or 0) - DYING_STRESS.adrenalineStart) / (DYING_STRESS.adrenalineFull - DYING_STRESS.adrenalineStart), 0, 1)
+
+    return math.max(panic, adrenaline)
+end
+
 local function updateWoundThoughts(owner, org, kind)
     local rank = kind and WOUND_RANK[kind] or 0
     local shown = org.woundThoughtRank or 0
@@ -300,10 +316,10 @@ module[2] = function(owner, org, timeValue)
     GetGoodMood(org)
     AbsorbFear(org)
 
-    -- Natural mood decay towards 0
-    org.goodmood = math.Approach(org.goodmood, 0, timeValue / 420)
+    local moodDrain = getDyingMoodDrain(org)
 
-    -- Track fear duration for cumulative penalty
+    org.goodmood = math.Approach(org.goodmood, 0, timeValue / 420 * moodDrain)
+
     local fear = org.fear or 0
     if fear > 0.1 then
         org._fearDuration = (org._fearDuration or 0) + timeValue
@@ -311,46 +327,34 @@ module[2] = function(owner, org, timeValue)
         org._fearDuration = math.max((org._fearDuration or 0) - timeValue * 0.5, 0)
     end
 
-    -- Track when goodmood is lost (drops below 0.3)
     if (org.goodmood or 0) < 0.3 and (org._prevGoodMood or 1) >= 0.3 then
         org._goodmoodLostTime = CurTime()
     end
     org._prevGoodMood = org.goodmood
 
-    -- Check if in penalty window (30 seconds after losing goodmood)
     local timeSinceLoss = CurTime() - (org._goodmoodLostTime or 0)
     local inPenaltyWindow = timeSinceLoss < 30
 
-    -- Increase goodmood when in good condition.
-    -- Reduced by 75% during penalty window
     if org.fear < 0.1 and org.pain < 10 then
         local multiplier = inPenaltyWindow and 0.25 or 1
         goodmood_add = goodmood_add + timeValue * 0.008 * multiplier
     end
 
-    -- Good diet (satiety and hydration)
-    -- Reduced by 75% during penalty window
     if org.satiety > 80 and org.hydration > 80 then
         local multiplier = inPenaltyWindow and 0.25 or 1
         goodmood_add = goodmood_add + timeValue * 0.006 * multiplier
     end
 
-    -- Low pain
-    -- Reduced by 75% during penalty window
     if org.pain < 5 then
         local multiplier = inPenaltyWindow and 0.25 or 1
         goodmood_add = goodmood_add + timeValue * 0.004 * multiplier
     end
 
-    -- Good health (high blood, no bleeding)
-    -- Reduced by 75% during penalty window
     if (org.blood or 5000) > 4500 and (org.bleed or 0) < 1 then
         local multiplier = inPenaltyWindow and 0.25 or 1
         goodmood_add = goodmood_add + timeValue * 0.005 * multiplier
     end
 
-    -- Increase goodmood when on opioids/analgesia
-    -- Reduced by 75% during penalty window
     if org.analgesia > 1 then
         local multiplier = inPenaltyWindow and 0.25 or 1
         goodmood_add = goodmood_add + timeValue * 0.007 * math.Clamp(org.analgesia, 0, 5) * multiplier
@@ -373,8 +377,6 @@ module[2] = function(owner, org, timeValue)
         goodmood_add = goodmood_add - timeValue * (0.04 + panic * 0.16)
     end
 
-    -- Decrease goodmood when in fear.
-    -- Fear penalty scales with both current fear level and accumulated fear duration
     if org.fear > 0.2 then
         local fearDurationMultiplier = 1 + math.min((org._fearDuration or 0) / 60, 2) -- Up to 3x multiplier after 60 seconds of fear
         goodmood_add = goodmood_add - timeValue * 0.04 * org.fear * fearDurationMultiplier
@@ -390,7 +392,7 @@ module[2] = function(owner, org, timeValue)
 
     org.goodmood = math.Clamp(org.goodmood + goodmood_add, 0, 1)
     if org.goodmood > cap then
-        org.goodmood = math.Approach(org.goodmood, cap, timeValue * INJURY_CAP_DRAIN)
+        org.goodmood = math.Approach(org.goodmood, cap, timeValue * INJURY_CAP_DRAIN * moodDrain)
     end
 
     if org.isPly and IsValid(owner) and owner:IsPlayer() and owner:Alive() then
@@ -398,7 +400,6 @@ module[2] = function(owner, org, timeValue)
     end
 end
 
--- Decrease goodmood when taking damage
 hook.Add("HomigradDamage", "GoodMood_OnDamage", function(ply, dmgInfo, hitgroup, ent)
     if not IsValid(ply) then return end
     local org = ply.organism

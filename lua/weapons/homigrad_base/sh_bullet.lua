@@ -722,8 +722,8 @@ function SWEP:GetTraceFilter(owner, gun)
 	if IsValid(self.worldModel) then traceFilter[#traceFilter + 1] = self.worldModel end
 	local fakeGun = self.GetNWEntity and self:GetNWEntity("fakeGun") or nil
 	if IsValid(fakeGun) then traceFilter[#traceFilter + 1] = fakeGun end
-	if not owner.suiciding then traceFilter[#traceFilter + 1] = owner end
-	if not owner.suiciding and fake then traceFilter[#traceFilter + 1] = fake end
+	traceFilter[#traceFilter + 1] = owner
+	if fake then traceFilter[#traceFilter + 1] = fake end
 
 	return traceFilter
 end
@@ -878,7 +878,7 @@ function SWEP:GetRealDebilAttachment(muzzle_local_pos,muzzle_local_ang)
 	local eyeang = eyeang + (self.weaponAngLerp or angZero)
 	local _,ang2 = LocalToWorld(vector_origin,muzzle_local_ang,vector_origin,eyeang)
 	local pos,ang = LocalToWorld(muzzle_local_pos,muzzle_local_ang,gun:GetPos(),gun:GetAngles())
-	local angh = (owner.suiciding or IsValid(owner.FakeRagdoll)) and ang or ang2
+	local angh = IsValid(owner.FakeRagdoll) and ang or ang2
 
 	return pos,angh
 end
@@ -1022,46 +1022,12 @@ function SWEP:FireBullet()
 	enta:SetSolidFlags(FSOLID_NOT_SOLID)
 	enta:GetPhysicsObject():EnableMotion(false)--]]
 
-	local headpos, headang
-
-	if CLIENT then
-		if IsValid(ent) then
-			local head = ent:GetBoneMatrix(ent:LookupBone("ValveBiped.Bip01_Head1"))
-
-			if head then
-				headpos, headang = head:GetTranslation(), head:GetAngles()
-			else
-				headpos, headang = ent:GetPos(), ent:GetAngles()
-			end
-		end
-	else
-		--[[if IsValid(ent) then
-			headpos, headang = ent:GetBonePosition(ent:LookupBone("ValveBiped.Bip01_Head1"))
-			headpos = headpos + headang:Forward() * 3-- - dir * 10
-		end]]
-		if IsValid(ent) then
-			local head = ent:GetBoneMatrix(ent:LookupBone("ValveBiped.Bip01_Head1"))
-
-			if head then
-				headpos, headang = head:GetTranslation(), head:GetAngles()
-			else
-				headpos, headang = ent:GetPos(), ent:GetAngles()
-			end
-		end
-	end
-	
 	if isply then
 		owner:LagCompensation(false)
 	end
 
-	local suiciding = owner.suiciding
-	local willsuicidereal = suiciding
-	if isnpc then
-		suiciding, willsuicidereal = false, false
-	end
-
 	local bullet = {}
-    bullet.Src = (willsuicidereal and headpos or (trace and (trace.HitPos - trace.Normal) or pos))
+    bullet.Src = (trace and (trace.HitPos - trace.Normal) or pos)
 	bullet.Dir = dir
 	bullet.Attacker = owner
 	local traitAccuracyMul = IsValid(owner) and owner.GetTraitMultiplier and owner:GetTraitMultiplier("gun_accuracy", 1) or 1
@@ -1072,7 +1038,6 @@ function SWEP:FireBullet()
 	if IsValid(owner) and owner.IsSuperAdmin and owner:IsSuperAdmin() then
     	--debugoverlay.Line(bullet.Src, bullet.Src + bullet.Dir * 1000, 5, SERVER and Color(255, 0, 0) or Color(0, 0, 255))
     	--debugoverlay.Sphere(bullet.Src, 10, 5, SERVER and Color(255, 0, 0) or Color(0, 0, 255))
-    	--debugoverlay.Sphere(headpos, 10, 5, SERVER and Color(255, 0, 0) or Color(0, 0, 255))
 	end
 
 	if isnpc and CLIENT then
@@ -1125,7 +1090,7 @@ function SWEP:FireBullet()
 
 	bullet.noricochet = ammotype.noricochet
 	
-	local f1 = not owner.suiciding and owner or nil
+	local f1 = owner
 	local f2 = isply and owner:InVehicle() and owner:GetVehicle() or nil
 	local f3 = isply and owner.GetSimfphys and IsValid(owner:GetSimfphys()) and owner:GetSimfphys() or nil
 	local f4 = isply and owner:InVehicle() and owner.FakeRagdoll
@@ -1155,59 +1120,11 @@ function SWEP:FireBullet()
 		shot.Penetration = penetration
 		applyBallisticProfile(shot, ammotype, shot.Damage, penetration)
 
-		local suicideShot = SERVER and owner.suiciding and willsuicidereal and headpos ~= nil
-		if suicideShot then
-			local dmginfo = DamageInfo()
-			dmginfo:SetDamage(shot.Damage)
-			dmginfo:SetInflictor(self)
-			dmginfo:SetAttacker(owner)
-			dmginfo:SetDamageType(DMG_BULLET)
-			dmginfo:SetDamageForce(dir * shot.Force)
-			dmginfo:SetDamagePosition(headpos)
-			dmginfo:SetAmmoType(game.GetAmmoID(primary.Ammo))
-			local previousBullet = self.bullet
-			self.bullet = shot
-			hg.BallisticDamageInfo = hg.BallisticDamageInfo or {}
-			hg.BallisticDamageInfo[dmginfo] = shot
-			hg.BallisticDamageTrace = hg.BallisticDamageTrace or setmetatable({}, {__mode = "k"})
-			local headTrace = {
-				Entity = ent,
-				Hit = true,
-				HitPos = headpos,
-				Normal = dir,
-				HitNormal = -dir,
-				HitGroup = HITGROUP_HEAD,
-				HGHeadContact = true,
-				HGContactBoneName = "ValveBiped.Bip01_Head1",
-			}
-			hg.BallisticDamageTrace[dmginfo] = headTrace
-			local previousHit = hg.ActiveBallisticHit
-			hg.ActiveBallisticHit = {trace = headTrace}
-			ent:TakeDamageInfo(dmginfo)
-			hg.ActiveBallisticHit = previousHit
-			hg.BallisticDamageTrace[dmginfo] = nil
-			hg.BallisticDamageInfo[dmginfo] = nil
-			if self.bullet == shot then self.bullet = previousBullet end
-
-			local ammoData = game.GetAmmoData(game.GetAmmoID(primary.Ammo or ""))
-			local nonlethal = shot.IsBlank or ammotype.IsBlank or self.RubberBullets or (ammoData and bit.band(ammoData.dmgtype or 0, DMG_CLUB + DMG_SHOCK) ~= 0)
-			if not nonlethal and isply and owner:Alive() and math.random() < 0.95 then
-				if owner.organism then
-					owner.organism.brain = 1
-					owner.organism.deathStateKilled = true
-				end
-				owner:Kill()
-			end
-		end
-
-		if suicideShot then continue end
-
 		if(hg.PhysBullet and hg.PhysBullet.CreateBullet and self.UsePhysBullets and not shot.DontUsePhysBullets and not shot.ZCityWindDisablePhysBullets)then
 			if(SERVER)then
 				hg.PhysBullet.CreateBullet(shot)
 			end
 		else
-			--if owner.suiciding then bullet.DisableLagComp = true end
 			self:FireLuaBullets(shot)
 
 			if CLIENT and (shot.DontUsePhysBullets or shot.ZCityWindDisablePhysBullets or not (hg.PhysBullet and hg.PhysBullet.CreateBullet)) then

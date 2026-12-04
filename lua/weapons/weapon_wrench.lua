@@ -12,15 +12,6 @@ if CLIENT then
 	SWEP.BounceWeaponIcon = false
 end
 
-SWEP.SuicidePos = Vector(-12, -4, -8)
-SWEP.SuicideAng = Angle(-0, 30, -50)
-SWEP.SuicideCutVec = Vector(-2, -6, 2)
-SWEP.SuicideCutAng = Angle(10, 0, 0)
-SWEP.SuicideTime = 0.5
-SWEP.SuicideSound = "player/flesh/flesh_bullet_impact_03.wav"
-SWEP.CanSuicide = false
-SWEP.SuicideNoLH = true
-SWEP.SuicidePunchAng = Angle(5, -15, 0)
 SWEP.WorldModel = "models/hatedmekkr/boneworks/weapons/melee/blunts/misc/bw_wpn_bnt_wrench.mdl"
 SWEP.WorldModelReal = "models/weapons/tfa_nmrih/v_me_hatchet.mdl"
 SWEP.WorldModelExchange = "models/hatedmekkr/boneworks/weapons/melee/blunts/misc/bw_wpn_bnt_wrench.mdl"

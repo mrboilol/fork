@@ -592,7 +592,7 @@ function hg.DrawIncapacitatedText()
 
 	local remaining = math.max(deathStateEnd - CurTime(), 0)
 	remDeathStateColor.a = math.Clamp((INCAPACITATION_DEATH_TIME - remaining) / 2, 0, 1) * 255
-	local binding = input.LookupBinding("suicide")
+	local binding = input.LookupBinding("giveup")
 	binding = binding and binding ~= "" and string.upper(binding) or "K"
 	draw.SimpleText("Press " .. binding .. " to give up.", "HomigradFontTypewriterSmall", ScrW() / 2, ScrH() * 0.62 + ScreenScale(18), Color(210, 210, 210, remDeathStateColor.a * 0.8), TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
 end
@@ -683,7 +683,7 @@ hook.Add("Post Post Pre Post Processing", "organism-effects", function()
 		if ((disorientation and disorientation > 3) or (brain and brain > 0.2) or lply.PlayerClassName == "headcrabzombie" or lply:GetNetVar("headcrab")) and lply:Alive() then
 			lply:SetDSP(130)
 		else
-			lply:SetDSP((lply.suiciding and lply:Alive()) and 130 or normaldsp)
+			lply:SetDSP((lply.hgExtraDSP and lply:Alive()) and 130 or normaldsp)
 		end
 	end
 
@@ -714,9 +714,7 @@ hook.Add("Post Post Pre Post Processing", "organism-effects", function()
 
 	disorientation = disorientation + amtflashed * 5
 
-	local suicScale = lply:GetNWFloat("rem_suicide_aim", 0)
-	if suicScale <= 0 then suicScale = 1 end
-	disorientationLerp = LerpFT(disorientation > disorientationLerp and 1 or 0.15, disorientationLerp, math.max(lply.suiciding and 1.5 * suicScale or 0, disorientation))
+	disorientationLerp = LerpFT(disorientation > disorientationLerp and 1 or 0.15, disorientationLerp, math.max(lply.hgExtraDisorientation or 0, disorientation))
 
 	local disVig = math.Clamp((disorientationLerp - 0.4) / 3.6, 0, 1)
 	if disVig > 0.01 and lply:Alive() then

@@ -87,7 +87,6 @@ SWEP.CustomSecShell = "m60len"
 --SWEP.EjectPos = Vector(0,-20,5)
 --SWEP.EjectAng = Angle(0,90,0)
 
-SWEP.CanSuicide = false
 
 SWEP.LocalMuzzlePos = Vector(30.382,0.213,3.722)
 SWEP.LocalMuzzleAng = Angle(0.15,0,0)

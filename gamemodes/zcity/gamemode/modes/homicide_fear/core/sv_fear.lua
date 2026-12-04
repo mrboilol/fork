@@ -514,59 +514,44 @@ function MODE:RoundThink()
 		return
 	end
 
-	local wep = ply:GetActiveWeapon()
-	local use_weapon = math.random(2) == 1 and ishgweapon(wep) and wep.CanSuicide and wep:Clip1() > 0 and ply:GetNWFloat("willsuicide", 0) == 0
-	if !use_weapon then
-		local flag = true
+	local flag = true
 
-		for i2, ply2 in ipairs(players) do
-			if IsLookingAt(ply2, ply:EyePos(), 0.8) and hg.isVisible(ply:EyePos(), ply2:EyePos(), {ply, ply2}, MASK_VISIBLE) then
-				flag = false
-			end
+	for i2, ply2 in ipairs(players) do
+		if IsLookingAt(ply2, ply:EyePos(), 0.8) and hg.isVisible(ply:EyePos(), ply2:EyePos(), {ply, ply2}, MASK_VISIBLE) then
+			flag = false
 		end
+	end
 
-		if flag then -- we can kill him :3	
-			if math.random(2) == 1 then
-				ply:KillSilent()
-			elseif math.random(2) == 1 then
-				self:PropKill(ply)
-			elseif math.random(2) == 1 then
-				hg.BreakNeck(ply)
-			elseif math.random(2) == 1 then
-				self:StartEvent("scary_black_guy", ply)
-			else
-				self:Disappear(ply)
-			end
+	if flag then -- we can kill him :3	
+		if math.random(2) == 1 then
+			ply:KillSilent()
+		elseif math.random(2) == 1 then
+			self:PropKill(ply)
+		elseif math.random(2) == 1 then
+			hg.BreakNeck(ply)
+		elseif math.random(2) == 1 then
+			self:StartEvent("scary_black_guy", ply)
 		else
-			if math.random(2) == 1 then
-				for k, v in player.Iterator() do
-					v:ScreenFade(SCREENFADE.IN, Color(0, 0, 0), 0.7, 0.4)
-				end
-				ply:KillSilent()
-			elseif math.random(2) == 1 then
-				local bot = ents.Create("bot_fear")
-				bot.Victim = ply
-				bot:Spawn()
-			elseif math.random(2) == 1 then
-				for k, v in player.Iterator() do
-					v:ScreenFade(SCREENFADE.IN, Color(0, 0, 0), 0.7, 0.4)
-				end
-
-				self:Disappear(ply)
-			else
-				self:StartEvent("scary_black_guy", ply)
-			end
+			self:Disappear(ply)
 		end
 	else
-		if ply.suiciding then
-			wep:PrimaryAttack(true)
-		else
-			local ent = wep:GetTrace().Entity
-			if IsValid(ent) and ent:IsPlayer() and math.random(2) == 1 then
-				wep:PrimaryAttack(true)
-			else
-				ply:SetNWFloat("willsuicide", CurTime() + 5)
+		if math.random(2) == 1 then
+			for k, v in player.Iterator() do
+				v:ScreenFade(SCREENFADE.IN, Color(0, 0, 0), 0.7, 0.4)
 			end
+			ply:KillSilent()
+		elseif math.random(2) == 1 then
+			local bot = ents.Create("bot_fear")
+			bot.Victim = ply
+			bot:Spawn()
+		elseif math.random(2) == 1 then
+			for k, v in player.Iterator() do
+				v:ScreenFade(SCREENFADE.IN, Color(0, 0, 0), 0.7, 0.4)
+			end
+
+			self:Disappear(ply)
+		else
+			self:StartEvent("scary_black_guy", ply)
 		end
 	end
 
@@ -574,7 +559,6 @@ function MODE:RoundThink()
 end
 
 function MODE:ResetNetworkVars(ply)
-	ply:SetNWFloat("willsuicide", 0)
 	ply:SetLocalVar("afterlife", nil)
 	ply:SetNetVar("disappearance", nil)
 	ply:SetCustomCollisionCheck(false)

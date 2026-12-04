@@ -189,6 +189,66 @@ local function UpdateStatus(ply, org, status, levels)
 	StatusMessage(ply, "hggood_" .. status.key, status.recover, GOOD_COLOR)
 end
 
+local SENSE_COOLDOWN = 10
+
+local function AnnounceSensation(ply, key, text, clr)
+	if ply:GetInfoNum("hg_newthoughts", 0) > 0 then
+		ply:Thought(text, MESSAGE_COOLDOWN, key, 0, clr)
+	else
+		ply:Notify(text, MESSAGE_COOLDOWN, key, 0, nil, clr)
+	end
+end
+
+local function SensationLine(ply, sensation, level)
+	local lines = ply:GetInfoNum("hg_newthoughts", 0) > 0 and sensation.newthoughts or sensation.thoughts
+
+	return lines[math.min(level, #lines)]
+end
+
+local function UpdateSensations(ply, org)
+	if not hg.Sensations then return end
+
+	local now = CurTime()
+	local levels = org.hgSenseLevels or {}
+	org.hgSenseLevels = levels
+
+	local chipped = ply:GetNWBool("hg_chipped")
+	local canAnnounce = now >= (org.hgSenseNext or 0)
+	local stops = hg.Sensations.ThoughtStops
+	local rise, riseLevel, relief
+
+	for _, sensation in ipairs(hg.Sensations.List) do
+		local current = levels[sensation.id] or 0
+		local level = 0
+
+		if not chipped then
+			local score = hg.Sensations.Strongest(sensation, ply, org)
+			for step = #stops, 1, -1 do
+				if Above(score, stops[step], stops[step] - 0.05, current, step) then
+					level = step
+					break
+				end
+			end
+		end
+
+		if level > current then
+			if canAnnounce and (not rise or level > riseLevel) then rise, riseLevel = sensation, level end
+		elseif level < current then
+			levels[sensation.id] = level
+			if level == 0 and not chipped then relief = relief or sensation end
+		end
+	end
+
+	if rise then
+		levels[rise.id] = riseLevel
+		org.hgSenseNext = now + SENSE_COOLDOWN
+		AnnounceSensation(ply, "hgsense_" .. rise.id .. riseLevel, SensationLine(ply, rise, riseLevel), BAD_COLOR)
+	elseif relief and canAnnounce and relief.recover then
+		org.hgSenseNext = now + SENSE_COOLDOWN
+		AnnounceSensation(ply, "hgsensegood_" .. relief.id, relief.recover, GOOD_COLOR)
+	end
+end
+
 local OTRUB_LINES = {
 	{key = "hgOtrubBreath", text = "You stopped breathing.", clr = Color(255, 120, 120), active = function(org)
 		return org.respiratoryArrest or not org.lungsfunction
@@ -251,13 +311,14 @@ hook.Add("Org Think", "hg/chatlog/status-effects", function(ply, org)
 
 	if ply:GetInfoNum("hg_newthoughts", 0) <= 0 then
 		org.hgStatusLevels = nil
-		return
+	else
+		org.hgStatusLevels = org.hgStatusLevels or {}
+		for _, status in ipairs(STATUSES) do
+			UpdateStatus(ply, org, status, org.hgStatusLevels)
+		end
 	end
 
-	org.hgStatusLevels = org.hgStatusLevels or {}
-	for _, status in ipairs(STATUSES) do
-		UpdateStatus(ply, org, status, org.hgStatusLevels)
-	end
+	UpdateSensations(ply, org)
 end)
 
 local WAKE_DELAY = 1.5
@@ -407,12 +468,48 @@ local function InspectLines(ply, org)
 	return lines
 end
 
+util.AddNetworkString("hg_chip_scan")
+
+local function ReportInspect(ply, org, chipped)
+	local lines = InspectLines(ply, org)
+	if chipped then
+		ply:zChatPrint(INSPECT_COLOR, "Your chip scans your body.")
+		for _, line in ipairs(lines) do
+			ply:zChatPrint(INSPECT_COLOR, line)
+		end
+
+		net.Start("hg_chip_scan")
+			net.WriteUInt(math.min(#lines, 255), 8)
+		net.Send(ply)
+
+		return
+	end
+
+	ply:zChatPrint(INSPECT_COLOR, "You check yourself over.")
+	if #lines == 0 then
+		ply:zChatPrint(INSPECT_GOOD, "You seem fine.")
+
+		return
+	end
+
+	for _, line in ipairs(lines) do
+		ply:zChatPrint(INSPECT_COLOR, line)
+	end
+end
+
 concommand.Add("hg_inspect_self", function(ply)
 	if not IsValid(ply) or not ply:Alive() then return end
 
 	local org = ply.organism
 	if not org or org.otrub then return end
 	if (ply.hgInspectUntil or 0) > CurTime() then return end
+
+	if ply:GetNWBool("hg_chipped") then
+		ply.hgInspectUntil = CurTime() + 1
+		ReportInspect(ply, org, true)
+
+		return
+	end
 
 	local wep = ply:GetActiveWeapon()
 	if not IsValid(wep) or not wep.GetBlocking then return end
@@ -426,16 +523,6 @@ concommand.Add("hg_inspect_self", function(ply)
 		local current = ply.organism
 		if not current or current.otrub then return end
 
-		local lines = InspectLines(ply, current)
-		ply:zChatPrint(INSPECT_COLOR, "You check yourself over.")
-		if #lines == 0 then
-			ply:zChatPrint(INSPECT_GOOD, "You seem fine.")
-
-			return
-		end
-
-		for _, line in ipairs(lines) do
-			ply:zChatPrint(INSPECT_COLOR, line)
-		end
+		ReportInspect(ply, current, false)
 	end)
 end)

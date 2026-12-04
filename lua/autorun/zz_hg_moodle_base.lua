@@ -10,6 +10,7 @@ local MB = hg.MoodleBase
 
 MB.Variants = {"chipped", "unchipped", "simplehealth"}
 MB.ShowValue = {chipped = true}
+MB.MaxSensations = 3
 
 local enabledConVar = CreateClientConVar("hg_newmoodles", "0", true, false, "1 = use the new moodle base and disable the normal moodle renderer", 0, 1)
 
@@ -34,6 +35,23 @@ local levelColors = {
 }
 
 local wrapCache = {}
+local iconCache = {}
+
+MB.IconFolder = "moodles 4/moodles/"
+layout.icon = 40
+
+local function iconMaterial(name)
+	if not name then return end
+
+	local cached = iconCache[name]
+	if cached == nil then
+		local material = Material(MB.IconFolder .. name .. ".png", "smooth")
+		cached = material and not material:IsError() and material or false
+		iconCache[name] = cached
+	end
+
+	return cached or nil
+end
 
 function MB.Enabled()
 	return enabledConVar:GetBool()
@@ -56,35 +74,24 @@ function MB.Get(id)
 	return definitions[id]
 end
 
-MB.SensationStops = {0.05, 0.3, 0.55, 0.8}
-
-local function strongestCause(causes, ply, org)
-	local best, hint = 0, nil
-	for _, cause in ipairs(causes) do
-		local score = cause[1](org, ply)
-		if score > best then best, hint = score, cause[2] end
-	end
-	return math.min(best, 1), hint
-end
-
 function MB.Sensation(id, definition)
-	local causes = definition.causes
-	local stops = definition.stops or MB.SensationStops
+	local stops = definition.stops or hg.Sensations.Stops
 
 	MB.Define(id, {
 		position = definition.position,
 		mood = definition.mood,
+		sensation = true,
 		active = function(ply, org)
 			if org.otrub then return end
-			local score = strongestCause(causes, ply, org)
+			local score = hg.Sensations.Strongest(definition, ply, org)
 			for level = 4, 1, -1 do
-				if score >= stops[level] then return level end
+				if score >= stops[level] then return level, score end
 			end
 		end,
 		name = {unchipped = definition.name, chipped = false, simplehealth = false},
 		description = {
 			unchipped = function(_, _, ply, org)
-				local _, hint = strongestCause(causes, ply, org)
+				local _, hint = hg.Sensations.Strongest(definition, ply, org)
 				return hint
 			end,
 		},
@@ -128,19 +135,48 @@ function MB.Evaluate(definition, ply, org, variant)
 		id = definition.id,
 		name = name,
 		description = resolve(definition.description, variant, level, value, ply, org) or "",
+		icon = resolve(definition.icon, variant, level, value, ply, org),
+		breaksOthers = definition.breaksOthers,
+		sensation = definition.sensation,
+		score = definition.sensation and tonumber(value) or nil,
 		level = level,
 		mood = mood,
 		value = MB.ShowValue[variant] and value ~= nil and tostring(value) or nil,
 	}
 end
 
-function MB.Collect(ply, org)
-	local variant = MB.GetVariant(ply, org)
+function MB.Collect(ply, org, forcedVariant)
+	local variant = forcedVariant or MB.GetVariant(ply, org)
 	local list = {}
+	local ranked = {}
 
 	for _, definition in ipairs(sorted) do
 		local entry = MB.Evaluate(definition, ply, org, variant)
-		if entry then list[#list + 1] = entry end
+		if entry then
+			list[#list + 1] = entry
+			if entry.sensation then ranked[#ranked + 1] = entry end
+		end
+	end
+
+	if #ranked > MB.MaxSensations then
+		table.sort(ranked, function(a, b) return (a.score or 0) > (b.score or 0) end)
+		local dropped = {}
+		for i = MB.MaxSensations + 1, #ranked do dropped[ranked[i]] = true end
+		local kept = {}
+		for _, entry in ipairs(list) do
+			if not dropped[entry] then kept[#kept + 1] = entry end
+		end
+		list = kept
+	end
+
+	local breaking = false
+	for _, entry in ipairs(list) do
+		if entry.breaksOthers then breaking = true break end
+	end
+	if breaking then
+		for _, entry in ipairs(list) do
+			if not entry.breaksOthers then entry.broken = true end
+		end
 	end
 
 	return list, variant
@@ -168,6 +204,11 @@ local function wrap(text, maxWidth)
 end
 
 local function measure(entry)
+	if entry.broken then
+		local size = layout.icon + layout.padding * 2
+		return size + layout.accent, size, 0, 0, {}, 0
+	end
+
 	surface.SetFont("DermaDefaultBold")
 	local titleW, titleH = surface.GetTextSize(entry.name)
 	local valueW = 0
@@ -183,13 +224,15 @@ local function measure(entry)
 	for _, line in ipairs(lines) do textW = math.max(textW, (surface.GetTextSize(line))) end
 
 	local descH = #lines * lineH
-	local totalH = titleH + (descH > 0 and descH + layout.spacing or 0) + layout.padding * 2
+	local contentH = titleH + (descH > 0 and descH + layout.spacing or 0)
+	local iconW = iconMaterial(entry.icon) and layout.icon + layout.padding or 0
+	if iconW > 0 then contentH = math.max(contentH, layout.icon) end
 
-	return textW + layout.padding * 2 + layout.accent, totalH, titleH, lineH, lines
+	return textW + iconW + layout.padding * 2 + layout.accent, contentH + layout.padding * 2, titleH, lineH, lines, iconW
 end
 
 local function drawEntry(x, y, entry)
-	local totalW, totalH, titleH, lineH, lines = measure(entry)
+	local totalW, totalH, titleH, lineH, lines, iconW = measure(entry)
 	local padding = layout.padding
 	local color = levelColors[entry.mood] and levelColors[entry.mood][entry.level] or levelColors.bad[entry.level]
 
@@ -200,7 +243,29 @@ local function drawEntry(x, y, entry)
 	surface.DrawRect(x, y, layout.accent, totalH)
 	surface.DrawOutlinedRect(x, y, totalW, totalH)
 
-	local textX = x + layout.accent + padding
+	if entry.broken then
+		local material = iconMaterial(entry.icon)
+		if material then
+			local half = layout.icon / 2
+			local brokenX, brokenY = x + layout.accent + padding, y + padding
+			surface.SetMaterial(material)
+			surface.SetDrawColor(255, 255, 255, 255)
+			surface.DrawTexturedRectUV(brokenX, brokenY - 3, half, layout.icon, 0, 0, 0.5, 1)
+			surface.DrawTexturedRectUV(brokenX + half + 2, brokenY + 3, half, layout.icon, 0.5, 0, 1, 1)
+		end
+
+		return totalW, totalH
+	end
+
+	local iconX = x + layout.accent + padding
+	local textX = iconX + iconW
+	local material = iconW > 0 and iconMaterial(entry.icon)
+	if material then
+		surface.SetMaterial(material)
+		surface.SetDrawColor(255, 255, 255, 255)
+		surface.DrawTexturedRect(iconX, y + (totalH - layout.icon) / 2, layout.icon, layout.icon)
+	end
+
 	draw.SimpleText(entry.name, "DermaDefaultBold", textX, y + padding, Color(255, 255, 255, 255), TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
 	if entry.value then
 		draw.SimpleText(entry.value, "DermaDefault", x + totalW - padding, y + padding, Color(color.r, color.g, color.b, 255), TEXT_ALIGN_RIGHT, TEXT_ALIGN_TOP)
@@ -256,5 +321,27 @@ hook.Add("HUDPaint", "HG_MoodleBase", function()
 	if pushed then cam.PopModelMatrix() end
 	if hg.HudEdit and hg.HudEdit.Rect then
 		hg.HudEdit.Rect("moodles", startX, startY, (right - startX) * scale, (bottom - startY) * scale)
+	end
+end)
+
+net.Receive("hg_chip_scan", function()
+	local reported = net.ReadUInt(8)
+	local ply = LocalPlayer()
+	local org = IsValid(ply) and (ply.new_organism or ply.organism)
+	if not istable(org) then return end
+
+	local list = MB.Collect(ply, org, "chipped")
+	if #list == 0 then
+		if reported == 0 then chat.AddText(Color(120, 175, 255), "You seem fine.") end
+
+		return
+	end
+
+	for _, entry in ipairs(list) do
+		local colors = levelColors[entry.mood]
+		local text = entry.name
+		if entry.value then text = text .. " (" .. entry.value .. ")" end
+		if entry.description ~= "" then text = text .. ": " .. entry.description end
+		chat.AddText(colors and colors[entry.level] or color_white, text)
 	end
 end)

@@ -11,21 +11,6 @@ SWEP.WorldModel = "models/props_junk/glassbottle01a_chunk01a.mdl"
 SWEP.WorldModelReal = "models/weapons/salat/reanim/c_s&wch0014.mdl"
 SWEP.WorldModelExchange = "models/props_junk/glassbottle01a_chunk01a.mdl"
 
-SWEP.SuicidePos = Vector(-10, 1, -11)
-SWEP.SuicideAng = Angle(-40, 0, 0)
-SWEP.SuicideCutVec = Vector(-1, 5, 4)
-SWEP.SuicideCutAng = Angle(10, 0, 0)
-SWEP.SuicideTime = 0.5
-SWEP.CanSuicide = true
-SWEP.SuicideSound = "snd_jack_hmcd_knifestab.wav"
-SWEP.SuicideNoLH = true
-
-SWEP.BreakBoneMul = 0.1
-SWEP.weight = 0.5
-
-SWEP.AnimTime1 = 1.0
-SWEP.AttackTime = 0.2
-SWEP.WaitTime1 = 0.5
 
 if CLIENT then
 	SWEP.WepSelectIcon = Material("vgui/icons/ico_botle_broken.png")

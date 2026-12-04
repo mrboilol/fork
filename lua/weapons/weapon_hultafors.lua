@@ -13,15 +13,6 @@ SWEP.WorldModelExchange = "models/weapons/w_melee_hultafors.mdl"
 SWEP.ViewModel = ""
 SWEP.modelscale = 1
 
-SWEP.SuicidePos = Vector(5, 13, -35)
-SWEP.SuicideAng = Angle(-70, 50, -30)
-SWEP.SuicideCutVec = Vector(-2, 4, -3)
-SWEP.SuicideCutAng = Angle(10, 0, 0)
-SWEP.SuicideTime = 0.5
-SWEP.SuicideSound = "player/flesh/flesh_bullet_impact_03.wav"
-SWEP.CanSuicide = false
-SWEP.SuicideNoLH = false
-SWEP.SuicideHoldType = "slam"
 
 SWEP.holsteredBone = "ValveBiped.Bip01_Spine2"
 SWEP.holsteredPos = Vector(-2, 4, -13)

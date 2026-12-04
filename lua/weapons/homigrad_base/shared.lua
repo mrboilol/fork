@@ -584,7 +584,6 @@ function SWEP:OnReloaded()
 	hook.Run("OnReloadedWep", self)
 end
 
-SWEP.CanSuicide = true
 
 local function AddParticlesIfExists(path)
 	if file.Exists(path, "GAME") then
@@ -851,7 +850,7 @@ function SWEP:IsZoom()
 		!(self:IsSprinting() and !IsValid(owner.FakeRagdoll)) and
 		((IsValid(owner.FakeRagdoll) and (self:KeyDown(IN_USE) or hg.RagdollCombatInUse(owner))) or
 		(owner:IsOnGround() or owner:InVehicle())) and 
-		not owner.suiciding and not (owner.organism and owner.organism.larmamputated and owner.organism.rarmamputated)
+		not (owner.organism and owner.organism.larmamputated and owner.organism.rarmamputated)
 		
 		-- and owner.posture ~= 1 and owner.posture ~= 3-- and (not IsValid(owner.FakeRagdoll) or self:KeyDown(IN_JUMP))
 end
@@ -1014,13 +1013,6 @@ local primary
 local weapons_Get = weapons.Get
 if SERVER then util.AddNetworkString("hgwep shoot") end
 
-local CantDoIt = {
-	"But... There's so much to live for!",
-	"I... I can't do it...",
-	"There must be another way. This is not it!",
-	"I... Cannot bring myself to do this.",
-	"What am i even doing? I can't do this."
-}
 --qol lmao
 function SWEP:CanPrimaryAttack()
 	if self:GetNWFloat("HGEquipmentRecovery", 0) > CurTime() then return false end
@@ -1029,32 +1021,10 @@ function SWEP:CanPrimaryAttack()
 	if !IsValid(owner) then return end
 	if hg.IsLimbIncapacitated(owner.organism, self:GetHandSupportState(owner).firingArm) then return false end
 
-	if owner.PlayerClassName and owner.PlayerClassName == "furry" and owner.suiciding then
-		if SERVER then
-			owner:Notify(table.Random(CantDoIt), 20, "cantdoit", 0)
-		end
-		return false
-	end
-
-	if owner.suiciding and owner:GetNWFloat("rem_suicide_aim", 0) > 0 and owner:GetNWFloat("willsuicide", 0) > CurTime() then
-		return false
-	end
-
 	//local owner = self:GetOwner()
-	--[[if owner.suiciding then
-		if (owner:GetNetVar("suicide_time",CurTime()) + 8) < CurTime() then if SERVER then owner:SetNetVar("suicide_time",nil) end return true end
-		if SERVER and owner:KeyPressed(IN_ATTACK) then owner:SetNetVar("suicide_time",owner:GetNetVar("suicide_time",CurTime()) - 0.5) end
-		return false
-	end--]]
 	return true
 end
 
-if SERVER then
-	hook.Add("Player Think","huyhuy",function(ply)
-		local wep = ply:GetActiveWeapon()
-		if (not IsValid(wep) or (!wep.ishgweapon and !wep.ismelee2) or !wep.CanSuicide) and ply.suiciding then ply.suiciding = false end
-	end)
-end
 
 function SWEP:PrimaryShootPre()
 end
@@ -1115,11 +1085,6 @@ function SWEP:PrimaryAttack(broadcast)
 	if self:KeyDown(IN_USE) and !IsValid(self:GetOwner().FakeRagdoll) then return false end
 
 	local owner = self:GetOwner()
-	if owner.remUrgeFiring ~= true and owner:IsPlayer() then
-		local now = CurTime()
-		if owner:GetNWFloat("rem_urges_end", 0) > now or owner:GetNWFloat("rem_selfharm_wave_end", 0) > now then return end
-	end
-	
 	local huy = self:Shoot() ~= false
 	
 	if SERVER and huy then
@@ -1743,21 +1708,6 @@ if CLIENT then
 	end)
 end
 
-hook.Add("Player Think", "suicidingaa", function(ply)
-	if SERVER then
-		local suiciding = ply.suiciding or false
-		if ply:GetNWBool("suiciding", false) ~= suiciding then
-			ply:SetNWBool("suiciding", suiciding)
-		end
-
-		return
-	end
-	
-	if CLIENT then
-		ply.suiciding = ply:GetNWBool("suiciding", false)
-	end
-end)
-
 function SWEP:Think()
 	if SERVER then
 		self:Step()
@@ -1817,28 +1767,7 @@ else
 	end
 end
 
-if SERVER then
-	hook.Add("Player Think", "removesuiciding", function(ply)
-		local willsuicide = ply:GetNWFloat("willsuicide", 0)
-		if willsuicide == 0 then return end
-
-		local wep = ply:GetActiveWeapon()
-		
-		if !ishgweapon(wep) or !wep.CanSuicide or (willsuicide < CurTime() - 1) then
-			ply:SetNWFloat("willsuicide", 0)
-		end
-	end)
-end
-
 hook.Add("PlayerSwitchWeapon", "cantswitchwhenithappens", function(ply)
-	if ply:GetNWFloat("willsuicide", 0) > 0 then
-		return true
-	end
-
-	if ply:GetNWFloat("rem_urges_end", 0) > CurTime() or ply:GetNWFloat("rem_selfharm_wave_end", 0) > CurTime() then
-		return true
-	end
-
 	if ply.organism and ply.organism.larmamputated and ply.organism.rarmamputated then
 		if SERVER then
                         local hands = hg.GetHandsWeapon and hg.GetHandsWeapon(ply) or ply:GetWeapon("weapon_hands_sh")
@@ -1905,24 +1834,6 @@ function SWEP:CoreStep()
 
 	if CLIENT and IsValid(self:GetWM()) and (self:GetWM():GetSequence() == 0) then self:PlayAnim("idle", 0, not self.NoIdleLoop) end
 	
-	if SERVER and self.deploy then
-		owner.suiciding = false
-	end
-
-	if SERVER and !self:IsPistolHoldType() and self:HasAttachment("barrel", "supressor") then
-		owner.suiciding = false
-	end
-
-	if SERVER then
-		local willsuicide = (self.CanSuicide and owner:GetNWFloat("willsuicide", 0) > 0)
-		owner.suiciding = (self.CanSuicide and owner:GetNWFloat("willsuicide", 0) > 0) or owner.suiciding
-	
-		if willsuicide and owner:GetNWFloat("willsuicide", 0) < CurTime() - 0.1 then
-			self:PrimaryAttack(true)
-			owner:SetNWFloat("willsuicide", 0)
-		end
-	end
-
 	if SERVER then
 		self.Supressor = (self:HasAttachment("barrel", "supressor") and true) or self.SetSupressor
 		
@@ -1975,12 +1886,6 @@ function SWEP:CoreStep()
 
 	if CLIENT then
 		self.sprayAngles = Lerp(hg.lerpFrameTime2(0.1,dtime),self.sprayAngles or Angle(0,0,0),angle_zero)
-	end
-
-	if SERVER then
-		if owner.suiciding and not hg.CanSuicide(owner) then
-			owner.suiciding = false
-		end
 	end
 
 	--	if SERVER and self.UseCustomWorldModel then self:WorldModel_Transform() end
@@ -2214,7 +2119,6 @@ local angPosture5 = Angle(5, 5, 0)
 local angPosture6 = Angle(30, 20, 0)
 local angPosture7 = Angle(5, -30, 0)
 local angPosture8 = Angle(40, 10, -30)
-local angSuicide = Angle(-35, 120, 0)
 local angReload = Angle(-20, 10, 0)
 
 local angLegkick = Angle(80, 120, 70)
@@ -2364,14 +2268,6 @@ hg.postureFunctions2 = {
 SWEP.AdditionalPosPreLerp = Vector(0,0,0)
 SWEP.AdditionalAngPreLerp = Angle(0,0,0)
 
-SWEP.vecSuicidePist = Vector(-6,-4,2)
-SWEP.angSuicidePist = Angle(20,110,-10)
-SWEP.vecSuicidePist2 = Vector(-5,-5,3)
-SWEP.angSuicidePist2 = Angle(32,105,20)
-SWEP.vecSuicideRifle = Vector(2,-19,-1)
-SWEP.angSuicideRifle = Angle(15,100,90)
-SWEP.vecSuicideRifle2 = Vector(14, -22, 0)
-SWEP.angSuicideRifle2 = Angle(14,118,90)
 local function isCrouching(ply)
 	return (hg.KeyDown(ply,IN_DUCK)) and ply:OnGround()
 end
@@ -2519,41 +2415,6 @@ function SWEP:GetAdditionalValues()
 		func(self, ply, huya)
 	end
 	
-	local willsuicide = ply:GetNWFloat("willsuicide", 0)
-	if ply.suiciding then
-		ply.startsuicide = ply.startsuicide or CurTime()
-		
-		local amt = 1
-
-		if willsuicide > 0 then
-			amt = 1 - math.max((willsuicide - CurTime()) / 5, 0)
-		else
-			amt = 1 - math.max((ply.startsuicide - CurTime() + 1), 0)
-		end
-		
-		if self:IsPistolHoldType() then
-			if SERVER or self:IsLocal2() then
-				self.AdditionalPosPreLerp:Set(self.vecSuicidePist2 * amt)
-				self.AdditionalAngPreLerp:Set(self.angSuicidePist2 * amt)
-			else
-				self.AdditionalPosPreLerp:Set(self.vecSuicidePist * amt)
-				self.AdditionalAngPreLerp:Set(self.angSuicidePist * amt)
-			end
-		else
-			if SERVER or self:IsLocal2() then
-				self.AdditionalPosPreLerp:Set(self.vecSuicideRifle2 * amt)
-				self.AdditionalAngPreLerp:Set(self.angSuicideRifle2 * amt)
-			else
-				self.AdditionalPosPreLerp:Set(self.vecSuicideRifle * amt)
-				self.AdditionalAngPreLerp:Set(self.angSuicideRifle * amt)
-			end
-
-			--self.AdditionalAngPreLerp:Set(Angle(0,180,0))
-		end
-	else
-		ply.startsuicide = nil
-	end
-	
 	if true then
 		local timea = 0.3 * ((math.max(0, (self:GetWeaponWeight() - 3)) * 0.2) + 1)// * (math.Clamp((180 - owner.organism.stamina[1]) / 90, 1, 1.5))
 		local progress = (1 - math.Clamp(self:GetButtstockAttack() - CurTime() + timea * 2, 0, timea * 2) / timea)
@@ -2690,10 +2551,9 @@ function SWEP:GetAdditionalValues()
 
 	--self.AdditionalPosPreLerp[2] = self.AdditionalPosPreLerp[2] + (ply.Crouching and isCrouching(ply) and -1 or 0)
 
-	local suiciding = false--ply.suiciding
-	local huypitch = ((ply.suiciding and !IsValid(ply.FakeRagdoll)) or huya or ((self:IsSprinting() and !self:CanSprintFire()) or ((ply.posture == 4 or ply.posture == 3) and not self:IsZoom())))
+	local huypitch = (huya or ((self:IsSprinting() and !self:CanSprintFire()) or ((ply.posture == 4 or ply.posture == 3) and not self:IsZoom())))
 
-	self.settledPitch = ply:GetNWFloat("InLegKick",0) > CurTime() and 0.5 or suiciding and 1 or huypitch and 0.65 or (self.reload and self.ReloadNoPitch) and 0.75 or 0
+	self.settledPitch = ply:GetNWFloat("InLegKick",0) > CurTime() and 0.5 or huypitch and 0.65 or (self.reload and self.ReloadNoPitch) and 0.75 or 0
 	self.pitch = Lerp(hg.lerpFrameTime(0.001,dtime), self.pitch, self.settledPitch)
 	
 	if not huypitch then
@@ -2716,7 +2576,7 @@ function SWEP:GetAdditionalValues()
 
 	local speed_add = math.Clamp(1 / skillissue,0.5,1.5) / experienceMul
 	
-	if not suiciding and !self.norecoil then
+	if !self.norecoil then
 		local trained = self:HasFirearmTraining(ply)
 		local weaponRecoilMul = self.WeaponRecoilMul or 1
 		local caliberMul, weightMul = self:GetRecoilImpulseFactors()
@@ -3268,7 +3128,7 @@ function SWEP:SetHandPos(noset)
 		local inf = self:GetAttachmentInfo("grip")
 		local reloadLHIKWeight = self:GetARC9ReloadLHIKWeight()
 		local actionActive = self.reload
-		local usePose = not ply.suiciding and (not actionActive or reloadLHIKWeight > 0)
+		local usePose = (not actionActive or reloadLHIKWeight > 0)
 		self.lerphand = LerpFT(self.ARC9LHIKTransitionSpeed or 0.04, self.lerphand or 0, usePose and 0 or 1)
 		if actionActive then self.lerphand = math.min(self.lerphand, 1 - reloadLHIKWeight) end
 
@@ -3309,7 +3169,6 @@ function SWEP:SetHandPos(noset)
 		local usePose = hg.CanUseLeftHand(ply)
 			and not leftGrip
 			and self.lhandik
-			and not ply.suiciding
 			and (not actionActive or reloadLHIKWeight > 0)
 
 		self.ARC9DefaultLHIKWeight = LerpFT(self.ARC9LHIKTransitionSpeed or 0.04, self.ARC9DefaultLHIKWeight or 0, usePose and 1 or 0)

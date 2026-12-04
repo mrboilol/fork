@@ -349,20 +349,13 @@ function SWEP:Camera(eyePos, eyeAng, view, vellen, ply)
 	local adr = (organism and organism.adrenaline) or 0
 	if type(adr) ~= "number" then adr = 0 end
 
-	local suicVal = 0
-	if ply.suiciding and ply:GetNetVar("suicide_time", CurTime()) < CurTime() then
-		local suicScale = ply:GetNWFloat("rem_suicide_aim", 0)
-		if suicScale <= 0 then suicScale = 1 end
-		suicVal = (1 - math.max(ply:GetNetVar("suicide_time", CurTime()) + 4 - CurTime(), 0) / 4) * 20 * suicScale
-	end
-
 	self.shot = LerpFT(0.1, self.shot or 0, 0)
 	self.shot2 = LerpFT(0.1, self.shot2 or 0, 0)
 
 	fovlerp = Lerp(0.01, fovlerp,
 		--(ply:IsSprinting() and ply:GetVelocity():LengthSqr() > 1500 and 10 or 0)
 		-- ((imm / 4) - (adr * 5)) / 2
-		 - suicVal + self.shot * 5
+		 + self.shot * 5
 	)
 
 	ply:SetLOD(0);

@@ -9,15 +9,6 @@ SWEP.Damage = 25
 SWEP.Damage = 25
 SWEP.HoldType = "slam"
 
-SWEP.SuicidePos = Vector(32, 1, -30)
-SWEP.SuicideAng = Angle(-70, -180, 90)
-SWEP.SuicideCutVec = Vector(3, -6, 3)
-SWEP.SuicideCutAng = Angle(10, 0, 0)
-SWEP.SuicideTime = 0.5
-SWEP.SuicideSound = "player/flesh/flesh_bullet_impact_03.wav"
-SWEP.CanSuicide = true
-SWEP.SuicideNoLH = true
-SWEP.SuicidePunchAng = Angle(5, -15, 0)
 
 SWEP.Weight = 0
 SWEP.weight = 1

@@ -13,15 +13,6 @@ SWEP.ViewModel = ""
 SWEP.weight = 1.5
 SWEP.modelscale = 1.3
 
-SWEP.SuicidePos = Vector(9, 12, 18)
-SWEP.SuicideAng = Angle(60, -30, 0)
-SWEP.SuicideCutVec = Vector(1, 5, 1)
-SWEP.SuicideCutAng = Angle(10, 0, 0)
-SWEP.SuicideTime = 0.5
-SWEP.SuicideSound = "player/flesh/flesh_bullet_impact_03.wav"
-SWEP.CanSuicide = true
-SWEP.SuicideNoLH = false
-SWEP.SuicideHoldType = "slam"
 
 SWEP.NoHolster = true
 

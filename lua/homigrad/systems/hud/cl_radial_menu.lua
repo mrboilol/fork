@@ -1093,7 +1093,7 @@ hook.Add("radialOptions", "inspect_self", function()
 		inspectLatch = false
 	end
 
-	if not inspectLatch or (ply.organism and ply.organism.otrub) then return end
+	if not (inspectLatch or ply:GetNWBool("hg_chipped")) or (ply.organism and ply.organism.otrub) then return end
 
 	hg.radialOptions[#hg.radialOptions + 1] = {
 		function() RunConsoleCommand("hg_inspect_self") end,

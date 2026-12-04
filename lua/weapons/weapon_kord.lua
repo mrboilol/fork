@@ -30,7 +30,6 @@ SWEP.WorldModel = "models/kord/kord_gun.mdl"
 SWEP.ScrappersSlot = "Primary"
 SWEP.weight = 26
 
-SWEP.CanSuicide = false
 
 SWEP.RestPosition = Vector(-15, -1, 5)
 

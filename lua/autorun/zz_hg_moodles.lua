@@ -155,11 +155,11 @@ local moodleTexts = {
 		[3] = {title = "Desolate", description = "Your side is falling apart. Severe shaking and a dread that you will die here."},
 		[4] = {title = "Desolate", description = "It is over and you know it. You can barely hold your weapon still."},
 	}},
-	suicidal = {levels = {
-		[1] = {title = "Accepting", description = "Part of you has stopped caring if you live."},
-		[2] = {title = "Suicidal", description = "You have accepted death. Your body gives up more easily."},
-		[3] = {title = "Suicidal", description = "You just want it to be over faster."},
-		[4] = {title = "Suicidal", description = "You have stopped fighting entirely. You want it to end now."},
+	resignation = {levels = {
+		[1] = {title = "Accepting", description = "Part of you has stopped fighting."},
+		[2] = {title = "Resigned", description = "You have accepted death. Your body gives up more easily."},
+		[3] = {title = "Resigned", description = "You have lost the will to keep fighting."},
+		[4] = {title = "Resigned", description = "You have stopped fighting entirely."},
 	}},
 	cotard = {levels = {
 		[1] = {title = "Nihilistic Delusion", description = "Your sense of being alive is beginning to feel unreal."},
@@ -190,12 +190,6 @@ local moodleTexts = {
 		[2] = {title = "Gas Poisoning", description = "Dizziness and confusion are developing from poor oxygen delivery."},
 		[3] = {title = "Gas Poisoning", description = "Toxic gas is impairing your brain and movement."},
 		[4] = {title = "Gas Poisoning", description = "You are close to blacking out and cannot get enough oxygen to survive."},
-	}},
-	self_harm = {levels = {
-		[1] = {title = "Self-Harm Urges", description = "You are desolate and the urge to hurt yourself is surfacing."},
-		[2] = {title = "Self-Harm Risk", description = "You are close to harming yourself."},
-		[3] = {title = "Self-Harm Risk", description = "You are on the verge of hurting yourself."},
-		[4] = {title = "Self-Harm Risk", description = "Despair has you ready to end it."},
 	}},
 	arrhythmia = {levels = {
 		[1] = {title = "Arrhythmia", description = "Your heartbeat is becoming irregular."},
@@ -518,7 +512,7 @@ local function getMoodle3IconName(effect)
 	local names = {
 		fracture = "fractured", dislocated = "dislocated", analgesia = "drugged",
 		stamina = "exertion", exertion = "exertion", tired_legs = "exertion", tired_arms = "exertion", bleeding = level == 1 and "bleeding" or "bleeding" .. level,
-		carbon_monoxide = "hypercapnia", hypercapnia = "hypercapnia", arrhythmia = "arrhythmia", palpitations = "fibrilation", self_harm = "self-harm", fibrillation = "fibrilation",
+		carbon_monoxide = "hypercapnia", hypercapnia = "hypercapnia", arrhythmia = "arrhythmia", palpitations = "fibrilation", fibrillation = "fibrilation",
 		hypoxemia = "hypoxemia", brain_hypoxia = "brain-hypoxia", brain_dying = "brain-dying", asystole = "heart-failure",
 		low_blood = "hypotension", high_blood = "hypertension", hypovolemia = level == 1 and "blood-loss" or "blood-loss" .. level, no_eye = "last-stand", blinded = "confused",
 		brain_bleed = "brain-hemorrhage", intracranial_pressure = "terror",
@@ -529,7 +523,7 @@ local function getMoodle3IconName(effect)
 		panic = "panic", fear = "trauma", tinnitus = "tinnitus", deaf = "deafness", encumbered = "encumbered",
 		acidbase = "sick", amputated = "amputation", concussion = "stress", sepsis = "sepsis",
 		adrenaline = "adrenaline", zerlked = "zerlked", poisoning = "radiation",
-		cotard = "suicide", hopelessness = "hopeless", desolation = "desolate", suicidal = "suicide",
+		cotard = "desolate", hopelessness = "hopeless", desolation = "desolate", resignation = "hopeless",
 		rage = "anger5",
 		hunger = level == 1 and "hunger" or "hunger" .. level, full = level == 1 and "full" or "full2",
 		thirst = level == 1 and "thirst" or "thirst" .. level,
@@ -814,10 +808,6 @@ local function buildEffects(ply, org)
 		end
 		add(effects, "depression", icon, level, "bad", -64, math.floor(depression * 100) .. "%")
 	end
-	local selfHarmCvar = GetConVar("hg_selfharm") or CreateConVar("hg_selfharm", "1", FCVAR_ARCHIVE + FCVAR_REPLICATED + FCVAR_NOTIFY, "Depression can push you into self harm", 0, 1)
-	if depression >= 0.6 and selfHarmCvar:GetBool() then
-		add(effects, "self_harm", "self-harm", highRank(depression, {0.6, 0.7, 0.8, 0.9}), "bad", -66, math.floor(depression * 100) .. "%")
-	end
 	local hopelessness = math.Clamp(orgNumber(org, "hopelessness", 0), 0, 1)
 	if hopelessness >= 0.5 then
 		add(effects, "hopelessness", "hopeless", highRank(hopelessness, {0.5, 0.625, 0.75, 0.875}), "bad", -67, math.floor(hopelessness * 100) .. "%")
@@ -826,13 +816,13 @@ local function buildEffects(ply, org)
 	if desolation >= 0.5 then
 		add(effects, "desolation", "desolate", highRank(desolation, {0.5, 0.625, 0.75, 0.875}), "bad", -68, math.floor(desolation * 100) .. "%")
 	end
-	local suicidal = math.Clamp(orgNumber(org, "suicidal", 0), 0, 1)
-	if suicidal >= 0.5 then
-		add(effects, "suicidal", "suicide", highRank(suicidal, {0.5, 0.625, 0.75, 0.875}), "bad", -69, math.floor(suicidal * 100) .. "%")
+	local resignation = math.Clamp(orgNumber(org, "resignation", 0), 0, 1)
+	if resignation >= 0.5 then
+		add(effects, "resignation", "hopeless", highRank(resignation, {0.5, 0.625, 0.75, 0.875}), "bad", -69, math.floor(resignation * 100) .. "%")
 	end
 	local cotard = math.Clamp(orgNumber(org, "cotard", 0), 0, 1)
 	if cotard > 0 then
-		add(effects, "cotard", "suicide", highRank(cotard, {0.01, 0.5, 0.75, 0.95}), "bad", -65, math.floor(cotard * 100) .. "%")
+		add(effects, "cotard", "desolate", highRank(cotard, {0.01, 0.5, 0.75, 0.95}), "bad", -65, math.floor(cotard * 100) .. "%")
 	end
 
 	if org.berserkActive2 == true then add(effects, "rage", "rage", 4, "bad", -90) end

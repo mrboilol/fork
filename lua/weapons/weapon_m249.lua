@@ -100,7 +100,6 @@ SWEP.LocalMuzzleAng = Angle(0.3, 0.02, 0)
 SWEP.WeaponEyeAngles = Angle(0, 0, 0)
 SWEP.HoldType = "rpg"
 SWEP.OpenBolt = true
-SWEP.CanSuicide = false
 
 SWEP.weaponInvCategory = 1
 SWEP.weight = 5

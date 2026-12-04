@@ -31,7 +31,6 @@ function SWEP:PostFireBullet(bullet)
 	end
 end
 
-SWEP.CanSuicide = false
 
 SWEP.PPSMuzzleEffect = "muzzleflash_MINIMI"
 

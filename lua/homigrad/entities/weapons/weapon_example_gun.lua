@@ -43,17 +43,9 @@ SWEP.GetDebug = true
     SWEP.AttachmentAng = Angle(0,0,0) -- same but with angle
 
     --\\
-        SWEP.vecSuicidePist = Vector(2,-6,1)
-        SWEP.angSuicidePist = Angle(25,110,40)
         
-        SWEP.vecSuicidePist2 = Vector(4,-6,1)
-        SWEP.angSuicidePist2 = Angle(25,110,40)
 
-        -- SWEP.vecSuicideRifle = Vector(2,-19,-1)
-        -- SWEP.angSuicideRifle = Angle(15,100,90)
 
-        -- SWEP.vecSuicideRifle2 = Vector(14, -22, 0)
-        -- SWEP.angSuicideRifle2 = Angle(14,118,90)
     --//
 
     --\\ Zoom Poses

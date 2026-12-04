@@ -66,6 +66,27 @@ function SimpleHealth.GetOxyEffectTarget(o2Target)
 	return math.max(severity * OXY_EFFECT_FULL, o2Target, critTarget)
 end
 
+local function dyingRamp(value, from, to)
+	return math.Clamp((value - from) / (to - from), 0, 1)
+end
+
+function SimpleHealth.GetDyingAudioTarget(org)
+	local state = SimpleHealth.GetLocalState()
+	if not state then return 0 end
+	if state.countdownEnd > CurTime() or state.crit == CRIT_HARD then return 1 end
+
+	local config = CONFIG.dyingAudio
+	local severity = math.max(
+		dyingRamp(SimpleHealth.GetHealth(state), config.healthStart, config.healthFull),
+		dyingRamp(state.oxy, config.oxyStart, config.oxyFull),
+		dyingRamp(tonumber(org.blood) or config.bloodStart, config.bloodStart, config.bloodFull),
+		state.crit == CRIT_SOFT and config.softCrit or 0
+	)
+	if severity <= 0 then return 0 end
+
+	return Lerp(severity, config.minVolume, 1)
+end
+
 local hg_vignette_scale = GetConVar("hg_vignette_scale")
 
 local function vignetteScale()

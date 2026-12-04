@@ -51,11 +51,6 @@ function SWEP:Animation()
 
 	self.dtimeanim = SysTime()
 
-	if owner:GetNWBool("suiciding") then
-		self:SuicideAnim()
-		return
-	end
-
 	self:AnimApply_ShootRecoil(self:LastShootTime(), dtime)
 	self:AnimHold()
 
@@ -106,10 +101,6 @@ local angHold1 = Angle(-10, -5, 0)
 local angHold2 = Angle(-10, 5, 0)
 SWEP.handsAng = Angle(0, 0, 0)
 local plyAng, handAng, handPos, addAng, _ = Angle(0, 0, 0), Angle(0, 0, 0), vecZero, Angle(0, 0, 0), vecZero
-
-function SWEP:SuicideAnim()
-	self:SetHold("normal")
-end
 
 function SWEP:IsPistolHoldType()
 	return self.IsPistol or ((self.HoldType == "revolver") or (self.HoldType == "pistol")) 
@@ -266,7 +257,6 @@ function SWEP:CloseAnim(dtime)
 	if !owner:IsPlayer() then self.lerpaddcloseanim = 0 return 0 end
 	if owner:InVehicle() then self.lerpaddcloseanim = 0 return 0 end
 	if owner:IsNPC() then self.lerpaddcloseanim = 0 return 0 end
-	if owner.suiciding then self.lerpaddcloseanim = 0 return 0 end
 	
 	//local desiredPos, desiredAng = self:PosAngChanges(owner, nil, nil, true, true)
 	

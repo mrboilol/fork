@@ -12,15 +12,6 @@ SWEP.WorldModelReal = "models/weapons/ravaged/anim_axe_fire.mdl"
 SWEP.WorldModelExchange = "models/weapons/ravaged/w_ravaged_fireaxe.mdl"
 SWEP.ViewModel = ""
 
-SWEP.SuicidePos = Vector(0, -1, -26)
-SWEP.SuicideAng = Angle(-70, 50, -30)
-SWEP.SuicideCutVec = Vector(-2, 4, -3)
-SWEP.SuicideCutAng = Angle(10, 0, 0)
-SWEP.SuicideTime = 0.5
-SWEP.SuicideSound = "player/flesh/flesh_bullet_impact_03.wav"
-SWEP.CanSuicide = true
-SWEP.SuicideNoLH = false
-SWEP.SuicideHoldType = "slam"
 
 SWEP.Weight = 0
 SWEP.weight = 2.5

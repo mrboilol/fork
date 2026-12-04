@@ -156,6 +156,7 @@ function hg.organism.UpdateCardiacRhythm(owner, org, timeValue, s)
 	local stress = Clamp(hypercapniaInstability * 0.9 + myocardialInstability * 1.2 + ischemia * 0.8 + (org.heartStrain or 0) * 0.35 + (org.cardiacStressExposure or 0) * 0.45 + (org.otrub and org.hypertension or 0) * 0.35 + (org.hypotension or 0) * 0.3 + hemorrhageRhythmStress * 0.35 + hemorrhageElectricalInstability * 0.95 + hypothermiaInstability * 0.35 + traumaRhythmRisk * 0.8 + hypotensionInstability * 0.9 + Clamp(rhythmShock - 20, 0, 60) / 320 + max(rhythmPain - 80, 0) / 420 + max(org.heartbeat - 165 - adrenalineProtection * 80, 0) / 190, 0, 2.5)
 	local arrhythmiaTarget = Clamp(math.max(stress * 0.42, hemorrhageElectricalInstability * 0.88, traumaRhythmRisk * 0.72, hypercapniaInstability * 0.85) * math.Clamp(org.conditionResistanceMul or 1, 0.05, 1), 0, 1)
 	if org.seizureActive then arrhythmiaTarget = math.max(arrhythmiaTarget, 0.15) end
+	if (org.aedStabilizeUntil or 0) > CurTime() then arrhythmiaTarget = arrhythmiaTarget * 0.2 end
 	do
 		local arrhythmiaTolerance = Clamp((0.4 - arrhythmiaTarget) / 0.28, 0, 1)
 		local rhythmThreat = org.fibrillation or org.heartstop or org.unstableRhythm ~= nil or org.seizureActive
