@@ -1,6 +1,6 @@
 local shardModel = "models/gibs/hgibs_rib.mdl"
 local drawDistSqr = 1800 * 1800
-local burstCooldown = 1.5
+local burstWindow = 3
 
 local shardLengths = {
 	["ValveBiped.Bip01_Pelvis"] = 4,
@@ -16,8 +16,7 @@ local shardLengths = {
 	["ValveBiped.Bip01_R_Calf"] = 7.5,
 }
 
-local lastSeen = {}
-local lastBurst = {}
+local burstDone = {}
 
 local function getFractures(index)
 	local vars = zb.net[index]
@@ -160,29 +159,21 @@ end
 hook.Add("OnNetVarSet", "hg_openfractures", function(index, key, var)
 	if key ~= "openfractures" then return end
 
-	local old = lastSeen[index]
-	lastSeen[index] = istable(var) and next(var) and var or nil
-	if not lastSeen[index] then return end
+	if not istable(var) or not next(var) then return end
 
 	timer.Simple(0, function()
 		local ent = getFractureBody(Entity(index))
 		if not ent then return end
-		local owner = ent:IsRagdoll() and hg.RagdollOwner(ent) or ent
-		local ownerKey = IsValid(owner) and owner:EntIndex() or index
 
 		for bone, fx in pairs(var) do
-			if old and old[bone] then continue end
-			local burstKey = ownerKey .. bone
-			if (lastBurst[burstKey] or 0) > CurTime() then continue end
-			lastBurst[burstKey] = CurTime() + burstCooldown
+			local brokeAt = fx[3]
+			if not brokeAt or CurTime() - brokeAt > burstWindow then continue end
+			local burstKey = bone .. brokeAt
+			if burstDone[burstKey] then continue end
+			burstDone[burstKey] = true
 			fractureBurst(ent, bone, fx)
 		end
 	end)
-end)
-
-hook.Add("EntityRemoved", "hg_openfractures", function(ent, fullUpdate)
-	if fullUpdate then return end
-	lastSeen[ent:EntIndex()] = nil
 end)
 
 hook.Add("PostDrawAppearance", "hg_openfractures", function(ent, ply)

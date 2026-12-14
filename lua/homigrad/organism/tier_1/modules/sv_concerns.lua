@@ -50,62 +50,6 @@ local PAIN_FOCUS = {
 }
 
 local WOUND_RANK = {sick = 1, hurt = 1, broken = 2, bloodloss = 3, bleeding = 3, bleedingBad = 4, dying = 5}
-local WOUND_LINES = {
-	sick = {
-		"I feel sick... everything aches.",
-		"I'm burning up and shivering at the same time.",
-		"My whole body feels heavy and wrong.",
-		"I just want to lie down...",
-	},
-	hurt = {
-		"Something's starting to hurt bad...",
-		"This pain is starting to upset me.",
-		"My fucking wounds ache...",
-		"Everything hurts a little...",
-		"Ugh.. It hurts bad...",
-		"God, everything aches.",
-	},
-	broken = {
-		"Something's still broken...",
-		"I can still feel it grinding.",
-		"It aches every time I move my broken limb.",
-		"Jesus.. I can see it bend in the wrong way...",
-		"I think I see the bone sticking out...",
-	},
-	bleeding = {
-		"Oh.. im.. bleeding...",
-		"God... I can feel my blood trickling down my body.",
-		"Im fucking bleeding out of my wounds...",
-		"I can feel blood soaking up my clothes...",
-		"Shit, im bleeding...",
-		"I feel blood trickling down my wounds.",
-	},
-	bleedingBad = {
-		"Im losing an awful lot of blood...",
-		"Why isnt the blood stopping...",
-		"Theres a puddle of blood forming...",
-		"I cant stop bleeding for some reason...",
-		"My fucking body is covered in blood.",
-		"Im not supposed to lose this much blood...",
-		"I should really stop the bleeding somehow...",
-	},
-	dying = {
-		"I think im dying...",
-		"I cant feel my hands anymore...",
-		"Everything's fading... Im not going to make it...",
-		"Somebody.. please.. I dont want to die...",
-		"Im so cold.. this is it, isnt it...",
-		"I cant keep my eyes open...",
-		"Theres too much blood.. I think this is the end...",
-	},
-	bloodloss = {
-		"Im starting to feel dizzy...",
-		"My insides feel heavier...",
-		"I think I lost too much blood...",
-		"Why am I so tired all of a sudden...",
-		"Everything's going quiet and cold...",
-	},
-}
 
 local function Clamp01(value)
     return math.Clamp(tonumber(value) or 0, 0, 1)
@@ -218,8 +162,8 @@ local function updateWoundThoughts(owner, org, kind)
     org.woundThoughtRank = rank
     org.woundThoughtNext = now + math.Rand(WOUND_THOUGHT_MIN, WOUND_THOUGHT_MAX)
     if kind == "bleeding" or kind == "bleedingBad" or kind == "dying" then org.bleedTrendBase = tonumber(org.bleed) or org.bleedTrendBase end
-    local list = WOUND_LINES[kind]
-    hg.organism.EmotionThought(owner, list[math.random(#list)], WOUND_THOUGHT_DURATION, "wound_" .. kind)
+    local line = hg.Thoughts.Pick(owner, "wound", kind)
+    if line then hg.organism.EmotionThought(owner, line, WOUND_THOUGHT_DURATION, "wound_" .. kind) end
 end
 
 function hg.organism.ShieldEmotion(org, amount, cost)

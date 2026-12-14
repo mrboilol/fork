@@ -1,44 +1,5 @@
 local Clamp, Approach = math.Clamp, math.Approach
 
-local LINES = {
-	panic = {
-		civilian = {"Oh god oh god oh god...", "I cant- I cant fucking focus...", "I CANT FOCUS!", "I need to clear my head...", "I cant' breathe properly...", "Make it stop.. make it stop..."},
-		trained = {"Just breathe...", "I need to find somewhere to relax.", "I need cover.", "I need to move.", "I need to get my shit in order."},
-	},
-	adrenaline = {
-		civilian = {"My heart's going crazy...", "Everything's so loud...", "Why- why am I shaking...", "Im shaking.. im fucking shaking..."},
-		trained = {"Im starting to get anxious.", "Im starting to shake...", "I need to keep going...", "I cant panic.. not now.."},
-	},
-	crash = {
-		civilian = {"Why am I shaking now? It's over...", "I think I'm gonna be sick...", "My legs are getting weak from that...", "Im dizzy and still shaking..."},
-		trained = {"Still shaking.. I need to relax.", "Its over. Im still shaking though.", "Im still shaking.", "Here come the shakes..."},
-	},
-	shotAt = {
-		civilian = {"THEY'RE SHOOTING AT ME! THEY'RE SHOOTING AT ME!", "WHY ARE THEY SHOOTING- WHY!?", "OH GOD IM GOING TO FUCKING DIE", "STOP SHOOTING STOP SHOOTING!"},
-		trained = {"That's too close...", "Someone's angry at me...", "Im fucking pinned...", "Im being shot at..."},
-	},
-	witness = {
-		civilian = {"They just... they just died. Right there.", "Oh god, they're not moving...", "That could've been me...", "I watched them die..."},
-		trained = {"Can't help them now...", "They're gone..", "..."},
-	},
-	corpse = {
-		civilian = {"Don't look at them.. just don't...", "Holy shit.. are they...?", "That was a person..."},
-		trained = {"Don't look. Just dont look...", "Don't think about it..."},
-	},
-	firstKill = {
-		civilian = {"I killed someone... I actually killed someone...", "Why- Why aren't they moving...", "Oh god, what did I just do..."},
-		trained = {"First one.", "They're down."},
-	},
-	isolation = {
-		civilian = {"Nobody's coming... nobody's coming for me...", "I'm alone and dying...", "WONT ANYONE COME FOR ME!?"},
-		trained = {"Nobody's coming...", "Im on my own...", "No help's coming..."},
-	},
-	anger = {
-		civilian = {"Fuck you. FUCK YOU!", "Oh, you're dead. You're DEAD.", "Im not fucking running from this.", "Come here. COME HERE!"},
-		trained = {"Im not going down.", "Im refusing to run.", "I need to fight back."},
-	},
-}
-
 local function getTraining(ply)
 	return hg.GetPsycheTraining and hg.GetPsycheTraining(ply) or 0
 end
@@ -58,8 +19,9 @@ local function psycheThought(ply, key, ignoreGlobal)
 	ply.hgPsycheThoughtNext = ply.hgPsycheThoughtNext or {}
 	if (ply.hgPsycheThoughtNext[key] or 0) > now then return end
 
-	local set = LINES[key]
-	local list = getTraining(ply) >= K.trainedLineThreshold and set.trained or set.civilian
+	local set = hg.Thoughts.Pool(ply, "psyche", key)
+	local list = istable(set) and (getTraining(ply) >= K.trainedLineThreshold and set.trained or set.civilian)
+	if not istable(list) or #list == 0 then return end
 	local index = math.random(#list)
 	if list[index] == ply.hgLastEmotionText and #list > 1 then index = index % #list + 1 end
 

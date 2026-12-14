@@ -4,9 +4,89 @@ if SERVER then
     util.AddNetworkString("bruise_decal")
     util.AddNetworkString("hg_clear_blood_decals")
 
-    function hg.WashBloodDecals(ent)
+    local bodyDecalCap = 40
+    local bodyDecalTrace = {mask = MASK_SHOT}
+    local replayingBodyDecals = false
+
+    local function bodyDecalOwner(ent)
+        if not IsValid(ent) then return end
+        if ent:IsPlayer() then return ent end
+        if ent:IsRagdoll() then
+            local owner = hg.RagdollOwner(ent)
+            if IsValid(owner) and owner:IsPlayer() and owner:Alive() then return owner end
+        end
+    end
+
+    local function recordBodyDecal(name, start, finish, filter)
+        bodyDecalTrace.start = start
+        bodyDecalTrace.endpos = finish
+        bodyDecalTrace.filter = filter
+        local tr = util.TraceLine(bodyDecalTrace)
+        local body = tr.Entity
+        local owner = bodyDecalOwner(body)
+        if not owner then return end
+
+        local bone = tr.HitBoxBone or 0
+        if bone == 0 and body:IsRagdoll() and tr.PhysicsBone then bone = body:TranslatePhysBoneToBone(tr.PhysicsBone) or 0 end
+        local boneName = body:GetBoneName(bone)
+        local matrix = boneName and body:GetBoneMatrix(bone)
+        if not matrix then return end
+
+        local localPos, localAng = WorldToLocal(tr.HitPos, tr.HitNormal:Angle(), matrix:GetTranslation(), matrix:GetAngles())
+        local list = owner.hgBodyDecals or {}
+        owner.hgBodyDecals = list
+        if #list >= bodyDecalCap then table.remove(list, 1) end
+        list[#list + 1] = {name = name, bone = boneName, pos = localPos, ang = localAng}
+    end
+
+    local engineDecal = util.HGBodyDecalEngine or util.Decal
+    util.HGBodyDecalEngine = engineDecal
+
+    function util.Decal(name, start, finish, filter, ...)
+        local result = engineDecal(name, start, finish, filter, ...)
+        if not replayingBodyDecals and isstring(name) and isvector(start) and isvector(finish) then
+            recordBodyDecal(name, start, finish, filter)
+        end
+        return result
+    end
+
+    function hg.ReplayBodyDecals(ply, body, ignore)
+        local list = IsValid(ply) and ply.hgBodyDecals
+        if not list or #list == 0 or not IsValid(body) then return end
+
+        replayingBodyDecals = true
+        for _, decal in ipairs(list) do
+            local bone = body:LookupBone(decal.bone)
+            local matrix = bone and body:GetBoneMatrix(bone)
+            if matrix then
+                local pos, ang = LocalToWorld(decal.pos, decal.ang, matrix:GetTranslation(), matrix:GetAngles())
+                local normal = ang:Forward()
+                engineDecal(decal.name, pos + normal * 3, pos - normal * 3, ignore)
+            end
+        end
+        replayingBodyDecals = false
+    end
+
+    hook.Add("Fake", "hg_body_decals_keep", function(ply, ragdoll)
+        timer.Simple(0.1, function()
+            if IsValid(ply) and IsValid(ragdoll) and ply.FakeRagdoll == ragdoll then hg.ReplayBodyDecals(ply, ragdoll, ply) end
+        end)
+    end)
+
+    hook.Add("Fake Up", "hg_body_decals_keep", function(ply, ragdoll)
+        timer.Simple(0.2, function()
+            if IsValid(ply) and ply:Alive() and not IsValid(ply.FakeRagdoll) then hg.ReplayBodyDecals(ply, ply, ragdoll) end
+        end)
+    end)
+
+    hook.Add("PlayerSpawn", "hg_body_decals_keep", function(ply)
+        ply.hgBodyDecals = nil
+    end)
+
+    function hg.WashBloodDecals(ent, strength)
         if not IsValid(ent) then return end
         local owner = ent:IsRagdoll() and hg.RagdollOwner(ent) or ent
+        if IsValid(owner) then owner.hgBodyDecals = nil end
         local org = IsValid(owner) and owner.organism
         local body = IsValid(owner) and owner:IsPlayer() and hg.GetCurrentCharacter(owner) or nil
         for _, target in ipairs({ent, owner, body}) do
@@ -14,6 +94,7 @@ if SERVER then
         end
         net.Start("hg_clear_blood_decals")
         net.WriteEntity(ent)
+        net.WriteFloat(strength or 1)
         net.Broadcast()
     end
 
@@ -178,7 +259,9 @@ end)
 
 net.Receive("hg_clear_blood_decals", function()
 	local ent = net.ReadEntity()
+	local strength = net.ReadFloat()
 	if not IsValid(ent) then return end
+	hook.Run("HGBodyBloodWashed", ent, strength)
 	local owner = ent:IsRagdoll() and hg.RagdollOwner(ent) or ent
 	local body = IsValid(owner) and owner:IsPlayer() and hg.GetCurrentCharacter(owner) or nil
 	for _, target in ipairs({ent, owner, body}) do

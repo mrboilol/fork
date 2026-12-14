@@ -24,7 +24,7 @@ SWEP.offsetAng = Angle(-30, 20, 180)
 SWEP.modeNames = {
 	[1] = "painkiller"
 }
-local PAINKILLER_ANALGESIA = 0.3
+local PAINKILLER_DOSE = 0.4
 
 function SWEP:InitializeAdd()
 	self:SetHold(self.HoldType)
@@ -39,11 +39,10 @@ SWEP.FallSnd = "snd_jack_hmcd_pillsbounce.ogg"
 
 SWEP.showstats = false
 
-local hg_healanims = ConVarExists("hg_healanims") and GetConVar("hg_healanims") or CreateConVar("hg_healanims", 0, FCVAR_REPLICATED + FCVAR_ARCHIVE, "Healing method: 0 = original models + progressive minigames, 1 = Judge animations", 0, 1)
 
 function SWEP:Think()
 	self:SetBodyGroups("111")
-	if not self:GetOwner():KeyDown(IN_ATTACK) and not hg_healanims:GetBool() then
+	if not self:GetOwner():KeyDown(IN_ATTACK) then
 		self:SetHolding(math.max(self:GetHolding() - 4, 0))
 	end
 end
@@ -91,7 +90,7 @@ if SERVER then
 		if !org.analgesiaAdd or !self.modeValues or !self.modeValues[1] then return end
 
 		local owner = self:GetOwner()
-		if ent == hg.GetCurrentCharacter(owner) and not hg_healanims:GetBool() then
+		if ent == hg.GetCurrentCharacter(owner) then
 			self:SetHolding(math.min(self:GetHolding() + 4, 100))
 
 			if self:GetHolding() < 100 then return end
@@ -105,7 +104,7 @@ if SERVER then
 			org.analgesiaAdd = math.min((org.analgesiaAdd or 0) + lacedAmount, 25)
 			self.HG_FentanylLacedAmount = nil
 		end
-		org.analgesiaAdd = math.min(org.analgesiaAdd + PAINKILLER_ANALGESIA, 4)
+		org.painkiller = math.min((org.painkiller or 0) + PAINKILLER_DOSE, 6)
 
 		if self.modeValues[1] > 0 then
 			self.modeValues[1] = 0

@@ -17,7 +17,7 @@ local function addHandsGestureSafe(owner, sequenceName)
 end
 
 SWEP.Category = "ZCity Other"
-SWEP.Instructions = "LMB - raise fists\nRELOAD - lower fists\n\nIn the raised state:\nLMB - strike\nRMB - block\n\nIn the lowered state: RMB - raise the object, RMB+R - check the pulse (when used on someone's head or hand)\n\nWhen holding the object: RELOAD - fix the object in air, E - spin the object in the air."
+SWEP.Instructions = "LMB - raise fists\nRELOAD - lower fists\n\nIn the raised state:\nLMB - strike\nE+LMB - heavy punch\nE+RMB - shove (also while sprinting)\nRMB - block\n\nIn the lowered state: RMB - raise the object, RMB+R - check the pulse (when used on someone's head or hand)\n\nWhen holding the object: RELOAD - fix the object in air, E - spin the object in the air."
 SWEP.Spawnable = true
 SWEP.AdminOnly = false
 SWEP.HoldType = "normal"
@@ -28,9 +28,17 @@ SWEP.AttackSlowDown = .5
 SWEP.SwingCooldown = 0.75
 SWEP.SwingGateTime = 0.28
 SWEP.AttackTime = 0.10
-local LIGHT_PUNCH_STAMINA_COST = 7
-local HEAVY_PUNCH_STAMINA_COST = 12
+local LIGHT_PUNCH_STAMINA_COST = 9
+local HEAVY_PUNCH_STAMINA_COST = 17
 local MELEE_IMPACT_DAMAGE_MULT = 1.22
+local CHARGE_HOLD_TIME = 0.12
+local SHOVE_ANIM_TIME = 0.7
+local SHOVE_COOLDOWN_PRIMARY = 1
+local SHOVE_COOLDOWN_SECONDARY = 1.25
+local SHOVE_RANGE = 50
+local SHOVE_FORCE = 230
+local SHOVE_RAGDOLL_CHANCE = 6
+local SHOVE_STUMBLE_CHANCE = 1
 SWEP.SwingBackDuration = 1
 SWEP.JabAnimTime = 1
 SWEP.Primary.ClipSize = -1
@@ -131,6 +139,35 @@ function SWEP:GetArmDamageMultiplier(limb)
 
 	if limb then return hg.GetArmEffectiveness(owner, limb, "down") end
 	return math.max(hg.GetArmEffectiveness(owner, "rarm", "down"), hg.GetArmEffectiveness(owner, "larm", "down"))
+end
+
+function SWEP:CanShove()
+	local owner = self:GetOwner()
+	if not IsValid(owner) or owner:InVehicle() or not hg.HasUsableArm(owner.organism) then return false end
+	if IsZombieHandsClass(owner.PlayerClassName) then return false end
+
+	local sprintShove = owner:KeyDown(IN_SPEED) and owner:KeyDown(IN_USE)
+	if (not self:GetFists() and not sprintShove) or self:GetBlocking() or self.Charging then return false end
+	if owner:GetNetVar("handcuffed", false) or owner:GetNetVar("ducttaped_hands", false) then return false end
+	if (self.ShoveEnd or 0) > CurTime() then return false end
+	if (self.SpecialAttackUntil or 0) > CurTime() then return false end
+
+	return self:GetNextPrimaryFire() < CurTime() and self:GetNextSecondaryFire() < CurTime()
+end
+
+function SWEP:CanCharge()
+	local owner = self:GetOwner()
+	if not IsValid(owner) then return false end
+	if owner.PlayerClassName == "furry" or IsZombieHandsClass(owner.PlayerClassName) then return false end
+
+	return true
+end
+
+function SWEP:ChokeThink(ply, victim, org)
+	local coolHands = weapons.GetStored("weapon_hg_coolhands")
+	if not coolHands or not coolHands.ChokeThink then return false end
+
+	return coolHands.ChokeThink(self, ply, victim, org)
 end
 
 function SWEP:ClearSuperadminGrab()
@@ -669,6 +706,8 @@ function SWEP:SetHandPos(noset)
 	ply.rhold = rhmat
 	ply.lhold = lhmat
 
+	if hg.PlayerInteractHands and hg.PlayerInteractHands(ply, self) then return end
+
 	local wm = self:GetFists() and self:GetWM()
 	if IsValid(wm) then
 		local bones = hg.TPIKBonesRH
@@ -1112,6 +1151,29 @@ function SWEP:SecondaryAttack()
 	local owner = self:GetOwner()
 	if owner:InVehicle() then return end
 	if not IsFirstTimePredicted() then return end
+	if owner:KeyDown(IN_USE) and self:CanShove() then
+		local sprintShove = owner:KeyDown(IN_SPEED)
+		self.ShoveEnd = CurTime() + SHOVE_ANIM_TIME
+		self.Charging = nil
+		self.ChargeStarted = nil
+		self.ChargeComfort = nil
+		if sprintShove then self:SetFists(true) end
+		self:SetBlocking(false)
+		self:SetNextPrimaryFire(CurTime() + SHOVE_COOLDOWN_PRIMARY)
+		self:SetNextSecondaryFire(CurTime() + SHOVE_COOLDOWN_SECONDARY)
+		self:SetLastShootTime(CurTime())
+		self.attacked = CurTime() + 0.2
+		self:UpdateNextIdle()
+		self:DoBFSAnimation("fists_right", SHOVE_ANIM_TIME)
+		if SERVER then
+			owner:ViewPunch(Angle(2, 0, 0))
+			sound.Play("player/shove_0" .. math.random(5) .. ".wav", self:GetPos(), 65, math.random(105, 115))
+			self:ShoveFront(sprintShove)
+		elseif self.IsLocal and self:IsLocal() then
+			ViewPunch(Angle(2, 0, 0))
+		end
+		return
+	end
 	if self:GetFists() and owner.PlayerClassName == "sc_infiltrator" then
 		self:PrimaryAttack(true)
 	end
@@ -1543,77 +1605,22 @@ function SWEP:ApplyForce()
 						--ply:ChatPrint("The armor is too thick to feel the pulse.")
 					elseif ((bone == "ValveBiped.Bip01_L_Hand") or (bone == "ValveBiped.Bip01_R_Hand") or (bone == "ValveBiped.Bip01_Head1")) then
 						local org = ply2.organism
+						self:StartPulseCheck(ply, org)
 
-						if bone == "ValveBiped.Bip01_Head1" then
-							self:StartPulseCheck(ply, org)
-						end
-
-						if org.heartstop then
-							--ply:ChatPrint("No pulse.")
-						else
-							--ply:ChatPrint(org.pulse < 20 and "Barely can feel the pulse." or (org.pulse <= 50 and "Low pulse.") or (org.pulse <= 90 and "Normal pulse.") or "High pulse.")
-						end
-
-						if (org.last_heartbeat + 60) > CurTime() then
-							ply:ChatPrint("The body is still warm.")
-						else
-							ply:ChatPrint((org.last_heartbeat + 180) < CurTime() and "The body has been here for awhile." or "The body is slightly warm")
-						end
-
-						if org.blood < 3500 then
-							if org.blood < 2500 then
-								ply:ChatPrint("The skin looks almost white.")
+						if SERVER then
+							if (org.last_heartbeat + 60) > CurTime() then
+								hg.CheckNotePrint(ply, "The body is still warm.")
+							elseif (org.last_heartbeat + 180) < CurTime() then
+								hg.CheckBadPrint(ply, "The body has been here for awhile.")
 							else
-								ply:ChatPrint("The skin is pale.")
+								hg.CheckNotePrint(ply, "The body is slightly warm")
 							end
+
+							hg.PrintBodyCheck(ply, org, bone == "ValveBiped.Bip01_Head1")
+							if hg.ChatLog and hg.ChatLog.SendCheck then hg.ChatLog.SendCheck(ply, self.CarryEnt, true, true, bone == "ValveBiped.Bip01_Head1") end
 						end
-
-						if org.bleed > 0 then
-							ply:ChatPrint("The body is bleeding "..((org.bleed > 10 and "profusely.") or (org.bleed > 5 and "moderately.") or "slightly."))
-						end
-
-						//org.bulletwounds = 0
-						//org.stabwounds = 0
-						//org.slashwounds = 0
-						//org.bruises = 0
-						//org.burns = 0
-						//org.explosionwounds = 0
-
-						if org.bulletwounds > 0 then
-							ply:ChatPrint("Bullet wounds on this body: "..org.bulletwounds..".")
-						end
-
-						if org.stabwounds > 0 then
-							ply:ChatPrint("Stab wounds on this body: "..org.stabwounds..".")//28 STAB WOUNDS. YOU WOULDNT LEAVE HIM A CHANCE, HUH?
-						end
-
-						if org.slashwounds > 0 then
-							ply:ChatPrint("Slash wounds on this body: "..org.slashwounds..".")
-						end
-
-						if org.bruises > 0 then
-							ply:ChatPrint("Bruises on this body: "..org.bruises..".")
-						end
-
-						if org.burns > 0 then
-							ply:ChatPrint("The body was burned.")
-						end
-
-						if org.explosionwounds > 0 then
-							ply:ChatPrint("The body appears to have blast trauma.")
-						end
-
-						if SERVER and hg.ChatLog and hg.ChatLog.SendCheck then hg.ChatLog.SendCheck(ply, self.CarryEnt, true, false, bone == "ValveBiped.Bip01_Head1") end
 
 						if (bone == "ValveBiped.Bip01_Head1") then
-							if (org.o2.curregen == 0 or not org.alive or org.holdingbreath) then
-								--ply:ChatPrint("Not breathing.")
-							else
-								--ply:ChatPrint("Breathing.")
-							end
-
-							--ply:ChatPrint(org.otrub and "No reaction." or "Reaction present.")
-
 							if org.isPly and not org.otrub then
 								org.owner:ChatPrint("You were checked for reaction.")
 							end
@@ -1640,7 +1647,9 @@ function SWEP:ApplyForce()
 				tr.filter = {self.CarryEnt, self, ply}
 				local trace = util.TraceLine(tr)
 				
-				if bone != "ValveBiped.Bip01_Spine2" or !trace.Hit then
+				local choking = bone == "ValveBiped.Bip01_Head1" and not IsValid(ply.FakeRagdoll) and self:ChokeThink(ply, RagdollOwner(self.CarryEnt), org)
+
+				if not choking and (bone != "ValveBiped.Bip01_Spine2" or !trace.Hit) then
 					local throwCap = self.TwoHandGrip and 8000 or 5000
 					local throwMassScale = self.TwoHandGrip and 1200 or 800
 					phys:ApplyForceCenter(ply:GetAimVector() * math.min(throwCap, phys:GetMass() * throwMassScale) * GetThrowStrengthMul(ply))
@@ -2054,12 +2063,38 @@ function SWEP:Think()
 		self:SetCarrying()
 	end
 
-	if self:GetFists() and owner:KeyDown(IN_ATTACK2) and (self:GetNextSecondaryFire() < CurTime()) and owner.PlayerClassName ~= "sc_infiltrator" and owner.PlayerClassName ~= "headcrabzombie" then
+	if self:GetFists() and owner:KeyDown(IN_ATTACK2) and (self:GetNextSecondaryFire() < CurTime()) and owner.PlayerClassName ~= "sc_infiltrator" and owner.PlayerClassName ~= "headcrabzombie" and not owner:KeyDown(IN_USE) and not self.Charging and (self.SpecialAttackUntil or 0) <= CurTime() and (self.ShoveEnd or 0) <= CurTime() then
 		self:SetNextPrimaryFire(CurTime() + .5)
 		if not self:GetBlocking() then self:SetStartedBlocking(CurTime()) end
 		self:SetBlocking(true)
 	else
 		self:SetBlocking(false)
+	end
+
+	local chargeHeld = owner:KeyDown(IN_USE) and owner:KeyDown(IN_ATTACK)
+	local wantsCharge = chargeHeld and self:CanCharge() and self:GetFists() and not owner:KeyDown(IN_SPEED)
+	if self.Charging and self.ChargeComfort and wantsCharge then
+		self.Charging = nil
+		self.ChargeStarted = nil
+		self.ChargeComfort = nil
+		self:PrimaryAttack(true)
+		return
+	elseif self.Charging and (not chargeHeld or self:GetBlocking() or owner:InVehicle()) then
+		local startedAt = self.ChargeStarted or CurTime()
+		self.Charging = nil
+		self.ChargeStarted = nil
+		self.ChargeComfort = nil
+
+		if not self:GetBlocking() and not owner:InVehicle() and CurTime() - startedAt >= CHARGE_HOLD_TIME then
+			self:PrimaryAttack(true)
+			return
+		end
+	elseif self.Charging and chargeHeld and not wantsCharge then
+		self.ChargeComfort = true
+	elseif wantsCharge and not self.Charging and not self:GetBlocking() and self:GetNextPrimaryFire() < CurTime() and self:GetNextSecondaryFire() < CurTime() and (self.attacked or 0) <= CurTime() then
+		self.Charging = true
+		self.ChargeStarted = CurTime()
+		self.ChargeComfort = nil
 	end
 
 	local HoldType = "normal"
@@ -2099,7 +2134,7 @@ function SWEP:Think()
 		end
 
 		//if (self:GetNextDown() < Time) or owner:KeyDown(IN_SPEED) then
-		if owner:KeyDown(IN_SPEED) and (owner.PlayerClassName != "furry" or owner:KeyDown(IN_WALK)) and owner.PlayerClassName ~= "headcrabzombie" then
+		if owner:KeyDown(IN_SPEED) and (owner.PlayerClassName != "furry" or owner:KeyDown(IN_WALK)) and owner.PlayerClassName ~= "headcrabzombie" and not self.Charging and (self.ShoveEnd or 0) <= Time and (self.SpecialAttackUntil or 0) <= Time then
 			self:SetNextDown(Time + 1)
 			self:SetFists(false)
 			self:SetBlocking(false)
@@ -2111,7 +2146,7 @@ function SWEP:Think()
 	if IsValid(self.CarryEnt) or self.CarryEnt then
 		HoldType = "normal"
 	end
-	if owner:KeyDown(IN_SPEED) and ((owner.PlayerClassName != "furry" or !owner:IsBerserk()) or owner:KeyDown(IN_WALK)) then
+	if owner:KeyDown(IN_SPEED) and ((owner.PlayerClassName != "furry" or !owner:IsBerserk()) or owner:KeyDown(IN_WALK)) and (self.ShoveEnd or 0) <= CurTime() and (self.SpecialAttackUntil or 0) <= CurTime() then
 		HoldType = "normal"
 	end
 	if SERVER then self:SetHoldType(HoldType) end
@@ -2147,75 +2182,150 @@ local function GetApexImpactSound(trace, hitSoft)
 	return ApexSoundPath("weapons/imp_player_meleepunch_default_1ch_v1_", 4)
 end
 
-function SWEP:ShoveFront()
+local function PlayShoveBodyImpact(pos, level)
+	sound.Play("physics/body/body_medium_impact_soft" .. math.random(1, 7) .. ".wav", pos, level or 72, math.random(110, 125))
+end
+
+local function WriteShoveHarm(owner, target, wep, harm)
+	target = hg.RagdollOwner(target) or target
+	if not IsValid(owner) or not IsValid(target) or not target:IsPlayer() or target == owner then return end
+
+	local dmginfo = DamageInfo()
+	dmginfo:SetAttacker(owner)
+	dmginfo:SetInflictor(wep)
+	dmginfo:SetDamage(harm * 2)
+	dmginfo:SetDamageType(DMG_CLUB)
+	dmginfo:SetDamagePosition(target:GetPos())
+	dmginfo:SetDamageCustom(1)
+
+	hook.Run("HomigradDamage", target, dmginfo, HITGROUP_CHEST, target, harm)
+end
+
+local function PushRagdoll(rag, physbone, pushVel, hitPos)
+	if not IsValid(rag) then return end
+
+	local torsoBone = rag:LookupBone("ValveBiped.Bip01_Spine2")
+	torsoBone = torsoBone and rag:TranslateBoneToPhysBone(torsoBone) or 0
+
+	local hitPhys = rag:GetPhysicsObjectNum(physbone or 0)
+	local torsoPhys = rag:GetPhysicsObjectNum(torsoBone)
+	if not IsValid(hitPhys) then
+		hitPhys = rag:GetPhysicsObjectNum(0)
+	end
+
+	if IsValid(hitPhys) then
+		hitPhys:Wake()
+		hitPhys:ApplyForceOffset(pushVel * hitPhys:GetMass() * 3, hitPos)
+		hitPhys:ApplyForceCenter(pushVel * hitPhys:GetMass() * 1.75)
+	end
+
+	if IsValid(torsoPhys) then
+		torsoPhys:Wake()
+		torsoPhys:ApplyForceCenter(pushVel * torsoPhys:GetMass() * 2.25)
+	end
+end
+
+function SWEP:ShoveFront(sprintShove)
 	if CLIENT then return end
 	local owner = self:GetOwner()
 	if not IsValid(owner) then return end
 
 	owner:LagCompensation(true)
 
-	local AimVec = owner:GetAimVector()
-	local Ent, HitPos, _, physbone, trace = WhomILookinAt(owner, .35, SHOVE_RANGE)
-	if IsValid(Ent) then
-		if Ent:IsPlayer() and hook.Run("hg_ShieldKickBlock", Ent, owner, self, owner:EyePos(), HitPos or Ent:WorldSpaceCenter()) then
-			owner:LagCompensation(false)
-			return
-		end
+	local pos = hg.eye(owner)
+	local trace = util.TraceHull({
+		start = pos,
+		endpos = pos + owner:GetAimVector() * SHOVE_RANGE,
+		filter = {owner, hg.GetCurrentCharacter(owner)},
+		mins = Vector(-10, -10, -10),
+		maxs = Vector(10, 10, 10),
+	})
 
-		local Phys = Ent:IsPlayer() and Ent:GetPhysicsObject() or Ent:GetPhysicsObjectNum(physbone or 0)
-		local forceMul = 1
-		local backHit = false
-		local isAirborne = Ent:IsPlayer() and not Ent:OnGround()
+	local ent = trace.Entity
+	local target = hg.RagdollOwner(ent) or ent
+	local pushVel = owner:GetAimVector()
+	pushVel.z = math.max(pushVel.z, 0.08)
+	pushVel:Normalize()
+	pushVel = pushVel * SHOVE_FORCE * (sprintShove and 1.3 or 1)
 
-		if Ent:IsPlayer() then
-			local fromTargetToOwner = owner:WorldSpaceCenter() - Ent:WorldSpaceCenter()
-			fromTargetToOwner.z = 0
-			if fromTargetToOwner:LengthSqr() > 0.0001 then
-				fromTargetToOwner:Normalize()
-				backHit = Ent:GetForward():Dot(fromTargetToOwner) < -0.2
-			end
-		end
-
-		if backHit then
-			forceMul = forceMul * SHOVE_BACK_FORCE_MULT
-		end
-		if isAirborne then
-			forceMul = forceMul * SHOVE_AIR_FORCE_MULT
-		end
-
-		if Ent:IsPlayer() then
-			Ent:SetVelocity(AimVec * SHOVE_PLAYER_FORCE * forceMul)
-			Ent:ViewPunch(Angle(-14 * forceMul, 0, 0))
-
-			if not IsValid(Ent.FakeRagdoll) then
-				local ragdollChance = SHOVE_RAGDOLL_CHANCE
-				if backHit then
-					ragdollChance = ragdollChance + SHOVE_RAGDOLL_BACK_BONUS
-				end
-				if isAirborne then
-					ragdollChance = ragdollChance + SHOVE_RAGDOLL_AIR_BONUS
-				end
-				ragdollChance = math.Clamp(ragdollChance, 0, SHOVE_RAGDOLL_CHANCE_MAX)
-
-				if math.Rand(0, 1) <= ragdollChance then
-					timer.Simple(0, function()
-						if IsValid(Ent) and Ent:IsPlayer() and Ent:Alive() and not IsValid(Ent.FakeRagdoll) then
-							hg.Fake(Ent)
-						end
-					end)
-				end
-			end
-		end
-
-		if IsValid(Phys) then
-			Phys:ApplyForceOffset(AimVec * SHOVE_PHYS_FORCE * forceMul, HitPos or Ent:WorldSpaceCenter())
-		end
-
-		local impactSnd = GetApexImpactSound(trace, self:IsEntSoft(Ent))
-		sound.Play(impactSnd, HitPos or Ent:WorldSpaceCenter(), 65, math.random(92, 108))
+	if IsValid(target) and target:IsPlayer() and target ~= owner and hook.Run("hg_ShieldKickBlock", target, owner, self, owner:EyePos(), trace.HitPos or target:WorldSpaceCenter()) then
+		owner:LagCompensation(false)
+		return
 	end
 
-	if owner.organism and owner.organism.stamina then owner.organism.stamina.subadd = owner.organism.stamina.subadd + SHOVE_STAMINA_COST end
+	if IsValid(ent) and ent:IsRagdoll() then
+		sound.Play("physics/body/body_medium_impact_soft" .. math.random(1, 7) .. ".wav", trace.HitPos, 75, 110)
+		PushRagdoll(ent, trace.PhysicsBone or 0, pushVel * 0.65, trace.HitPos)
+		WriteShoveHarm(owner, ent, self, sprintShove and 2 or 1.25)
+		if hg.ChatLog and IsValid(target) and target:IsPlayer() then hg.ChatLog.Emit("shove", owner, target) end
+		owner:LagCompensation(false)
+		return
+	end
+
+	if IsValid(ent) and IsValid(target) and target:IsPlayer() and target ~= owner then
+		sound.Play("physics/body/body_medium_impact_soft" .. math.random(1, 7) .. ".wav", trace.HitPos, 75, 110)
+	elseif IsValid(ent) and not ent:IsWorld() then
+		PlayShoveBodyImpact(trace.HitPos, 72)
+	end
+
+	if IsValid(target) and target:IsPlayer() and target ~= owner then
+		WriteShoveHarm(owner, target, self, sprintShove and 2 or 1.25)
+		if hg.ChatLog then hg.ChatLog.Emit("shove", owner, target) end
+
+		local ragdolled = false
+
+		local heldWep = target:GetActiveWeapon()
+		if IsValid(heldWep) and heldWep ~= self and not heldWep.NoDrop and hg.DropWeaponFromImpact and heldWep:GetClass() ~= "weapon_hg_coolhands" and heldWep:GetClass() ~= "weapon_hands_sh" then
+			local disarmChance = 0.2
+			local rightPos, leftPos = hg.GetWeaponHandPoints(heldWep)
+			local hit = trace.HitPos
+			if (isvector(rightPos) and rightPos:DistToSqr(hit) < 400) or (isvector(leftPos) and leftPos:DistToSqr(hit) < 400) then
+				disarmChance = 0.65
+			end
+			if sprintShove then disarmChance = math.min(disarmChance * 1.3, 0.9) end
+			if math.Rand(0, 1) < disarmChance then hg.DropWeaponFromImpact(target, heldWep, pushVel, 0.7) end
+		end
+
+		local victimSprinting = target:KeyDown(IN_SPEED) or (target.IsSprinting and target:IsSprinting())
+		local targetWep = target:GetActiveWeapon()
+		local victimBlocking = IsValid(targetWep) and targetWep.GetBlocking and targetWep:GetBlocking()
+		local victimVel = victimSprinting and target:GetVelocity() * 0.5 or vector_origin
+		local ragdollPushVel = pushVel * (victimSprinting and 1.5 or 1) + victimVel
+
+		local baseRagdollChance = 1 / (sprintShove and math.max(math.floor(SHOVE_RAGDOLL_CHANCE * 0.5), 1) or SHOVE_RAGDOLL_CHANCE)
+		local strengthMul = math.max(tonumber(owner.strengthMul) or tonumber(owner.MeleeDamageMul) or 1, 0)
+		local strengthRagdoll = math.Rand(0, 1) <= math.Clamp(baseRagdollChance * math.sqrt(strengthMul), 0, 1)
+		if (victimBlocking or victimSprinting or strengthRagdoll) and hg.TriggerSprintCollisionRagdoll(target, trace, ragdollPushVel) then
+			ragdolled = true
+			timer.Simple(0, function()
+				if not IsValid(target) then return end
+				local rag = hg.GetCurrentCharacter(target)
+				if not IsValid(rag) or rag == target then return end
+				PushRagdoll(rag, trace.PhysicsBone or 0, ragdollPushVel * 0.75, trace.HitPos)
+			end)
+		end
+
+		if not ragdolled then
+			target:SetVelocity(pushVel * 1.2)
+			target:ViewPunch(Angle(6, 0, 0))
+		end
+
+		if not ragdolled and math.random(SHOVE_STUMBLE_CHANCE) == 1 then
+			hg.TriggerSprintCollisionStumble(target, pushVel, sprintShove and 0.9 or 0.65)
+		end
+	elseif hg.IsStaggerTarget and hg.IsStaggerTarget(ent) then
+		local strengthMul = math.max(tonumber(owner.strengthMul) or tonumber(owner.MeleeDamageMul) or 1, 0)
+		local floorChance = math.Clamp((1 / (sprintShove and math.max(math.floor(SHOVE_RAGDOLL_CHANCE * 0.5), 1) or SHOVE_RAGDOLL_CHANCE)) * math.sqrt(strengthMul), 0, 1)
+		hg.StaggerNPC(ent, pushVel * 1.2, sprintShove and 1.3 or 0.9, floorChance)
+	elseif IsValid(ent) then
+		local phys = ent:GetPhysicsObject()
+		if IsValid(phys) then
+			phys:Wake()
+			phys:ApplyForceOffset(pushVel * math.min(phys:GetMass(), 12) * 0.7, trace.HitPos)
+		end
+	elseif trace.Hit and not trace.HitSky then
+		PlayShoveBodyImpact(trace.HitPos, 72)
+	end
 
 	owner:LagCompensation(false)
 end
@@ -2263,6 +2373,12 @@ function SWEP:PrimaryAttack(forcespecial)
 	end
 
 	if self:GetBlocking() then return end
+	if self.Charging and not forcespecial then return end
+	if not forcespecial and self:CanCharge() and owner:KeyDown(IN_USE) then
+		self.Charging = true
+		self.ChargeStarted = CurTime()
+		return
+	end
 	--if owner:KeyDown(IN_SPEED) then return end
 
 	if not IsFirstTimePredicted() then
@@ -2279,6 +2395,7 @@ function SWEP:PrimaryAttack(forcespecial)
 	if rightUnavailable then
 		special_attack = false
 	end
+	self.SpecialAttackUntil = forcespecial and special_attack and (CurTime() + 0.6) or 0
 
 	if self.IsLocal and self:IsLocal() then
 		ViewPunch(special_attack and Angle(0, 0, 0) or Angle((-1), -(rand and 2 or -2), (rand and 6 or -6)))
@@ -2307,7 +2424,7 @@ function SWEP:PrimaryAttack(forcespecial)
 	self:SetNextPrimaryFire(CurTime() + self.SwingCooldown / math.max(armSpeedMul, 0.1) * math.Clamp((180 - owner.organism.stamina[1]) / 90,1,2) + (math.max(special_attack and 0.5 or 0, clawClasses[owner.PlayerClassName] or 0)))
 	self:SetNextSecondaryFire(CurTime() + self.SwingCooldown / math.max(armSpeedMul, 0.1) + (math.max(special_attack and 0.5 or 0, clawClasses[owner.PlayerClassName] or 0)))
 	self:SetLastShootTime(CurTime())
-	if SERVER and owner.organism and owner.organism.stamina then owner.organism.stamina.subadd = owner.organism.stamina.subadd + (special_attack and HEAVY_PUNCH_STAMINA_COST or LIGHT_PUNCH_STAMINA_COST) * (combat and combat.exertion or 1) end
+	if SERVER and owner.organism and owner.organism.stamina then owner.organism.stamina.subadd = owner.organism.stamina.subadd + (special_attack and HEAVY_PUNCH_STAMINA_COST or LIGHT_PUNCH_STAMINA_COST) * (combat and combat.exertion or 1) * hg.GetArmEffortMul(owner.organism, {strikingArm}) end
 	if rand then
 		self.swingBackRightEnd = CurTime() + self.SwingBackDuration
 		self.swingBackLeftEnd = CurTime()
@@ -2531,7 +2648,12 @@ function SWEP:AttackFront(special_attack, rand)
 		Dam:SetDamageType((clawClasses[owner.PlayerClassName] or (Ent:GetClass() == "func_breakable_surf")) and DMG_SLASH or DMG_CLUB)
 		Dam:SetDamagePosition(HitPos)
 		if hg.SetMeleeDamageContact then hg.SetMeleeDamageContact(self, Ent, trace) end
-		Ent:TakeDamageInfo(Dam)
+		local lightPunch = not special_attack and not clawClasses[owner.PlayerClassName] and not owner.organism.superfighter and not owner:IsBerserk()
+		if self.MeleeDamageContact then
+			self.MeleeDamageContact.light = lightPunch
+			self.MeleeDamageContact.heavy = not lightPunch
+		end
+		if lightPunch and hg.TakeLightHit then hg.TakeLightHit(Ent, Dam) else Ent:TakeDamageInfo(Dam) end
 		if hg.ClearMeleeDamageContact then hg.ClearMeleeDamageContact(self) end
 
 		if glass and Ent:Health() <= 0 then

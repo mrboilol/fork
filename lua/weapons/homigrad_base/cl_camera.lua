@@ -255,7 +255,7 @@ function SWEP:Camera(eyePos, eyeAng, view, vellen, ply)
 
 	local support = self.GetHandSupportState and self:GetHandSupportState(ply) or {}
 	local handling = self.GetArmHealthHandlingMul and self:GetArmHealthHandlingMul() or 1
-	local larmShake = (larm > 0.25 and (larm - 0.25) * 0.45) or 0
+	local larmShake = (not organism.larmamputated and larm > 0.25 and (larm - 0.25) * 0.45) or 0
 	local rarmShake = (rarm > 0.1 and (rarm - 0.1) * 0.7) or 0
 	if self.IgnoreOneArmPenalties then
 		if support.firingArm == "larm" then rarmShake = 0 else larmShake = 0 end
@@ -355,7 +355,7 @@ function SWEP:Camera(eyePos, eyeAng, view, vellen, ply)
 	fovlerp = Lerp(0.01, fovlerp,
 		--(ply:IsSprinting() and ply:GetVelocity():LengthSqr() > 1500 and 10 or 0)
 		-- ((imm / 4) - (adr * 5)) / 2
-		 + self.shot * 5
+		self.shot * 5
 	)
 
 	ply:SetLOD(0);

@@ -396,8 +396,8 @@ hg.organism.HemorrhageHeart = {
 	adrenalineStart = 0.75,
 	adrenalineSpan = 2.25,
 	adrenalineMaxDrive = 1.4,
-	adrenalinePush = 25,
-	adrenalinePushDeep = 45,
+	adrenalinePush = 10,
+	adrenalinePushDeep = 20,
 	adrenalinePressure = 6,
 	pressureCurve = {{5000, 92}, {3500, 63}, {3000, 52}, {2500, 40}, {2000, 25}},
 	rateRiskStart = 195,
@@ -892,6 +892,14 @@ function hg.organism.StartFibrillation(org, force)
 	org.fibrillationStart = CurTime()
 end
 
+function hg.organism.IsFibrillationCauseActive(org)
+	if not org then return false end
+	local blood = org.blood or 5000
+	if getHemorrhageDanger(blood) > 0 then return true end
+	if blood < 4000 and (org.bloodLossRate or 0) > 3 then return true end
+	return (org.temperature or 36.7) <= hg.organism.GetColdVFTemp(org) or (org.heart or 0) >= 0.85
+end
+
 local function maintainSimplifiedCirculation(org, heartbeat, pulse, pressure, arrest)
 	pressure = pressure or 90
 	org.heartstop = arrest and true or false
@@ -1020,9 +1028,11 @@ function hg.organism.TryRestartHeartWithResuscitation(org, cprDuration)
 	local hasAED = (org.aedResuscitationUntil or 0) > now and not asystole
 	local hasEpinephrine = (org.epinephrineResuscitationUntil or 0) > now
 	local hasCPR = (org.cprResuscitationUntil or 0) > now
+	local vf = not asystole and org.fibrillation and not (hg.SimpleHealth and hg.SimpleHealth.GetState(org))
+	if vf and hg.organism.IsFibrillationCauseActive(org) then return false end
 	if asystole then
 		if not hasEpinephrine then return false end
-	elseif not ((hasAED and (hasEpinephrine or hasCPR)) or (hasEpinephrine and hasCPR)) then
+	elseif not ((hasAED and (hasEpinephrine or hasCPR)) or (hasEpinephrine and hasCPR) or (vf and hasCPR)) then
 		return false
 	end
 
@@ -1034,7 +1044,7 @@ function hg.organism.TryRestartHeartWithResuscitation(org, cprDuration)
 		or hasAED and hasCPR and 96
 		or hasAED and hasEpinephrine and 92
 		or hasCPR and hasEpinephrine and 84
-		or 48
+		or 20
 	chance = chance * Clamp(1 - (org.heart or 0) * 0.2, 0.72, 1)
 	if org.o2 and (org.o2[1] or 0) < 3 then chance = chance * 0.9 end
 	local resusBloodK = getBloodPerfusion(org.blood or 5000)
@@ -1152,6 +1162,7 @@ module[2] = function(owner, org, timeValue)
 	end
 
 	if organSystemsEnabled then applyTemperatureTrauma(org) end
+	hg.organism.UpdateHypoxicDrive(org, arterialO2, heart, timeValue)
 	if not org.heartstop and org.cardiacArrestMechanicalInitial then
 		hg.organism.ClearCardiacArrestMechanicalDecay(org)
 	end
@@ -1204,6 +1215,7 @@ module[2] = function(owner, org, timeValue)
 	if not org.heartstop then
 		pulse = pulse * k
 		pulse = pulse * compensationPulseMultiplier
+		pulse = pulse * (1 + Clamp(tonumber(org.drugPulseBoost) or 0, 0, 1) * 0.35)
 		pulse = pulse * (math.Clamp(math.Remap(org.temperature, 28, 36.7, 0.5, 1), 0.5, 1))
 	end
 
@@ -1216,7 +1228,7 @@ module[2] = function(owner, org, timeValue)
 	-- sustain the myocardium once the lungs have stopped delivering oxygen.
 	local oxygenation = Clamp(o2 * (org.oxygenIntakeAvailable == false and 0 or 1), 0, 1)
 	local highSpeedPressureShock = updateHighSpeedPressureShock(owner, org, timeValue)
-	local activeCatecholamine = max(org.adrenaline or 0, org.adrenalineAdd or 0) * Clamp(tonumber(org.catecholamineResponse) or 1, 0.3, 1)
+	local activeCatecholamine = max(org.adrenaline or 0, math.min(org.adrenalineAdd or 0, org.adrenalineStorage or 0)) * Clamp(tonumber(org.catecholamineResponse) or 1, 0.3, 1)
 	local catecholamineDrive = Clamp(
 		max(activeCatecholamine - 0.75, 0) / 4.25 + (org.noradrenaline or 0) / 5,
 		0,
@@ -1233,7 +1245,8 @@ module[2] = function(owner, org, timeValue)
 		Clamp(org.hypertension or 0, 0, 1) * 0.7,
 		catecholamineDrive,
 		hemorrhageCompensation,
-		acuteHemorrhageStress
+		acuteHemorrhageStress,
+		org.hypoxicDrive or 0
 	) * perfusionNeed
 	local sympatheticCompensation = Approach(
 		org.sympatheticCompensation or 0,
@@ -1261,7 +1274,7 @@ module[2] = function(owner, org, timeValue)
 	if org.ventricularTachycardia then rhythmInstability = math.max(rhythmInstability, org.ventricularTachycardia == "polymorphic" and 0.9 or 0.7) end
 	if org.fibrillation then rhythmInstability = 1 end
 	local rateOutput = getRateOutput(org.heartstop and 0 or (org.heartbeat or 70), preloadReserve)
-	local circulationBase = bloodVolume * heart * Clamp(tonumber(org.acidContractility) or 1, 0.5, 1) * compensationPulseMultiplier * rateOutput * vascularTone * accelerationPressureMul * dehydrationPressureMul * tamponadePreload * internalBleedPressureMul * Clamp(Remap(org.temperature, 28, 36.7, 0.55, 1), 0.45, 1.1)
+	local circulationBase = bloodVolume * heart * Clamp(tonumber(org.acidContractility) or 1, 0.5, 1) * compensationPulseMultiplier * rateOutput * vascularTone * accelerationPressureMul * dehydrationPressureMul * tamponadePreload * internalBleedPressureMul * Clamp(Remap(org.temperature, 28, 36.7, 0.55, 1), 0.45, 1.1) * (1 + (org.hypoxicDrive or 0) * hg.organism.CardiacDrive.hypoxiaContractility)
 	local rhythm = org.ecgState
 	local rhythmMul = org.fibrillation and 0.18 or Clamp(1 - rhythmInstability * 0.42, 0.32, 1)
 	if not org.fibrillation then
@@ -1352,7 +1365,7 @@ module[2] = function(owner, org, timeValue)
 	local compensatedLossTolerance = getCompensatedLossTolerance(bloodNow)
 	local compensatoryRate = math.max((org.compensationHeartRateTarget or 70) - 70, 0) * compensatedLossTolerance
 	local demandRate = math.min(org.heartbeat or 70, math.max((org.heartbeat or 70) - compensatoryRate, 70))
-	local cardiacDemand = 0.55 + 0.45 * (Clamp(demandRate / 70, 0, 4) ^ 1.3) + catecholamineDrive * 0.2
+	local cardiacDemand = 0.55 + 0.45 * (Clamp(demandRate / 70, 0, 4) ^ 1.3) + catecholamineDrive * 0.2 + (org.hypoxicDrive or 0) * hg.organism.CardiacDrive.hypoxiaDemand
 	local volumeCompensatedCoronary = Clamp(coronaryPerfusion / math.max(bloodVolume, 0.1), 0, 1)
 	cardiacSupply = Lerp(compensatedLossTolerance, cardiacSupply, hg.organism.GetLimitingReserve(oxygenation, volumeCompensatedCoronary))
 	local coronaryReserveDrive = math.max(
@@ -1431,13 +1444,13 @@ module[2] = function(owner, org, timeValue)
 
 	local perfusionPulse = org.pulse or 70
 	local compensationRate = perfusionPulse < 70 and 70 + (70 - perfusionPulse) * 4 or perfusionPulse
-	compensationRate = Lerp(bleedOwnership, math.Clamp(compensationRate, 45, 300), 70)
+	compensationRate = hg.organism.BluntCompensation(org, Lerp(bleedOwnership, math.Clamp(compensationRate, 45, 300), 70))
 	local cardiacCompensationRate = 70 + 230 * Clamp(
 		sympatheticCompensation * 0.58 + acuteHemorrhageStress * 0.55 + hypotensionInstability * 0.12,
 		0, 1
 	)
 	cardiacCompensationRate = Lerp(bleedOwnership, cardiacCompensationRate, hg.organism.GetHemorrhageHeartRate(bloodNow))
-	cardiacCompensationRate = math.max(cardiacCompensationRate + (tonumber(org.metabolicHeartRate) or 0), 70)
+	cardiacCompensationRate = hg.organism.BluntCompensation(org, math.max(cardiacCompensationRate + (tonumber(org.metabolicHeartRate) or 0), 70))
 	org.compensationHeartRateTarget = cardiacCompensationRate
 	local lowVolumeInfluence = 1 - preloadReserve
 	if cardiacCompensationRate < compensationRate then
@@ -1454,23 +1467,23 @@ module[2] = function(owner, org, timeValue)
 	local runnin_or_exhausted = org.analgesia < 1 and (org.stamina.sub > 0 or org.stamina[1] < (org.stamina.max * 0.66))
 	org.heartbeat = math.Approach(org.heartbeat, math.max(heartbeat - 10, runnin_or_exhausted and ((1 - math.min(1, org.stamina[1] / (org.stamina.max * 1))) * 110 + 90) or 60), !runnin_or_exhausted and timeValue * 2 or timeValue * 15)
 	
-	heartbeat = heartbeat + (owner.hgHeartbeatAdd or 0)
+	heartbeat = heartbeat + (owner.hgHeartbeatAdd or 0) + (tonumber(org.drugHeartRate) or 0)
 	local injuryRateMul = 1 - bleedOwnership * 0.5
 	heartbeat = heartbeat + math.Clamp(rhythmShock - 20, 0, 40) * 0.6 * injuryRateMul
 	heartbeat = heartbeat + (math.Clamp(rhythmPain, 40, 80) - 40) * 0.75 * injuryRateMul
 	heartbeat = heartbeat + exertionHeartBoost
-	local adrenalineHeartBoost = 9 * math.min(math.max(activeCatecholamine - 1.5, 0), 3)
+	local adrenalineHeartBoost = 4 * math.min(math.max(activeCatecholamine - 1.5, 0), 3)
 	heartbeat = heartbeat + adrenalineHeartBoost * (1 - bleedOwnership)
 	heartbeat = heartbeat + sympatheticCompensation * (10 + 30 * perfusionNeed) * (1 - bleedOwnership)
 	heartbeat = heartbeat + myocardialTachycardia
 	heartbeat = heartbeat - 40 * math.min(org.analgesia / 2.5, 1)
 	heartbeat = heartbeat - 12 * Clamp(tonumber(org.streptokinase) or 0, 0, 2) + 35 * Clamp(tonumber(org.pulmonaryEmbolism) or 0, 0, 1)
 	heartbeat = heartbeat + 100 * math.Clamp(math.Remap(org.temperature, 40, 42, 0, 1), 0, 1)
-	heartbeat = heartbeat - 160 * (1 - math.Clamp(math.Remap(org.temperature, 28, 35, 0, 1), 0, 1))
+	heartbeat = heartbeat - hg.organism.GetColdRateSlowing(org)
 	if bleedOwnership > 0 then
 		local unaidedLimit = math.max(cardiacCompensationRate, hg.organism.HemorrhageHeart.unaidedRateLimit)
 		heartbeat = Lerp(bleedOwnership, heartbeat, math.min(heartbeat, unaidedLimit))
-			+ hg.organism.GetAdrenalineRatePush(bloodNow, activeCatecholamine) * bleedOwnership
+			+ hg.organism.GetAdrenalineRatePush(bloodNow, activeCatecholamine) * bleedOwnership * hg.organism.GetCardiacReserveMul(org)
 	end
 
 	-- Neurologic injury, oxygen starvation, myocardial damage, and cold each
@@ -1596,8 +1609,8 @@ module[2] = function(owner, org, timeValue)
 	-- conduction becomes electrically unstable; atrial fibrillation and ectopy
 	-- can appear before deep hypothermia makes ventricular fibrillation likely.
 	-- Keep VF as a no-output electrical arrest rather than a fast effective pulse.
-	local hypothermicArrhythmia = organSystemsEnabled and (org.temperature or 36.7) <= 32
-	local hypothermiaInstability = math.Clamp((32 - (org.temperature or 36.7)) / 4, 0, 1)
+	local hypothermicArrhythmia = organSystemsEnabled and (org.temperature or 36.7) <= hg.organism.GetColdArrhythmiaTemp(org)
+	local hypothermiaInstability = math.Clamp((hg.organism.GetColdArrhythmiaTemp(org) - (org.temperature or 36.7)) / 4, 0, 1)
 	if not hypothermicArrhythmia then
 		org.unstableRhythm = nil
 		if org.terminalRhythm ~= "terminal_tachycardia" then org.terminalRhythm = nil end
@@ -1607,7 +1620,7 @@ module[2] = function(owner, org, timeValue)
 		-- collapse. Let mild/severe cold show ectopy or AF first; VF becomes a
 		-- real but still uncommon event below 30 C.
 		org.nextColdRhythmRoll = CurTime() + 6
-		local deepCold = math.Clamp((30 - (org.temperature or 36.7)) / 2, 0, 1)
+		local deepCold = math.Clamp((hg.organism.GetColdVFTemp(org) - (org.temperature or 36.7)) / 2, 0, 1)
 		if roll < deepCold * 0.08 * rhythmRiskMul then
 			-- Deep cold may destabilize into VF, but temperature itself does not
 			-- directly flip the heartstop flag. VF and/or the resulting failure of
@@ -1645,6 +1658,7 @@ module[2] = function(owner, org, timeValue)
 		chance = math.max(chance, highTachyK * hemorrhageDanger * 0.025)
 		if sustainedTachy then chance = math.max(chance, highTachyK * oxygenMismatch * 0.06) end
 		chance = chance * (1 - adrenalineProtection * hg.organism.AdrenalineRhythm.fibrillationRiskCut)
+		chance = chance * (1 + hg.organism.GetColdFragility(org) * 3) + hg.organism.GetColdFragility(org) ^ 2 * hemorrhageDanger * 0.03
 		chance = (chance * (1 + (org.despairHeart or 0) * 2) + (org.despairHeart or 0) * hemorrhageDanger * 0.01) * rhythmRiskMul
 
 		if chance > 0 and math.random() < chance then
@@ -1678,7 +1692,7 @@ module[2] = function(owner, org, timeValue)
 	if bradyTarget and not org.fibrillation then
 		heartbeat = math.min(heartbeat, bradyTarget)
 	elseif not org.fibrillation then
-		heartbeat = math.max(heartbeat, math.min(cardiacCompensationRate, maxCompensatedRate))
+		heartbeat = math.max(heartbeat, math.min(cardiacCompensationRate - hg.organism.GetColdRateSlowing(org), maxCompensatedRate))
 	end
 	if not org.fibrillation then heartbeat = heartbeat * (1 - (org.despairHeart or 0) * 0.3) end
 

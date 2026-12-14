@@ -5,8 +5,12 @@ local player_crush_amputation_threshold = 7
 local melee_skull_bone_mul = 0.42
 local skull_break_brain_mul = 0.8
 local skull_break_neck_mul = 2.5
-local greenstick_threshold = 0.875
-local greenstick_break_per_stamina = 0.003
+local greenstick_threshold = hg.GreenstickThreshold or 0.85
+local greenstick_break_per_stamina = 0.006
+local greenstick_chance = 0.35
+local greenstick_hit_mul = 3
+local greenstick_rest_time = 15
+local greenstick_heal_mul = 3
 
 local bluntTuning = {
 	limbRetain = 0.85,
@@ -32,6 +36,20 @@ local bluntTuning = {
 
 function bluntTuning.retention(dmgInfo)
 	return dmgInfo:IsDamageType(DMG_CLUB) and bluntTuning.limbRetain or 0.5
+end
+
+local function resolveGreenstick(org, healthKey, oldValue, hitValue)
+	local wasGreenstick = oldValue >= greenstick_threshold and oldValue < 1
+	if wasGreenstick then
+		if hitValue >= 1 then return false end
+	elseif hitValue >= greenstick_threshold and math.Rand(0, 1) < greenstick_chance then
+		org[healthKey] = math.Rand(greenstick_threshold, 0.97)
+	else
+		return false
+	end
+	org.greenstickHurt = org.greenstickHurt or {}
+	org.greenstickHurt[healthKey] = CurTime()
+	return true
 end
 
 util.AddNetworkString("hg_play_client_sound_file")
@@ -73,13 +91,13 @@ local function isBrutalHit(dmgInfo, dmg)
 	return (dmg or 0) >= brutal_blunt_dmg and dmgInfo:IsDamageType(DMG_CLUB + DMG_CRUSH + DMG_FALL)
 end
 
-local function bloodBurst(org, dmgInfo, amount, hit, severe, dmg)
+local function bloodBurst(org, dmgInfo, amount, hit, severe, dmg, skullBreak)
 	local pos = getBurstPos(org, dmgInfo, hit)
 	if not pos then return end
 	local force = dmgInfo:GetDamageForce():GetNormalized()
 	if force:IsZero() then force = vector_up end
 
-	for _ = 1, (severe and math.random(6, 8) or math.random(2, 3)) do
+	for _ = 1, (skullBreak and math.random(3, 4) or 1) do
 		local normal = (force + VectorRand(-0.9, 0.9)):GetNormalized()
 		local effect = EffectData()
 		effect:SetOrigin(pos)
@@ -87,12 +105,17 @@ local function bloodBurst(org, dmgInfo, amount, hit, severe, dmg)
 		effect:SetMagnitude(severe and 2 or 1)
 		effect:SetScale(severe and 1.2 or 0.5)
 		effect:SetRadius(severe and 3 or 1)
-		hg.BloodImpactEffect(effect, true, true)
+		if skullBreak then
+			hg.ForcedBloodImpactEffect(effect, true, true)
+		else
+			hg.BloodImpactEffect(effect, true, true)
+		end
+		local amt = skullBreak and math.random(4, 6) or (severe and math.random(3, 5) or 1)
 		net.Start("hg_bloodimpact")
 		net.WriteVector(pos)
-		net.WriteVector(normal * (severe and math.Rand(0.2, 0.45) or 0.15))
-		net.WriteFloat(math.Clamp(amount, 1, severe and 10 or 3))
-		net.WriteInt(severe and math.random(5, 8) or math.random(2, 3), 8)
+		net.WriteVector(normal * (severe and math.Rand(0.2, 0.35) or 0.15))
+		net.WriteFloat(math.Clamp(amount, 1, severe and 6 or 3))
+		net.WriteInt(skullBreak and -amt or amt, 8)
 		net.SendPVS(pos)
 	end
 
@@ -140,6 +163,11 @@ local function damageBone(org, bone, dmg, dmgInfo, key, boneindex, dir, hit, ric
 	end
 
 	local val = org[key]
+	if val >= greenstick_threshold and val < 1 and (string.EndsWith(key, "_up") or string.EndsWith(key, "_down")) then
+		dmg = dmg * greenstick_hit_mul
+		org.greenstickHurt = org.greenstickHurt or {}
+		org.greenstickHurt[key] = CurTime()
+	end
 	org[key] = math.min(org[key] + dmg, 1)
 	if key ~= "skull" then
 		if val < 1 and org[key] >= 1 then
@@ -209,47 +237,6 @@ local function playSkullFractureSound(pos)
 	sound.Play(skullfracture_sounds[math.random(#skullfracture_sounds)], pos, 75, math.random(90, 110), 1)
 end
 
-local huyasd = {
-	["spine1"] = "I don't feel anything below my hips.",
-	["spine2"] = "I cant't feel or move anything below my torso.",
-	["spine3"] = "I can't move at all. I can barely even breathe.",
-	["skull"] = "My head is aching.",
-}
-
-local broke_arm = {
-	"AAAAH OH GOD, IT'S BROKEN! MY ARM! IT'S BROKEN!",
-	"FUCK MY FUCKING ARM IS BROKEN!",
-	"NONONO MY ARM IS BENT ALL WRONG!",
-	"IT'S.. MY ARM.. SNAPPED- I HEARD IT SNAP!",
-	"MY ARM IS NOT SUPPOSED TO BEND IN HALF!",
-}
-
-local dislocated_arm = {
-	"MY ARM- GOD, IT'S POPPED OUT OF THE SOCKET!",
-	"FUCK- THE SHOULDER'S JUST- HANGING LOOSE!",
-	"MY ARM..! IT'S DISLOCATED! I CAN SEE THE BULGE WHERE IT'S WRONG!",
-	"THE ARM'S JUST- DEAD WEIGHT- IT'S NOT ATTACHED RIGHT!",
-	"SHIT! I CAN FEEL THE BONE OUT OF PLACE!",
-}
-
-local broke_leg = {
-	"MY LEG- FUCK, IT'S BROKEN- I HEARD THE SNAP!",
-	"FUCK! THE SHIN'S SNAPPED CLEAN THROUGH!",
-	"THE KNEE'S WRONG- THE WHOLE LEG'S TWISTED WRONG!",
-	"MY LEG..! IT'S JUST- HANGING BY MUSCLE AND SKIN!",
-	"THE PAIN'S SHOOTING UP TO MY HIP- FUCK, IT'S BAD!",
-	"I CAN'T MOVE MY FOOT- THE ANKLE'S BROKEN TOO!",
-}
-
-local dislocated_leg = {
-	"MY LEG- FUCK, IT'S DISLOCATED AT THE KNEE!",
-	"I CAN SEE THE KNEECAP IN THE WRONG PLACE!",
-	"AGHH- THE HIP'S POPPED OUT- IT'S STUCK OUTWARD!",
-	"IT'S BENT BACKWARD- THE KNEE SHOULDN'T BEND THIS WAY!",
-	"FUCK! THE HIP'S DISLOCATED!",
-	"THE ANKLE'S TWISTED- BUT THE KNEE'S THE REAL PROBLEM!",
-}
-
 local limbName = {
 	rleg = "right leg",
 	lleg = "left leg",
@@ -286,6 +273,16 @@ local function deliverThought(org, msg, key, delay, clr)
 		if owner.Thought then return owner:Thought(msg, delay or 1, key, 0, clr) end
 		return notifyOwner(org, msg, delay or 1, key, 0, nil, clr)
 	end
+end
+
+local function limbInjuryText(org, exact, broadKey)
+	local owner = org.owner
+	if not IsValid(owner) or not owner:IsPlayer() or owner:GetNWBool("hg_chipped") then return exact end
+
+	local options = hg.Thoughts.Condition(owner, broadKey, true)
+	if not istable(options) or #options == 0 then return exact end
+
+	return options[math.random(#options)]
 end
 
 local RIB_WORDS = {"one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven"}
@@ -352,6 +349,7 @@ local function addPain(org, amount, region)
 end
 
 local function addBoneFracturePain(org, amount, region)
+	amount = amount * 0.75
 	addPain(org, amount, region)
 	if hg.organism.AddInstantPain then
 		hg.organism.AddInstantPain(org, amount * 0.5, region)
@@ -451,15 +449,20 @@ function hg.organism.SyncLimbSegments(org, key)
 	org[key .. "_disl_agg"] = org[key .. "dislocation"]
 end
 
-function hg.organism.HealLimbSegments(org, key, amount, healFractures)
+function hg.organism.HealLimbSegments(org, key, amount, healFractures, treated)
 	hg.organism.SyncLimbSegments(org, key)
 	if org[key .. "upamputated"] then return end
 	for _, segment in ipairs(limbSegments) do
 		local healthKey = segmentHealthKey(key, segment)
 		if (segment == "up" or not org[key .. "amputated"]) and (org[healthKey] < 1 or healFractures) then
 			local value = org[healthKey]
-			local healed = math.max(value - amount, 0)
-			if value >= greenstick_threshold then healed = math.max(healed, greenstick_threshold) end
+			local step = amount
+			if value >= greenstick_threshold and value < 1 then
+				local hurtAt = org.greenstickHurt and org.greenstickHurt[healthKey] or 0
+				step = (treated or CurTime() - hurtAt >= greenstick_rest_time) and amount * greenstick_heal_mul or 0
+			end
+			local healed = math.max(value - step, 0)
+			if value >= 1 then healed = math.max(healed, greenstick_threshold) end
 			org[healthKey] = healed
 		end
 	end
@@ -537,7 +540,7 @@ local function doDislocate(org, key, dmg, segment)
 
 	local stabilized = org[key.."stabilized"]
 	if not stabilized then
-		addPain(org, 35, (key == "lleg" or key == "rleg") and "lower" or "body")
+		addPain(org, 27, (key == "lleg" or key == "rleg") and "lower" or "body")
 		org.immobilization = org.immobilization + dmg * 10
 	else
 		addPain(org, 10, (key == "lleg" or key == "rleg") and "lower" or "body")
@@ -547,10 +550,10 @@ local function doDislocate(org, key, dmg, segment)
 	org.fearadd = org.fearadd + 0.5
 
 	if hasNewThoughts(org) then
-		sendThought(org, "Your " .. limbName[key] .. " is dislocated at the " .. jointName[key][segment] .. ".", "thought_dislocated" .. key .. segment, 1, Color(255, 220, 220))
+		sendThought(org, limbInjuryText(org, "Your " .. limbName[key] .. " is dislocated at the " .. jointName[key][segment] .. ".", "dislocated_" .. key), "thought_dislocated" .. key .. segment, 1, Color(255, 220, 220))
 	else
 		org.injuryThoughtTime = CurTime()
-		notifyOwner(org, (key == "rarm" or key == "larm") and dislocated_arm[math.random(#dislocated_arm)] or dislocated_leg[math.random(#dislocated_leg)], true, "dislocated" .. key, 2)
+		notifyOwner(org, hg.Thoughts.Pick(org.owner, (key == "rarm" or key == "larm") and "dislocated_arm" or "dislocated_leg") or "", true, "dislocated" .. key, 2)
 	end
 
 	timer.Simple(0, function() hg.LightStunPlayer(org.owner,2) end)
@@ -618,9 +621,9 @@ local function fractureLegSegment(org, key, segment, dmg, otherBroken)
 	org.fearadd = org.fearadd + 0.5
 
 	if hasNewThoughts(org) then
-		sendThought(org, "Your " .. segmentName[key][segment] .. " is broken.", "thought_broke" .. key .. segment, 1, Color(255, 210, 210))
+		sendThought(org, limbInjuryText(org, "Your " .. segmentName[key][segment] .. " is broken.", "broken_" .. key), "thought_broke" .. key .. segment, 1, Color(255, 210, 210))
 	else
-		notifyBoneBreak(org, key, broke_leg[math.random(#broke_leg)], "broke" .. key .. segment)
+		notifyBoneBreak(org, key, hg.Thoughts.Pick(org.owner, "broke_leg") or "", "broke" .. key .. segment)
 	end
 
 	timer.Simple(0, function() hg.LightStunPlayer(org.owner,2) end)
@@ -648,6 +651,8 @@ local function legs(org, bone, dmg, dmgInfo, key, segment, boneindex, dir, hit, 
 	local result, vecrand = damageBone(org, 0.3, dmg, dmgInfo, healthKey, boneindex, dir, hit, ricochet)
 
 	local dmg = org[healthKey]
+
+	if resolveGreenstick(org, healthKey, oldDmg, dmg) then return result, vecrand end
 
 	org[healthKey] = org[healthKey] * bluntTuning.retention(dmgInfo)
 
@@ -685,9 +690,9 @@ local function fractureArmSegment(org, key, segment, dmg, otherBroken)
 	org.fearadd = org.fearadd + 0.5
 
 	if hasNewThoughts(org) then
-		sendThought(org, "Your " .. segmentName[key][segment] .. " is broken.", "thought_broke" .. key .. segment, 1, Color(255, 210, 210))
+		sendThought(org, limbInjuryText(org, "Your " .. segmentName[key][segment] .. " is broken.", "broken_" .. key), "thought_broke" .. key .. segment, 1, Color(255, 210, 210))
 	else
-		notifyBoneBreak(org, key, broke_arm[math.random(#broke_arm)], "broke" .. key .. segment)
+		notifyBoneBreak(org, key, hg.Thoughts.Pick(org.owner, "broke_arm") or "", "broke" .. key .. segment)
 	end
 
 	playBoneFractureSound(org.owner)
@@ -732,7 +737,12 @@ function hg.organism.StressGreenstickLimbs(org, pool, load)
 	if not org or not limbs or not (load > 0) then return end
 	for _, key in ipairs(limbs) do
 		for _, segment in ipairs(limbSegments) do
-			local value = org[segmentHealthKey(key, segment)] or 0
+			local healthKey = segmentHealthKey(key, segment)
+			local value = org[healthKey] or 0
+			if value >= greenstick_threshold and value < 1 then
+				org.greenstickHurt = org.greenstickHurt or {}
+				org.greenstickHurt[healthKey] = CurTime()
+			end
 			if value >= greenstick_threshold and value < 1 and math.Rand(0, 1) < load * greenstick_break_per_stamina then
 				timer.Simple(0, function()
 					if IsValid(org.owner) then hg.organism.BreakGreenstick(org, key, segment) end
@@ -762,6 +772,8 @@ local function arms(org, bone, dmg, dmgInfo, key, segment, boneindex, dir, hit, 
 	local result, vecrand = damageBone(org, 0.3, dmg, dmgInfo, healthKey, boneindex, dir, hit, ricochet)
 
 	local dmg = org[healthKey]
+
+	if resolveGreenstick(org, healthKey, oldDmg, dmg) then return result, vecrand end
 
 	org[healthKey] = org[healthKey] * bluntTuning.retention(dmgInfo)
 
@@ -795,7 +807,7 @@ local function arms(org, bone, dmg, dmgInfo, key, segment, boneindex, dir, hit, 
 end
 
 local spine_partial_break_floppiness = 0.3
-local spine_full_break_death_chance = 0.35
+local spine_neck_death = {default = 0.35, light = 0.25, extreme = 0.97, lightCordMul = 0.15}
 local spine_early_break_threshold = 0.5
 local spine_early_break_chance = 0.3
 local spinal_cord_failure = {
@@ -813,11 +825,12 @@ function hg.organism.RollSpinalCordFailure(org, name)
 	if not org or not chances or org[name .. "CordRolled"] then return end
 	org[name .. "CordRolled"] = true
 
-	local bradypnea = math.Rand(0, 1) < chances.bradypnea
+	local cordMul = name == "spine3" and org.neckImpact and Lerp(org.neckImpact, spine_neck_death.lightCordMul, 1) or 1
+	local bradypnea = math.Rand(0, 1) < chances.bradypnea * cordMul
 	if bradypnea then
 		org.spinalBradypneaTarget = math.max(org.spinalBradypneaTarget or 0, math.Rand(0.8, 1))
 	end
-	if math.Rand(0, 1) < chances.bradycardia then
+	if math.Rand(0, 1) < chances.bradycardia * cordMul then
 		org.spinalBradycardiaTarget = math.max(org.spinalBradycardiaTarget or 0, math.Rand(0.85, 1))
 	end
 	if bradypnea and org.isPly and IsValid(org.owner) and org.owner:IsPlayer() then
@@ -875,7 +888,7 @@ local function spine(org, bone, dmg, dmgInfo, number, boneindex, dir, hit, ricoc
 		if name ~= "spine3" then playBoneFractureSound(org.owner) end
 		if hg.QueuePainScream then hg.QueuePainScream(org.owner) end
 		if IsValid(org.owner) and org.owner:IsPlayer() and !hasNewThoughts(org) then
-			notifyOwner(org, huyasd[name], true, name, 2)
+			notifyOwner(org, hg.Thoughts.Pool(org.owner, "spine_paralysis", name) or "", true, name, 2)
 		end
 		sendThought(org, "Your spine is broken.", "thought_" .. name, 4, Color(255, 210, 210))
 		if name == "spine3" then
@@ -918,7 +931,8 @@ local function spine(org, bone, dmg, dmgInfo, number, boneindex, dir, hit, ricoc
 				notifyOwner(org, "I CAN'T MOVE...", true, "cervical_respiratory_arrest", 0, nil, Color(255, 95, 95))
 			end
 			if hg.BreakNeck and IsValid(org.owner) then
-				hg.BreakNeck(org.owner, nil, nil, spine_full_break_death_chance)
+				local deathChance = org.neckImpact and Lerp(org.neckImpact, spine_neck_death.light, spine_neck_death.extreme) or spine_neck_death.default
+				hg.BreakNeck(org.owner, nil, nil, deathChance)
 			end
 		end
 	end
@@ -932,19 +946,6 @@ local function spine(org, bone, dmg, dmgInfo, number, boneindex, dir, hit, ricoc
 	org.shock = org.shock + dmg * 5
 	return result,vecrand
 end
-
-local jaw_broken_msg = {
-	"I FEEL PIECES OF MY JAW... FUCK-FUCK-FUCK",
-	"MY JAW IS FUCKING FLOATING IN MY HEAD",
-	"MY JAW... OHH IT HURTS REALLY BAD... I FEEL PIECES OF IT MOVING",
-}
-
-local jaw_dislocated_msg = {
-	"I CAN'T CLOSE MY JAW... IT FUCKING HURTS",
-	"MY JAW... ITS JUST STUCK THERE-- OH ITS PAINING",
-	"I CANT MOVE MY JAW AT ALL... AND ITS REALLY ACHING",
-	//"I CANT EVEN SPEAK, I NEED TO PUNCH IT BACK IN PLACE... BUT IT HURTS REAL BAD",
-}
 
 local function shouldTriggerTinnitus(dmgInfo, damage, hasHelmet)
 	if damage < 0.1 then return false end
@@ -967,6 +968,7 @@ local function sendHeadTraumaFlash(org, dmg, dmgInfo, boneDelta, concussionGain,
 	if not org.isPly or not IsValid(org.owner) or not org.owner:IsPlayer() then return end
 
 	local target = org.owner
+	if (dmg or 0) > 0.15 then org.headBlowAt = CurTime() end
 	if (target.HeadDisorientFlashCooldown or 0) > CurTime() then return end
 
 	dmg = math.max(dmg or 0, 0)
@@ -1011,6 +1013,21 @@ local function sendHeadTraumaFlash(org, dmg, dmgInfo, boneDelta, concussionGain,
 
 	target.HeadDisorientFlashCooldown = CurTime() + 0.15
 end
+
+util.AddNetworkString("hg_sudden_blackout")
+
+hook.Add("HG_OnOtrub", "hg/blackout/sudden-head-hit", function(ply)
+	if not IsValid(ply) or not ply:IsPlayer() then return end
+
+	local org = ply.organism
+	if not org or CurTime() - (org.headBlowAt or -math.huge) > 1.5 then return end
+
+	org.headBlowAt = nil
+	if math.Rand(0, 1) > 0.4 then return end
+
+	net.Start("hg_sudden_blackout")
+	net.Send(ply)
+end)
 
 local input_list = hg.organism.input_list
 local toothModel = Model("models/phobias/general/tooth/tooth.mdl")
@@ -1079,6 +1096,28 @@ local function SpawnTeeth(org, count, hitPos, forceDir, violent)
 		effect:SetNormal(direction)
 		hg.BloodImpactEffect(effect, true, true)
 	end)
+end
+
+local heavyBlow = {jaw = 0.3, skull = 0.4, chargeSpeed = 160, jawConcussion = 1.9, skullConcussion = 2.4}
+
+local function addBadConcussion(org, intensity)
+	local concussion = hg.organism.module.concussion
+	if not concussion or not concussion.AddConcussion then return end
+	if hg.organism.IsBrainDamageIgnored and hg.organism.IsBrainDamageIgnored(org) then return end
+	local tick = engine.TickCount()
+	if org.badConcussionTick == tick then return end
+	org.badConcussionTick = tick
+	concussion.AddConcussion(org, intensity, 25)
+end
+
+local function isChargingHit(org, dmgInfo)
+	local attacker = dmgInfo:GetAttacker()
+	local owner = org.owner
+	if not IsValid(attacker) or not IsValid(owner) or attacker == owner or not attacker:IsPlayer() then return false end
+	local toVictim = hg.GetCurrentCharacter(owner):WorldSpaceCenter() - attacker:WorldSpaceCenter()
+	toVictim.z = 0
+	toVictim:Normalize()
+	return attacker:GetVelocity():Dot(toVictim) >= heavyBlow.chargeSpeed
 end
 
 input_list.jaw = function(org, bone, dmg, dmgInfo, boneindex, dir, hit, ricochet, impact)
@@ -1181,7 +1220,7 @@ input_list.jaw = function(org, bone, dmg, dmgInfo, boneindex, dir, hit, ricochet
 	hg.AddHarmToAttacker(dmgInfo, (org.jaw - oldDmg) * 3, "Jaw bone damage harm")
 
 	if org.jaw == 1 and (org.jaw - oldDmg) > 0 and org.isPly then
-		if !hasNewThoughts(org) then notifyOwner(org, jaw_broken_msg[math.random(#jaw_broken_msg)], true, "jaw", 2) end
+		if !hasNewThoughts(org) then notifyOwner(org, hg.Thoughts.Pick(org.owner, "jaw_broken") or "", true, "jaw", 2) end
 		sendThought(org, "Your jaw is broken.", "thought_jaw", 4, Color(255, 210, 210))
 	end
 
@@ -1214,13 +1253,17 @@ input_list.jaw = function(org, bone, dmg, dmgInfo, boneindex, dir, hit, ricochet
 		org.jawdislocation = true
 
 		if org.isPly then
-			if !hasNewThoughts(org) then notifyOwner(org, jaw_dislocated_msg[math.random(#jaw_dislocated_msg)], true, "jaw", 2) end
+			if !hasNewThoughts(org) then notifyOwner(org, hg.Thoughts.Pick(org.owner, "jaw_dislocated") or "", true, "jaw", 2) end
 			sendThought(org, "Your jaw is dislocated.", "thought_jawdislocated", 4, Color(255, 220, 220))
 		end
 	end
 
-	if dmg > 0.2 then
+	if dmg > (bit.band(rawDamageType, DMG_CLUB + DMG_SLASH) ~= 0 and 0.36 or 0.26) then
 		if org.isPly then timer.Simple(0, function() hg.LightStunPlayer(org.owner,1 + dmg) end) end
+	end
+
+	if org.alive and incomingDmg >= heavyBlow.jaw and bit.band(rawDamageType, DMG_CLUB) ~= 0 then
+		addBadConcussion(org, heavyBlow.jawConcussion)
 	end
 
 	if (org.jaw - oldDmg) > 0.15 then
@@ -1324,7 +1367,7 @@ input_list.skull = function(org, bone, dmg, dmgInfo, boneindex, dir, hit, ricoch
 			local pos = getSkullBurstPos(org, dmgInfo)
 			playSkullFractureSound(pos)
 			if not (impact and impact.source == "physics") then
-				bloodBurst(org, dmgInfo, math.Clamp(4 + dmg * 2, 7, 10), pos, true, dmg)
+				bloodBurst(org, dmgInfo, math.Clamp(4 + dmg * 2, 7, 10), pos, true, dmg, true)
 			end
 			sendThought(org, "Your skull is broken.", "thought_skull", 4, Color(255, 180, 180))
 			if org.isPly and hg.QueuePainScream then hg.QueuePainScream(org.owner) end
@@ -1363,7 +1406,7 @@ input_list.skull = function(org, bone, dmg, dmgInfo, boneindex, dir, hit, ricoch
 		org.shock = 70
 	end
 
-	if dmg > 0.4 and not (impact and impact.noStun) then
+	if dmg > (bit.band(rawDamageType, DMG_CLUB + DMG_SLASH) ~= 0 and 0.52 or 0.4) and not (impact and impact.noStun) then
 		if org.isPly then
 			timer.Simple(0, function()
 				hg.LightStunPlayer(org.owner,1 + dmg)
@@ -1441,14 +1484,21 @@ input_list.skull = function(org, bone, dmg, dmgInfo, boneindex, dir, hit, ricoch
 
 	end
 
+	if bluntMelee and meleeContact and org.alive and dmg >= heavyBlow.skull then
+		addBadConcussion(org, helmetProtectedHit and 1 or heavyBlow.skullConcussion)
+		if not helmetProtectedHit and isChargingHit(org, dmgInfo) then
+			local tick = engine.TickCount()
+			if not ignoreBrainDamage and org.chargedHeadTick ~= tick then
+				org.chargedHeadTick = tick
+				org.brain = math.min((org.brain or 0) + math.Clamp(dmg * 0.15, 0.06, 0.16), 1)
+			end
+			org.needotrub = true
+			org.consciousness = math.min(org.consciousness or 1, 0.08)
+		end
+	end
+
 	return result,vecrand
 end
-
-local pelvis_broken = {
-	"MY PELVIS HURTS SO MUCH.",
-	"MY PELVIS IS BROKEN. I CAN'T MOVE RIGHT.",
-	"MY HIPS ARE ON FIRE. SOMETHING IS VERY WRONG.",
-}
 
 local function damageLungFromRibs(org, brokenRibs)
 	if not org.lungsL or not org.lungsR then return end
@@ -1549,7 +1599,7 @@ input_list.pelvis = function(org, bone, dmg, dmgInfo, boneindex, dir, hit, ricoc
 		if hasNewThoughts(org) then
 			sendThought(org, "You broke your pelvis.", "thought_pelvis", 4, Color(255, 210, 210))
 		else
-			notifyOwner(org, pelvis_broken[math.random(#pelvis_broken)], 5, "pelvis", 4)
+			notifyOwner(org, hg.Thoughts.Pick(org.owner, "pelvis_broken") or "", 5, "pelvis", 4)
 		end
 	end
 
@@ -1575,6 +1625,7 @@ local function upper_limb(org, bone, dmg, dmgInfo, amputate_key, limb_key, segme
 	local result, vecrand = damageBone(org, 0.3, dmg, dmgInfo, healthKey, boneindex, dir, hit, ricochet)
 
 	local d = org[healthKey]
+	if resolveGreenstick(org, healthKey, oldDmg, d) then return result, vecrand end
 	org[healthKey] = org[healthKey] * bluntTuning.retention(dmgInfo)
 
 	if d < 0.5 then return 0 end
@@ -1601,9 +1652,9 @@ local function upper_limb(org, bone, dmg, dmgInfo, amputate_key, limb_key, segme
 		org.fearadd = org.fearadd + 0.5
 
 		if hasNewThoughts(org) then
-			sendThought(org, "Your " .. segmentName[limb_key][segment] .. " is broken.", "thought_broke" .. limb_key .. segment, 1, Color(255, 210, 210))
+			sendThought(org, limbInjuryText(org, "Your " .. segmentName[limb_key][segment] .. " is broken.", "broken_" .. limb_key), "thought_broke" .. limb_key .. segment, 1, Color(255, 210, 210))
 		else
-			notifyBoneBreak(org, limb_key, (limb_key == "rarm" or limb_key == "larm") and broke_arm[math.random(#broke_arm)] or broke_leg[math.random(#broke_leg)], "broke" .. limb_key .. segment)
+			notifyBoneBreak(org, limb_key, hg.Thoughts.Pick(org.owner, (limb_key == "rarm" or limb_key == "larm") and "broke_arm" or "broke_leg") or "", "broke" .. limb_key .. segment)
 		end
 
 		playBoneFractureSound(org.owner)

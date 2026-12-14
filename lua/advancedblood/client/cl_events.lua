@@ -79,7 +79,7 @@ end)
 
 net.Receive(N.HIT, function(len)
 	N.Account(len)
-	if not ABL.Enabled() then return end
+	if not ABL.Enabled() and not ABL.WoundsOnly() then return end
 	local ev = {}
 	local index = net.ReadUInt(13)
 	ev.body = Entity(index)

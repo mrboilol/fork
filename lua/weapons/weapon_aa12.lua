@@ -96,6 +96,7 @@ SWEP.ScrappersSlot = "Primary"
 SWEP.Primary.Cone = 0
 SWEP.Primary.Damage = 40
 SWEP.Primary.Spread = Vector(0.01, 0.01, 0.01)
+SWEP.ShotgunSpreadMul = 1.25
 SWEP.NumBullet = 8
 SWEP.Primary.Force = 35
 SWEP.Primary.Sound = {"sound/weapons/darsu_eft/aa12_outdoor_close_loop1.ogg", 75, 120, 140}

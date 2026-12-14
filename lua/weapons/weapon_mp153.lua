@@ -70,6 +70,7 @@ SWEP.Primary.Damage = 21 * 8
 SWEP.Primary.Force = 12
 SWEP.Primary.Cone = 0
 SWEP.Primary.Spread = 0.04
+SWEP.ShotgunSpreadMul = 0.67
 SWEP.Primary.NumShots = 8
 
 local path = "weapons/darsu_eft/mr133/"

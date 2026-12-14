@@ -574,6 +574,8 @@ function SWEP:SetHandPos(noset)
 	ply.rhold = rhmat
 	ply.lhold = lhmat
 
+	if hg.PlayerInteractHands and hg.PlayerInteractHands(ply, self) then return end
+
 	local admiringAfflictions = ply:GetNWBool("mcd_admiring", false) and not ply.mcd_admire_local_cancel
 	local checkingAfflictions = self:GetCheckingAfflictions() or admiringAfflictions
 	self.afflictionPoseLerp = LerpFT(0.1, self.afflictionPoseLerp or 0, checkingAfflictions and 1 or 0)

@@ -407,17 +407,79 @@ end
 -- it thickens (clot), then dries from its thin edge inward; a wound that starts bleeding again
 -- (movement, pressure) is wet again. All continuous: marks read r.wet / r.clot / r.dry / r.bruise.
 ------------------------------------------------------------------------------------------
+------------------------------------------------------------------------------------------
+-- Washing and healing
+-- Water (waist deep) and topicals (alcohol, antiseptics) wash the blood off a body: the film and
+-- crust round every wound mark go (a wound that still bleeds brings its blood back), and with
+-- full ABL the body's streaks and beads go too. A wound Z-City has closed (bandaged, healed) is
+-- healed: its blood is gone, the mark turns pale and then fades away (cl_woundfx.lua).
+------------------------------------------------------------------------------------------
+local WF = C.WoundFX
+
+function WS.Wash(src, rate, dt)
+	local k = 1 - exp(-rate * dt)
+	src.washAcc = min(1, (src.washAcc or 0) + k * (1 - (src.washAcc or 0)))
+	if src.wrecs then
+		for _, r in ipairs(src.wrecs) do r.wash = min(1, (r.wash or 0) + k) end
+	end
+	if ABL.Enabled() then ABL.Flow.Wash(src, k, src.washAcc) end
+end
+
+local function Submerged(src, body)
+	if body:WaterLevel() >= 2 then return true end
+	local key = src.key
+	if IsValid(key) and key ~= body and key.WaterLevel and key:WaterLevel() >= 2 then return true end
+	return bit.band(util.PointContents(body:WorldSpaceCenter()), MASK_WATER) ~= 0
+end
+
+local function WashStep(now, dt)
+	for _, src in ipairs(ABL.Sources.list) do
+		local rate = 0
+		local body = src.body
+		if IsValid(body) and Submerged(src, body) then rate = WF.washWater end
+		if src.washUntil and now < src.washUntil then rate = max(rate, src.washRate) end
+		if rate > 0 then WS.Wash(src, rate, dt) else src.washAcc = nil end
+	end
+end
+
+hook.Add("HGBodyBloodWashed", "ABL_Wash", function(ent, strength)
+	if not IsValid(ent) then return end
+	local S = ABL.Sources
+	local src = S.byKey[ent] or S.byBody[ent]
+	if not src and ent:IsRagdoll() then
+		local owner = ABL.ZC.GetOwner(ent)
+		if IsValid(owner) then src = S.byKey[owner] end
+	end
+	if not src then return end
+	src.washRate = WF.washTopical * (strength or 1)
+	src.washUntil = CurTime() + WF.washTopicalTime
+end)
+
+local function FinishHealed(r)
+	local src = r.src
+	r.healed = true
+	local cloth = false
+	for _, mk in ipairs({ r.entryMark, r.exitMark }) do
+		if mk then
+			if mk.skin then ABL.WoundFX.Drop(src, mk) else cloth = true end
+		end
+	end
+	if not cloth then WS.Remove(r) end
+end
+
 local nextThink = 0
 function WS.Think()
 	local now = CurTime()
 	if now < nextThink then return end
 	local dt = 0.25
 	nextThink = now + dt
+	WashStep(now, dt)
 	local list = WS.list
 	if #list == 0 then return end
 	local dryScale = C.sv.drying:GetFloat()
 	local clotT, dryT, bruiseT = WC.clotTime * dryScale, WC.dryTime * dryScale, WC.bruiseTime
-	for i = 1, #list do
+	local cheap = not ABL.Enabled()
+	for i = #list, 1, -1 do
 		local r = list[i]
 		r.age = now - r.t0
 		-- flow through the record's openings right now (ml/s)
@@ -428,10 +490,32 @@ function WS.Think()
 			if wd.src == nil or wd.sev <= 0 or wd.removed then
 				table.remove(wds, k)
 			else
+				if cheap then
+					local org = r.src and r.src.org
+					local rates = wd.zi and org and (wd.arterial and org.arterialWoundBleedRates or org.woundBleedRates)
+					local synced = istable(rates) and tonumber(rates[wd.zi])
+					wd.flow = (synced and r.src.alive) and Clamp(synced, 0, 60) or C.VENOUS_K * wd.sev * (r.src and r.src.alive and 1 or 0.25)
+				end
 				flow = flow + (wd.flow or 0)
 			end
 		end
 		r.flow = flow
+		if cheap and flow > 0 then r.released = min(r.released + flow * dt, 400) end
+		if #wds > 0 then
+			r.linked, r.healT = true, nil
+		elseif not r.healT and r.src and r.src.alive and (r.linked or r.age > 8) then
+			local open = false
+			if not r.linked then
+				for _, wd in ipairs(r.src.woundList) do
+					if wd.boneName == r.boneName then open = true break end
+				end
+			end
+			if not open then r.healT = now end
+		end
+		if r.healT and not r.healed and now - r.healT >= WF.healWhiten + WF.healFade then
+			FinishHealed(r)
+			continue
+		end
 		-- wetness follows the flow; with no flow it decays as the blood on the wound sets
 		local target = Clamp(flow / 0.6, 0, 1)
 		if r.age < 3 then target = 1 end

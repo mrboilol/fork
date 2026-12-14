@@ -21,6 +21,8 @@ end)
 local stack, stackCount = {}, 0
 local maxSpotLayers = 12
 local floorZ = 0.7
+local floorLayerStep = 3
+local satelliteDecalChance = 0.35
 
 local function stackLayer(pos)
 	stackCount = stackCount + 1
@@ -39,15 +41,19 @@ local function decalBlood(pos, normal, trace, part, quiet)
 		return
 	end
 
-	local count
+	local tier
 	if trace.HitWorld and normal.z >= floorZ then
-		count = not ZCBlood.LandDrop(pos, part.volume or 1, owner, artery) and 1
+		local swallowed, layers = ZCBlood.LandDrop(pos, part.volume or 1, owner, artery)
+		local placed = layers and layers <= ZCBlood.SpotDecalLayers and (layers <= 2 or layers % floorLayerStep == 0)
+		if not swallowed and placed and not (part.satellite and math_random() > satelliteDecalChance) then
+			tier = math.Clamp(1 + math.floor((layers - 1) / floorLayerStep), 1, 5)
+		end
 	else
-		count = stackLayer(pos)
+		local count = stackLayer(pos)
+		if count < maxSpotLayers then tier = math.Clamp(count + math_random(0, artery and 1 or 2), 1, 5) end
 	end
 
-	if count and count < maxSpotLayers then
-		local tier = math.Clamp(count + math_random(artery and 1 or 0, 2), 1, 5)
+	if tier then
 		util.Decal((artery and "Arterial.Blood2" or "Normal.Blood2") .. tier, pos + normal, pos - normal, owner)
 	end
 
@@ -59,7 +65,9 @@ local lightcolor = Color(0, 0, 0, 255)
 local streamColor = Color(0, 0, 0, 255)
 local arterialTint = {175, 12, 8}
 local venousTint = {95, 5, 4}
-local streamWidth = {arterial = 1.7, venous = 1}
+local streamWidth = {arterial = 1.2, venous = 1}
+local dropSizeMul = 1.2
+local dropSizeMax = 2.6
 local streamMinLength = 0.6
 local streamLink = 9
 local streamLookback = 4
@@ -111,7 +119,7 @@ function ZCBlood.DrawDrops()
 		end
 
 		local col = tint(streamColor, part.artery and arterialTint or venousTint, light)
-		local width = (part.artery and streamWidth.arterial or streamWidth.venous) * math.Clamp((part[5] or 2) / 2, 0.6, 1.5)
+		local width = (part.artery and streamWidth.arterial or streamWidth.venous) * math.Clamp((part[5] or 2) / 2 * dropSizeMul, 0.6, dropSizeMax)
 		if part.run then width = width * runWidth end
 
 		local streak = pos - part[1]
@@ -164,7 +172,7 @@ local dropLife = 30
 local splashCap = 1600
 
 local function splash(part, pos, normal, speed)
-	if part.kishki or part.satellite or speed < splashSpeed then return end
+	if part.kishki or part.satellite or part.pour or (part.volume or 0) >= 1 or speed < splashSpeed then return end
 	if #hg.bloodparticles1 + splashCount > splashCap then return end
 
 	for i = 1, math_random(1, splashCount) do

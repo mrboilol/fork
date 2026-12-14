@@ -27,6 +27,21 @@ function hg.organism.TraitMul(org, key, default)
 end
 local TraitMul = hg.organism.TraitMul
 
+function hg.organism.Consume(org, food, water)
+	if not org then return end
+	if food and food > 0 then
+		org.satiety = min((tonumber(org.satiety) or 0) + food, 100)
+		org.hungry = max((tonumber(org.hungry) or 0) - food * 0.5, 0)
+	end
+	if water and water > 0 then
+		org.hydration = min((tonumber(org.hydration) or 0) + water, 100)
+	end
+end
+
+local function needDelay(level, start)
+	return Clamp(math.Remap(level, start, 100, 60, 20), 20, 60)
+end
+
 module[1] = function(org)
 	org.satiety = 100
 	org.hungry = 0
@@ -41,27 +56,6 @@ module[1] = function(org)
 end
 
 local colorRed = Color(125,25,25)
-
-local hungryThoughts = {
-	"Mgh, I'm hungry...",
-	"Some food would be great...",
-	"I should eat something.",
-}
-local veryHungryThoughts = {
-	"My stomach... Ugh...",
-	"If I don't eat, I'll feel even worse...",
-	"Stomach... Damn it... I feel sick.",
-}
-local thirstyThoughts = {
-	"I'm thirsty...",
-	"Some water would be great...",
-	"I should drink something.",
-}
-local veryThirstyThoughts = {
-	"My throat is so dry...",
-	"If I don't drink, I'll feel even worse...",
-	"Water... Damn it... I feel sick.",
-}
 
 module[2] = function(owner, org, timeValue)
 	local hungerEnabled = hg_hungersystem:GetBool()
@@ -115,9 +109,9 @@ module[2] = function(owner, org, timeValue)
 
 	if hungerEnabled and org.isPly and owner:IsPlayer() and not org.otrub then
 		if org.hungry > 70 then
-			owner:Notify(veryHungryThoughts[math.random(#veryHungryThoughts)], 60, "hungry_severe", 0, nil, colorRed)
+			owner:Notify(hg.Thoughts.Pick(owner, "hungry_severe") or "", needDelay(org.hungry, 40), "hungry_severe", 0, nil, colorRed)
 		elseif org.hungry > 40 then
-			owner:Notify(hungryThoughts[math.random(#hungryThoughts)], 60, "hungry", 0)
+			owner:Notify(hg.Thoughts.Pick(owner, "hungry") or "", needDelay(org.hungry, 40), "hungry", 0)
 		end
 	end
 
@@ -172,9 +166,9 @@ module[2] = function(owner, org, timeValue)
 
 		if org.isPly and owner:IsPlayer() and not org.otrub then
 			if org.thirst > 60 then
-				owner:Notify(veryThirstyThoughts[math.random(#veryThirstyThoughts)], 60, "thirsty_severe", 0, nil, colorRed)
+				owner:Notify(hg.Thoughts.Pick(owner, "thirsty_severe") or "", needDelay(org.thirst, 30), "thirsty_severe", 0, nil, colorRed)
 			elseif org.thirst > 30 then
-				owner:Notify(thirstyThoughts[math.random(#thirstyThoughts)], 60, "thirsty", 0)
+				owner:Notify(hg.Thoughts.Pick(owner, "thirsty") or "", needDelay(org.thirst, 30), "thirsty", 0)
 			end
 		end
 	else

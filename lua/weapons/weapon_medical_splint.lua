@@ -71,6 +71,19 @@ function hg.IsLimbSplinted(ent, limb)
 	return table.HasValue(GetSplintState(ent), bone)
 end
 
+local SPLINT_HEAL_MUL = {normal = 1, mould = 1.5, immob = 3}
+
+function hg.GetSplintType(ent, limb)
+	local bone = hg.SPLINT_LIMB_BONES[limb]
+	if not bone or not IsValid(ent) or not hg.IsLimbSplinted(ent, limb) then return end
+	local types = istable(ent.splintType) and ent.splintType or ent.GetNetVar and ent:GetNetVar("SplintType", nil)
+	return istable(types) and types[bone] or "normal"
+end
+
+function hg.GetSplintHealMul(ent, limb)
+	return SPLINT_HEAL_MUL[hg.GetSplintType(ent, limb) or "normal"] or 1
+end
+
 if SERVER then
 	util.AddNetworkString("splint_anim_broadcast")
 end
@@ -146,6 +159,12 @@ if CLIENT then
 		local ent = Entity(index)
 		if not IsValid(ent) then return end
 		if key == "SplintDur" then ent.splintDur = var else ent.splintBone = var end
+	end)
+
+	hook.Add("OnNetVarSet", "splint_type_netvar", function(index, key, var)
+		if key ~= "SplintType" then return end
+		local ent = Entity(index)
+		if IsValid(ent) then ent.splintType = var end
 	end)
 
 	hook.Add("Player_Death", "splint_render_death_cl", function(ply)
@@ -269,10 +288,14 @@ local function SyncSplints(holder)
 	holder.splints = holder.splints or {}
 	holder.splintDur = holder.splintDur or {}
 	holder.splintBone = holder.splintBone or {}
+	holder.splintType = holder.splintType or {}
 	holder:SetNetVar("Splints", holder.splints)
 	holder:SetNetVar("SplintDur", holder.splintDur)
 	holder:SetNetVar("SplintBone", holder.splintBone)
+	holder:SetNetVar("SplintType", holder.splintType)
 	if IsValid(holder.FakeRagdoll) then
+		holder.FakeRagdoll.splintType = table.Copy(holder.splintType)
+		holder.FakeRagdoll:SetNetVar("SplintType", holder.FakeRagdoll.splintType)
 		holder.FakeRagdoll.splints = table.Copy(holder.splints)
 		holder.FakeRagdoll.splintDur = table.Copy(holder.splintDur)
 		holder.FakeRagdoll.splintBone = table.Copy(holder.splintBone)
@@ -288,6 +311,7 @@ local function RemoveSplint(holder, bone)
 	end
 	if holder.splintDur then holder.splintDur[bone] = nil end
 	if holder.splintBone then holder.splintBone[bone] = nil end
+	if holder.splintType then holder.splintType[bone] = nil end
 end
 
 local function LimbFromBone(bone)
@@ -302,8 +326,13 @@ local function LimbFromBone(bone)
 	end
 end
 
+local function IsLimbGreenstick(org, limb)
+	local up, down = hg.GetLimbSegmentDamage(org, limb)
+	return math.max(up, down) >= (hg.GreenstickThreshold or 0.85)
+end
+
 local function NeedsSplint(holder, org, limb)
-	return not org[limb .. "amputated"] and (hg.IsLimbFractured(org, limb) or org[limb .. "dislocation"]) and not hg.IsLimbSplinted(holder, limb)
+	return not org[limb .. "amputated"] and (hg.IsLimbFractured(org, limb) or IsLimbGreenstick(org, limb) or org[limb .. "dislocation"]) and not hg.IsLimbSplinted(holder, limb)
 end
 
 local function SpineFromBone(bone)
@@ -341,7 +370,16 @@ function hg.GetSplintTarget(ent, bone)
 end
 
 if SERVER then
-	function hg.ApplySplint(user, ent, bone)
+	function hg.RemoveLimbSplint(ent, limb)
+		local holder = GetSplintHolder(ent)
+		local limbBone = hg.SPLINT_LIMB_BONES[limb]
+		if not IsValid(holder) or not limbBone or not hg.IsLimbSplinted(holder, limb) then return false end
+		RemoveSplint(holder, limbBone)
+		SyncSplints(holder)
+		return true
+	end
+
+	function hg.ApplySplint(user, ent, bone, splintType)
 		local org = ent.organism
 		if not org then return false end
 
@@ -362,9 +400,11 @@ if SERVER then
 			holder.splints = holder.splints or {}
 			holder.splintDur = holder.splintDur or {}
 			holder.splintBone = holder.splintBone or {}
+			holder.splintType = holder.splintType or {}
 			local limbBone = hg.SPLINT_LIMB_BONES[limb]
 			table.insert(holder.splints, limbBone)
 			holder.splintDur[limbBone] = 1
+			holder.splintType[limbBone] = splintType or "normal"
 			holder.splintBone[limbBone] = lowerOnly and limbBone or hg.SPLINT_LIMB_UPPER_BONES[limb]
 			SyncSplints(holder)
 			if hg.fakeBoneFlop and hg.fakeBoneFlop.ReconcileLimb and hg.fakeBoneFlop.ReconcileLimb(org, limb) then
@@ -411,7 +451,7 @@ if SERVER then
 		if (self.modeValues[1] or 0) <= 0 then return end
 
 		local owner = self:GetOwner()
-		if not hg.ApplySplint(owner, ent, bone) then return end
+		if not hg.ApplySplint(owner, ent, bone, self.SplintType) then return end
 
 		self.modeValues[1] = self.modeValues[1] - 1
 		self:SetNetVar("modeValues", self.modeValues)
@@ -494,9 +534,11 @@ if SERVER then
 		ply.splints = {}
 		ply.splintDur = {}
 		ply.splintBone = {}
+		ply.splintType = {}
 		ply:SetNetVar("Splints", {})
 		ply:SetNetVar("SplintDur", {})
 		ply:SetNetVar("SplintBone", {})
+		ply:SetNetVar("SplintType", {})
 	end)
 
 	hook.Add("Org Clear", "splint_clear_on_reset", function(org)
@@ -505,6 +547,7 @@ if SERVER then
 		ent.splints = {}
 		ent.splintDur = {}
 		ent.splintBone = {}
+		ent.splintType = {}
 		SyncSplints(ent)
 	end)
 
@@ -516,13 +559,17 @@ if SERVER then
 			ply.FakeRagdoll:SetNetVar("SplintDur", ply.FakeRagdoll.splintDur)
 			ply.FakeRagdoll.splintBone = table.Copy(ply.splintBone or {})
 			ply.FakeRagdoll:SetNetVar("SplintBone", ply.FakeRagdoll.splintBone)
+			ply.FakeRagdoll.splintType = table.Copy(ply.splintType or {})
+			ply.FakeRagdoll:SetNetVar("SplintType", ply.FakeRagdoll.splintType)
 		end
 		ply.splints = {}
 		ply.splintDur = {}
 		ply.splintBone = {}
+		ply.splintType = {}
 		ply:SetNetVar("Splints", {})
 		ply:SetNetVar("SplintDur", {})
 		ply:SetNetVar("SplintBone", {})
+		ply:SetNetVar("SplintType", {})
 	end)
 
 	hook.Add("Fake", "splint_render_fake_sv", function(ply, ragdoll)
@@ -530,6 +577,8 @@ if SERVER then
 		ragdoll.splints = table.Copy(ply.splints or {})
 		ragdoll.splintDur = table.Copy(ply.splintDur or {})
 		ragdoll.splintBone = table.Copy(ply.splintBone or {})
+		ragdoll.splintType = table.Copy(ply.splintType or {})
+		ragdoll:SetNetVar("SplintType", ragdoll.splintType)
 		ply:SetNetVar("Splints", ply.splints or {})
 		ply:SetNetVar("SplintDur", ply.splintDur or {})
 		ply:SetNetVar("SplintBone", ply.splintBone or {})

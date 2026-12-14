@@ -1099,12 +1099,11 @@ function SWEP:ModelAnim(model, pos, ang)
 
     if self.ModelAnimAdd then pos, ang = self:ModelAnimAdd(model, pos, ang) end
     if hg.EquipmentImpactPose then pos, ang = hg.EquipmentImpactPose(self, pos, ang) end
-    if math.max(self.MeleeDeployReachEnd or 0, self:GetNWFloat("MeleeDeployReachEnd", 0)) <= self:GetDeployClock() and (not self.GetInAttack or not self:GetInAttack()) then
-        if self.WorldModelExchange and hg.ResolveAnimatedEquipmentClearance then
-            pos = hg.ResolveAnimatedEquipmentClearance(self, owner, model, self.WorldModelExchange, pos, ang, self.modelscale, self.basebone or 1, self.weaponPos, self.weaponAng)
-        elseif hg.ResolveEquipmentClearance then
-            pos = hg.ResolveEquipmentClearance(self, owner, self.WorldModel, pos, ang, self.modelscale2)
-        end
+    if math.max(self.MeleeDeployReachEnd or 0, self:GetNWFloat("MeleeDeployReachEnd", 0)) <= self:GetDeployClock() and hg.ResolveAnimatedEquipmentClearance then
+        local exchange = self.WorldModelExchange
+        if not exchange or (self.ShouldDrawWorldModelReal and self:ShouldDrawWorldModelReal()) then exchange = nil end
+        local attacking = self.GetInAttack and self:GetInAttack()
+        pos = hg.ResolveAnimatedEquipmentClearance(self, owner, model, exchange, pos, ang, exchange and self.modelscale or self.modelscale2, self.basebone or 1, self.weaponPos, self.weaponAng, attacking)
     end
     return pos, ang
 end
@@ -2131,6 +2130,7 @@ end
 
 function SWEP:SetMeleeDamageContact(ent, trace, trauma)
     if not SERVER then return end
+    self.MeleeHitSerious = nil
     if hg.SetMeleeDamageContact then
         hg.SetMeleeDamageContact(self, ent, trace, self:IsHeadHit(ent, trace), trauma)
     end
@@ -2142,9 +2142,10 @@ function SWEP:ConsumeMeleeStamina(owner, amount)
 	local stamina = org.stamina
 	local combat = hg.GetCombatCondition and hg.GetCombatCondition(owner) or nil
 	if stamina then
-		local cost = math.max(tonumber(amount) or 0, 0) * (combat and combat.exertion or 1)
+		local swingArms = self.TwoHanded and {"rarm", "larm"} or {hg.UsesLeftHand(owner) and "larm" or "rarm"}
+		local cost = math.max(tonumber(amount) or 0, 0) * (combat and combat.exertion or 1) * 1.25 * hg.GetArmEffortMul(org, swingArms)
 		stamina.subadd = (stamina.subadd or 0) + cost * (self.MeleeStaminaMul or 0.4)
-		hg.organism.ConsumeStamina(org, cost * (self.MeleeDirectStaminaMul or 0.9) / (org.superfighter and 4 or 1))
+		hg.organism.ConsumeStamina(org, cost * (self.MeleeDirectStaminaMul or 0.9) / (org.superfighter and 4 or 1), true)
 		hg.organism.RecordMeleeExertion(org, cost)
 		hg.organism.ConsumeLimbStamina(org, "arms", cost * (self.TwoHanded and 0.6 or 0.8))
 	end
@@ -2156,11 +2157,11 @@ function SWEP:ConsumeMeleeStamina(owner, amount)
 		local damage = math.Clamp(tonumber(org[arm]) or 0, 0, 1)
 		local dislocated = org[arm .. "dislocation"] or org[arm .. "dislocated"]
 		if damage >= 1 then
-			pain = pain + 4.5
+			pain = pain + 3
 		elseif dislocated then
-			pain = pain + 1.35
+			pain = pain + 1
 		elseif damage >= 0.6 then
-			pain = pain + (damage - 0.55) * 3
+			pain = pain + (damage - 0.55) * 2
 		end
 	end
 	if pain > 0 then org.painadd = (org.painadd or 0) + pain end
@@ -2250,9 +2251,16 @@ function SWEP:ShouldHeadRagdoll(ent, trace)
     if weaponDamage <= damageThreshold then return false end
     if not self:IsHeadHit(ent, trace) then return false end
     local org = victim.organism
-    if org and hg.organism.IsHitKnockdownImmune(org) then return false end
+    if org and hg.organism.IsHitKnockdownImmune(org) then
+        if hg.organism.AnnounceBrace then hg.organism.AnnounceBrace(org) end
+        return false
+    end
     local brace = org and hg.organism.AdrenalineBrace(org, HITGROUP_HEAD) or 0
-    return math.Rand(0, 1) <= (self.HeadRagdollChance or 0.85) * (1 - brace)
+    local chance = self.HeadRagdollChance or 0.85
+    local roll = math.Rand(0, 1)
+    if roll <= chance * (1 - brace) then return true end
+    if roll <= chance and hg.organism.AnnounceBrace then hg.organism.AnnounceBrace(org) end
+    return false
 end
 
 function SWEP:ShouldPlayBrutalizeHitSound(ent, victim, trace, attacktype)
@@ -2283,6 +2291,8 @@ function SWEP:PlaySoftHitSounds(owner, ent, trace, attacktype)
     if not IsValid(ent) then return end
     if not self:IsEntSoft(ent) then return end
     if self.SoftHitPlayed then return end
+
+    if self.DamageType == DMG_SLASH and self.MeleeHitSerious == false then return end
 
     self.SoftHitPlayed = true
 
@@ -2345,7 +2355,7 @@ function SWEP:Attack(owner, ent, vellen, attacktype, inattackLength)
             if SERVER and hg.ChatLog and hg.ChatLog.Swing then hg.ChatLog.Swing(owner, self) end
             if SERVER and ZCityWind and ZCityWind.MeleeSwingThreat then ZCityWind.MeleeSwingThreat(owner, self) end
             
-			self:ConsumeMeleeStamina(owner, self:GetAttackConfigValue(self.StaminaPrimary, self.StaminaSecondary, self.ChargeStamina, attacktype) * (self.StaminaCostMul or 0.25) * math.Clamp(vellen / 200, 1, 1.25) * (charge and (self.SlamStaminaMul or 1) or 1))
+			self:ConsumeMeleeStamina(owner, self:GetAttackConfigValue(self.StaminaPrimary, self.StaminaSecondary, self.ChargeStamina, attacktype) * (self.StaminaCostMul or 0.25) * math.Clamp(vellen / 200, 1, 1.25) * (charge and (self.SlamStaminaMul or 1) or 1) * ((secondary or charge) and 1.2 or 1))
 
             if charge then
                 if self.CustomChargeAttack and self:CustomChargeAttack() then
@@ -2519,8 +2529,8 @@ function SWEP:SpewStabBlood(trace)
     net.Start("hg_bloodimpact")
     net.WriteVector(trace.HitPos)
     net.WriteVector((trace.Normal + VectorRand() * 0.25) * 0.45)
-    net.WriteFloat(16)
-    net.WriteInt(6, 8)
+    net.WriteFloat(8)
+    net.WriteInt(2, 8)
     net.SendPVS(trace.HitPos)
 end
 
@@ -2529,15 +2539,18 @@ function SWEP:PlayEffects(trace, attacktype)
     
 	local hitpos, hitnormal, entity = trace.HitPos, trace.HitNormal, trace.Entity
     if self:IsEntSoft(entity) then
-        owner:EmitSound(attacktype and self.Attack2HitFlesh or self.AttackHitFlesh, 50)
+        if self.DamageType ~= DMG_SLASH then
+            owner:EmitSound(attacktype and self.Attack2HitFlesh or self.AttackHitFlesh, 50)
+        end
 
         if self.DamageType == DMG_SLASH then
             util.Decal( "Blood", hitpos + hitnormal * 15, hitpos - hitnormal * 15, owner )
             util.Decal( "Blood", hitpos + hitnormal * 2, owner:GetPos(), entity )
-			if math.random(4) > 3 then
+			if SERVER and (self.weight or 0) >= 2 and not self:IsStabAttack(attacktype) then
 				local effectdata = EffectData()
 				effectdata:SetOrigin( hitpos )
-				util.Effect( "BloodImpact", effectdata )
+				hg.BloodImpactEffect( effectdata )
+				self:SpewStabBlood(trace)
 			end
         end
     elseif not self.AttackHitPlayed then
@@ -2624,6 +2637,18 @@ function SWEP:PunchPlayer(ent, attacktype, trnormal, dmg)
                 ply:SetVelocity(force)
 			end
         end
+    elseif hg.IsStaggerTarget and hg.IsStaggerTarget(ent) then
+        local owner = self:GetOwner()
+        local pushDir = IsValid(owner) and (ent:GetPos() - owner:GetPos()) or trnormal
+        pushDir.z = 0
+        if pushDir:LengthSqr() <= 0.001 then
+            pushDir = Vector(trnormal.x, trnormal.y, 0)
+        end
+        if pushDir:LengthSqr() <= 0.001 then return end
+        pushDir:Normalize()
+        local forceMul = self:IsSecondaryAttackType(attacktype) and (self.PlayerSecondaryKnockbackMul or 0.75) or 1
+        local force = math.min(dmg * (self.PlayerKnockbackMul or 3.25) * forceMul, 140)
+        hg.StaggerNPC(ent, pushDir * force, dmg >= 20 and 0.4 or 0)
     end
 end
 
@@ -2992,8 +3017,24 @@ function SWEP:GetAttackHitStopData(attacktype)
     return speedMul, pause, reverse, stopanim
 end
 
+SWEP.DoorDamage = 0
+
+function SWEP:CanDamageDoor(ent)
+	return (self.DoorDamage or 0) > 0 and hgIsDoor ~= nil and IsValid(ent) and hgIsDoor(ent) and not ent:GetNoDraw()
+end
+
+function SWEP:DamageDoorHit(ent)
+	if CLIENT or not self:CanDamageDoor(ent) then return end
+
+	local owner = self:GetOwner()
+	local direction = IsValid(owner) and owner:GetAimVector() or nil
+	hgDamageDoor(ent, self.DoorDamage * math.Rand(0.8, 1.2), direction)
+end
+
 function SWEP:IsBreakableProp(ent)
 	if not IsValid(ent) then return false end
+
+	if self:CanDamageDoor(ent) then return true end
 
 	local class = ent:GetClass()
 	if class == "func_breakable" or class == "func_breakable_surf" then return true end
@@ -3451,6 +3492,12 @@ function SWEP:BlockingLogic(ent, mul, attacktype, trace)
 
 				if not owner:IsNPC() then
             	    self:PunchPlayer(owner, attacktype, -owner:GetAimVector(), selfdmg * 0.15)
+				elseif hg.StaggerNPC then
+					local away = owner:GetPos() - ent:GetPos()
+					away.z = 0
+					if away:LengthSqr() > 0.001 then
+						hg.StaggerNPC(owner, away:GetNormalized() * 180, 1.2, 0.35)
+					end
 				end
                 self:PunchPlayer(ent, attacktype, owner:GetAimVector(), selfdmg * 0.1)
                 self:PlayBlockImpactEffect(trace, wep, "parry")
@@ -4272,7 +4319,7 @@ function SWEP:CustomThink()
             if not soft then
                 if hgIsDoor and hgIsDoor(ent) then
                     ent.SDD_LastMeleeHit = CurTime()
-                    self:ChargeAttackAdd(ent, trace)
+                    if not self:CanDamageDoor(ent) then self:ChargeAttackAdd(ent, trace) end
                 end
 
                 if self:HandleChargeWorldHit(trace, 3) then

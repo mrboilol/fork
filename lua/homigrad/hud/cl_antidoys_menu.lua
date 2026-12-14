@@ -12,6 +12,34 @@ local SIDEBAR_WIDTH = 170
 local ENTRY_WIDTH = 150
 local BUTTON_WIDTH = 70
 
+local ROW_COLOR = Color(46, 46, 50, 255)
+local ENTRY_COLOR = Color(70, 70, 76, 255)
+local TEXT_COLOR = Color(240, 240, 240, 255)
+local DIM_COLOR = Color(170, 170, 176, 255)
+local CURSOR_COLOR = Color(120, 170, 255, 255)
+local HIGHLIGHT_COLOR = Color(60, 110, 200, 255)
+
+local function paintRow(self, w, h)
+	surface.SetDrawColor(ROW_COLOR)
+	surface.DrawRect(0, 0, w, h)
+end
+
+local function paintEntry(self, w, h)
+	surface.SetDrawColor(ENTRY_COLOR)
+	surface.DrawRect(0, 0, w, h)
+	self:DrawTextEntryText(self:IsEnabled() and TEXT_COLOR or DIM_COLOR, HIGHLIGHT_COLOR, CURSOR_COLOR)
+
+	local placeholder = self:GetPlaceholderText()
+	if self:GetValue() == "" and placeholder and placeholder ~= "" then
+		draw.SimpleText(placeholder, self:GetFont(), 4, h * 0.5, DIM_COLOR, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+	end
+end
+
+local function styleEntry(entry)
+	entry:SetPaintBackground(false)
+	entry.Paint = paintEntry
+end
+
 local CATEGORIES = {
 	{"Controls", {"sens", "bind", "_key", "key_", "toggle", "_hold$", "mouse", "freelook", "_lean", "leancam", "input"}},
 	{"Phone", {"^stts_", "^zhphone", "phone"}},
@@ -67,12 +95,13 @@ local function addRow(list, name)
 	row:Dock(TOP)
 	row:DockMargin(0, 0, 4, 2)
 	row:SetTall(ROW_HEIGHT)
+	row.Paint = paintRow
 
 	local label = vgui.Create("DLabel", row)
 	label:Dock(FILL)
 	label:DockMargin(8, 0, 4, 0)
 	label:SetText(name)
-	label:SetDark(true)
+	label:SetTextColor(TEXT_COLOR)
 	label:SetMouseInputEnabled(true)
 
 	local cvar = GetConVar(name)
@@ -88,6 +117,7 @@ local function addEntry(row, text)
 	entry:DockMargin(2, 3, 4, 3)
 	entry:SetWide(ENTRY_WIDTH)
 	entry:SetText(text)
+	styleEntry(entry)
 
 	return entry
 end
@@ -248,6 +278,7 @@ local function openWindow(forceMode)
 	search:SetTall(24)
 	search:SetPlaceholderText("Search all convars")
 	search:SetUpdateOnType(true)
+	styleEntry(search)
 
 	local names = {}
 
@@ -293,6 +324,7 @@ local function openWindow(forceMode)
 		local note = list:Add("DLabel")
 		note:Dock(TOP)
 		note:DockMargin(8, 4, 0, 4)
+		note:SetTextColor(TEXT_COLOR)
 		note:SetText(count == 0 and "Nothing here" or (count - MAX_ROWS) .. " more, use search to find them")
 	end
 

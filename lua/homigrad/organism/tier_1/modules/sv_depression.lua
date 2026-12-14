@@ -5,8 +5,8 @@ local hg_depression = CreateConVar("hg_depression", "1", FCVAR_ARCHIVE + FCVAR_R
 local depression_happiness_cost = 1.5
 
 local depression_max = 1
-local depression_drain_time = 210
-local depression_drain_calm_mul = 3
+local depression_drain_time = 420
+local depression_drain_calm_mul = 2
 local depression_drain_treated_mul = 3.5
 local depression_treated_gain_mul = 0.25
 local depression_cotard_gain = 0.012
@@ -44,33 +44,6 @@ local depression_stage_cooldown = 30
 local depression_after_panic_window = 60
 local depression_dark_thought_min = 45
 local depression_dark_thought_max = 120
-local depression_thought_pools = {
-	fight = {
-		{"How are they winning!?", "I can't keep up with this...", "This is bad..."},
-		{"Nothing's working... why is NOTHING working?!", "They're going to kill me. They're really going to kill me.", "Why isn't anything working!?"},
-		{"I can't win this... I'm done for.", "Nothing I do is changing anything.", "Why is this even happening to me?"},
-	},
-	grief = {
-		{"Holy shit.. I just saw them die...","I'm next aren't I?", "They just died in front of me..."},
-		{"Jesus christ.. He just died...", "I keep seeing their face...", "Oh god- I just saw them fucking die..."},
-		{"They're gone... they're really gone.", "I can't stop picturing it.", "I should have been able to do something."},
-	},
-	guilt = {
-		{"WHAT THE FUCK DID I JUST DO.", "I DIDN'T MEAN TO DO THAT!", "THAT WAS ME WASN'T IT!?"},
-		{"I KILLED THEM. I JUST KILLED THEM.", "WHAT IS WRONG WITH ME", "DID I JUST KILL MY FRIEND?"},
-		{"WHY THE FUCK DID I DO THAT!?", "THEY'RE GONE BECAUSE OF ME", "HOW WILL I EVER LIVE WITH THIS"},
-	},
-	recovery = {
-		{"I feel a little better... I think I'm going to be okay.", "The weight is lifting... slowly.", "Breathe... Just breathe..."},
-		{"I can think again... it's not as dark as it was.", "My mind feels a little less cluttered...", "I feel a little happier now..."},
-		{"I'm not that far down anymore... I can hold on.", "It's easing... a bit.", "Maybe I have a chance."},
-	},
-	aftermath = {
-		{"My mind feels a little more clear...", "That was way too close...", "I need a second..."},
-		{"Next time I won't be this lucky...", "I can't get it out of my head...", "I almost died back there. I ALMOST DIED."},
-		{"I can't keep doing this...", "I won't survive the next one...", "Why am I even still trying..."},
-	},
-}
 
 local function isDepressionImmune(org)
 	local owner = org and org.owner
@@ -94,6 +67,14 @@ local function showDepressionThought(owner, text, duration, id)
 	else
 		owner:Notify(text, duration, id, 0, nil, clr)
 	end
+end
+
+local function stageLine(owner, id, variant, stage)
+	local stages = hg.Thoughts.Pool(owner, id, variant)
+	local pool = istable(stages) and stages[stage]
+	if not istable(pool) or #pool == 0 then return end
+
+	return pool[math.random(#pool)]
 end
 
 function hg.organism.EmotionThought(owner, text, duration, id)
@@ -232,8 +213,8 @@ local function updateDepressionThoughts(owner, org, dying, inFight)
 		org.depressionThoughtStage = stage
 		if not org.otrub and now >= (org.depressionNextStageThought or 0) then
 			org.depressionNextStageThought = now + depression_stage_cooldown
-			local recovery = depression_thought_pools.recovery[stage + 1]
-			showDepressionThought(owner, recovery[math.random(#recovery)], 6, "depression_recovery")
+			local line = stageLine(owner, "depression", "recovery", stage + 1)
+			if line then showDepressionThought(owner, line, 6, "depression_recovery") end
 		end
 		return
 	end
@@ -242,17 +223,18 @@ local function updateDepressionThoughts(owner, org, dying, inFight)
 	local afterPanic = not org.panicattackActive and now - (org.depressionPanicSeen or -1000) < depression_after_panic_window
 
 	local cause = org.depressionCause
-	local context = dying >= 0.35 and "dying" or inFight and "fight" or afterPanic and "aftermath" or depression_thought_pools[cause] and cause or "aftermath"
-	local pool = (context == "dying" and hg.DepressionDyingThoughts or depression_thought_pools[context])[stage]
+	local context = dying >= 0.35 and "dying" or inFight and "fight" or afterPanic and "aftermath" or hg.ThoughtText.depression[cause] and cause or "aftermath"
 
 	if stage > shown and now >= (org.depressionNextStageThought or 0) then
 		org.depressionThoughtStage = stage
 		org.depressionNextStageThought = now + depression_stage_cooldown
 		org.depressionNextDarkThought = now + math.Rand(depression_dark_thought_min, depression_dark_thought_max)
-		showDepressionThought(owner, pool[math.random(#pool)], 6, "depression_stage")
+		local line = context == "dying" and stageLine(owner, "dying_depression", nil, stage) or stageLine(owner, "depression", context, stage)
+		if line then showDepressionThought(owner, line, 6, "depression_stage") end
 	elseif now >= (org.depressionNextDarkThought or now + 1) then
 		org.depressionNextDarkThought = now + math.Rand(depression_dark_thought_min, depression_dark_thought_max)
-		showDepressionThought(owner, pool[math.random(#pool)], 6, "depression_dark")
+		local line = context == "dying" and stageLine(owner, "dying_depression", nil, stage) or stageLine(owner, "depression", context, stage)
+		if line then showDepressionThought(owner, line, 6, "depression_dark") end
 	end
 end
 
@@ -354,6 +336,7 @@ function hg.organism.AddDepression(org, amount, cause)
 		return 0
 	end
 	if not isnumber(amount) or amount <= 0 then return org.depressionadd or 0 end
+	if cause == "dying" and hg.Thoughts.IsAccident(org) then return org.depressionadd or 0 end
 	if hg.GetPsycheTraining then amount = amount * Lerp(hg.GetPsycheTraining(org.owner), 1, hg.PsycheCombat.trainedDepressionMul) end
 	if org.buddyNear and hg.Buddy then amount = amount * (1 - hg.Buddy.Config.moodResist) end
 

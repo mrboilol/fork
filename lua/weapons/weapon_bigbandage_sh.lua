@@ -40,13 +40,7 @@ end
 
 local math = math
 function SWEP:Think()
-	self:ApplyBandageVisualMode()
-	if self:UseJudgeBandageTPIK() then
-		local base = weapons.GetStored("weapon_bandage_sh")
-		if base and base.Think then return base.Think(self) end
-	end
-
-	if not self:GetOwner():KeyDown(IN_ATTACK) and not self:UseJudgeBandageTPIK() then
+	if not self:GetOwner():KeyDown(IN_ATTACK) then
 		self:SetHolding(math.max(self:GetHolding() - 12, 0))
 	end
 
@@ -56,12 +50,6 @@ end
 
 SWEP.isFirstDeploy = true
 function SWEP:Deploy()
-	self:ApplyBandageVisualMode()
-	if self:UseJudgeBandageTPIK() then
-		local base = weapons.GetStored("weapon_bandage_sh")
-		if base and base.Deploy then return base.Deploy(self) end
-	end
-
 	if SERVER or CLIENT and self:IsLocal() then
 		self:EmitSound(self.DeploySnd,50,math.random(90,110))
 	end
@@ -94,7 +82,7 @@ if SERVER then
 		if not org then return end
 
 		local owner = self:GetOwner()
-		if ent == hg.GetCurrentCharacter(owner) and not self:UseJudgeBandageTPIK() then
+		if ent == hg.GetCurrentCharacter(owner) then
 			self:SetHolding(math.min(self:GetHolding() + 10, 100))
 
 			if self:GetHolding() < 100 then return end

@@ -17,6 +17,11 @@ function ABL.Enabled()
 	return true
 end
 
+function ABL.WoundsOnly()
+	if not CLIENT then return false end
+	return C.sv.enabled:GetBool() and C.cl.enabled:GetBool() and C.cl.superCheap:GetBool()
+end
+
 ------------------------------------------------------------------------------------------
 -- Object pool: reuse tables instead of allocating per droplet / blob / pool record.
 ------------------------------------------------------------------------------------------

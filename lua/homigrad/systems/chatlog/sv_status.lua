@@ -471,20 +471,16 @@ end
 util.AddNetworkString("hg_chip_scan")
 
 local function ReportInspect(ply, org, chipped)
-	local lines = InspectLines(ply, org)
 	if chipped then
 		ply:zChatPrint(INSPECT_COLOR, "Your chip scans your body.")
-		for _, line in ipairs(lines) do
-			ply:zChatPrint(INSPECT_COLOR, line)
-		end
 
 		net.Start("hg_chip_scan")
-			net.WriteUInt(math.min(#lines, 255), 8)
 		net.Send(ply)
 
 		return
 	end
 
+	local lines = InspectLines(ply, org)
 	ply:zChatPrint(INSPECT_COLOR, "You check yourself over.")
 	if #lines == 0 then
 		ply:zChatPrint(INSPECT_GOOD, "You seem fine.")

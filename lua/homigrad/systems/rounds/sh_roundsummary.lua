@@ -275,17 +275,20 @@ if SERVER then
 	end)
 
 	local function PatchPushTracker()
-		local stored = weapons.GetStored("weapon_hg_coolhands")
-		if not stored or stored.RSRoundSummaryPushPatch or not stored.ShoveFront then return end
-		local old = stored.ShoveFront
-		stored.RSRoundSummaryPushPatch = true
-		stored.ShoveFront = function(self, ...)
-			local owner = IsValid(self) and self:GetOwner()
-			if IsValid(owner) and owner:IsPlayer() then
-				owner.RSStats = owner.RSStats or NewStats()
-				owner.RSStats.pushes = owner.RSStats.pushes + 1
+		for _, class in ipairs({"weapon_hg_coolhands", "weapon_hands_sh"}) do
+			local stored = weapons.GetStored(class)
+			if stored and not stored.RSRoundSummaryPushPatch and stored.ShoveFront then
+				local old = stored.ShoveFront
+				stored.RSRoundSummaryPushPatch = true
+				stored.ShoveFront = function(self, ...)
+					local owner = IsValid(self) and self:GetOwner()
+					if IsValid(owner) and owner:IsPlayer() then
+						owner.RSStats = owner.RSStats or NewStats()
+						owner.RSStats.pushes = owner.RSStats.pushes + 1
+					end
+					return old(self, ...)
+				end
 			end
-			return old(self, ...)
 		end
 	end
 

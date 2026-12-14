@@ -158,6 +158,18 @@ local DOOR_KICK_DAMAGE = 35
 local DOOR_KICK_HEALTH = 200
 local DOOR_KICK_FORCE = 125
 
+function hgDamageDoor(ent, damage, direction)
+	if not SERVER or not IsValid(ent) or not hgIsDoor(ent) or ent:GetNoDraw() then return false end
+	if SDD_DamageDoor and SDD_DamageDoor(ent, damage) then return true end
+
+	ent.HP = (ent.HP or DOOR_KICK_HEALTH) - damage
+	if ent.HP <= 0 then
+		hgBlastThatDoor(ent, (direction or ent:GetForward()) * DOOR_KICK_FORCE)
+	end
+
+	return true
+end
+
 function hgKickDoor(ent, attacker, impact, direction, isDropkick)
 	if not SERVER or not IsValid(ent) or not hgIsDoor(ent) or ent:GetNoDraw() then return false end
 	impact = math.Clamp(impact or 0, 0, 1.5)
@@ -182,12 +194,7 @@ function hgKickDoor(ent, attacker, impact, direction, isDropkick)
 			end
 		end
 
-		local damage = impact * DOOR_KICK_DAMAGE
-		if SDD_DamageDoor and SDD_DamageDoor(ent, damage) then return end
-		ent.HP = (ent.HP or DOOR_KICK_HEALTH) - damage
-		if ent.HP <= 0 then
-			hgBlastThatDoor(ent, (direction or ent:GetForward()) * DOOR_KICK_FORCE)
-		end
+		hgDamageDoor(ent, impact * DOOR_KICK_DAMAGE, direction)
 	end)
 
 	return true

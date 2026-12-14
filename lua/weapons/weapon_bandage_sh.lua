@@ -67,94 +67,15 @@ end
 SWEP.offsetVec = Vector(4, -3.5, 0)
 SWEP.offsetAng = Angle(90, 90, 0)
 
-if SERVER and not ConVarExists("hg_healanims") then
-	CreateConVar("hg_healanims", "0", FCVAR_ARCHIVE + FCVAR_REPLICATED, "Healing method: 0 = original models + progressive minigames, 1 = Judge animations", 0, 1)
-end
-
-local function JudgeHealAnimationsEnabled()
-	local convar = GetConVar("hg_healanims")
-	return convar and convar:GetBool() or false
-end
-
-local judgeBandageClasses = {
-	weapon_bandage_sh = true,
-	weapon_bigbandage_sh = true,
-	weapon_bruicekit = true
-}
-
-function SWEP:UseJudgeBandageTPIK()
-	return self.BandageTPIK == true and judgeBandageClasses[self:GetClass()] == true and JudgeHealAnimationsEnabled()
-end
-
-function SWEP:UseJudgeMedicalTPIK()
-	return JudgeHealAnimationsEnabled() and (self.JudgeMedicalTPIK == true or self:UseJudgeBandageTPIK())
-end
-
-function SWEP:ApplyBandageVisualMode()
-	if not judgeBandageClasses[self:GetClass()] then return end
-
-	local judgeMode = self:UseJudgeBandageTPIK()
-	if self.HGBandageJudgeVisualMode == judgeMode then return end
-
-	if judgeMode then
-		self:EnableBandageTPIK()
-	else
-		self:CancelBandageTPIK(false)
-		self.supportTPIK = nil
-		self.isTPIKBase = nil
-		self.WorldModel = self.BandageOriginalWorldModel
-		self.WorldModelReal = nil
-		self.WorldModelExchange = nil
-		self.AnimList = nil
-		self.HoldPos = nil
-		self.HoldAng = nil
-		self.sprint_pos = nil
-		self.sprint_ang = nil
-		self.setlh = nil
-		self.setrh = nil
-		self.modelscale = nil
-		self.modelscale2 = nil
-		self.CallbackTimeAdjust = nil
-		self.animtime = nil
-		self.animspeed = nil
-		self.cycling = nil
-		self.reverseanim = nil
-	end
-
-	self.HGBandageJudgeVisualMode = judgeMode
-end
-
 modelshuy = modelshuy or {}
 
 function SWEP:DrawWorldModel()
-	self:ApplyBandageVisualMode()
-	if self:UseJudgeMedicalTPIK() then
-		local base = weapons.GetStored("weapon_tpik_base")
-		if base and base.DrawWorldModel then return base.DrawWorldModel(self) end
-	end
-
 	if not IsValid(self:GetOwner()) then
 		self:DrawWorldModel2()
 	end
 end
 
 function SWEP:DrawWorldModel2(nodraw)
-	self:ApplyBandageVisualMode()
-	if self:UseJudgeMedicalTPIK() then
-		local base = weapons.GetStored("weapon_tpik_base")
-		if base and base.DrawWorldModel2 then
-			local tint = self.BandageTPIKColor
-			if CLIENT and tint and not nodraw then
-				render.SetColorModulation(tint.r / 255, tint.g / 255, tint.b / 255)
-			end
-			local result = base.DrawWorldModel2(self, nodraw)
-			if CLIENT and tint and not nodraw then
-				render.SetColorModulation(1, 1, 1)
-			end
-			return result
-		end
-	end
-
 	if self.Color then
 		render.SetColorModulation(self.Color.r/255,self.Color.g/255,self.Color.b/255)
 	end
@@ -204,14 +125,6 @@ function SWEP:DrawWorldModel2(nodraw)
 end
 
 function SWEP:OnRemove()
-	if self.bandageTPIKUsing then
-		self:CancelBandageTPIK(false)
-	end
-	if self:UseJudgeMedicalTPIK() then
-		local base = weapons.GetStored("weapon_tpik_base")
-		if base and base.OnRemove then return base.OnRemove(self) end
-	end
-
 	if SERVER then return end
 end
 
@@ -263,19 +176,13 @@ end
 SWEP.usetime = 2
 local math = math
 function SWEP:Think()
-	self:ApplyBandageVisualMode()
-	if self.bandageTPIKUsing and not self:UseJudgeBandageTPIK() then
-		self:CancelBandageTPIK(false)
-	end
-	if self:UseJudgeBandageTPIK() then return self:BandageTPIKThink() end
-
 	self:SetHold(self.HoldType)
 
 	if self:GetClass() == "weapon_bandage_sh" then
 		self.ModelScale = math.Clamp(self.modeValues[1] / (self.modeValuesdef[1][1] * 0.8), 0.5, 1)
 	end
 
-	if not self:GetOwner():KeyDown(IN_ATTACK) and not JudgeHealAnimationsEnabled() then
+	if not self:GetOwner():KeyDown(IN_ATTACK) then
 		self:SetHolding(math.max(self:GetHolding() - 12, 0))
 	end
 
@@ -696,9 +603,6 @@ function SWEP:GetBandageTargetBone(target, trace)
 end
 
 function SWEP:PrimaryAttack()
-	self:ApplyBandageVisualMode()
-	if self:UseJudgeBandageTPIK() then return self:StartBandageTPIK(self:GetOwner(), IN_ATTACK) end
-
 	if SERVER then--and not self.modeValuesdef[self.mode][2] then
 
 		self.healbuddy = self:GetOwner()
@@ -724,6 +628,19 @@ if CLIENT then
 	SWEP.ofsV = Vector(10,-2,1)
 	SWEP.ofsA = Angle(-90,-40,270)
 	local vector_one = Vector(1,1,1)
+	local colDetailBar = Color(90, 90, 90, 230)
+	local detailFonts = {"ZCity_Small", "ZCity_Tiny", "ZCity_SuperTiny"}
+	function hg.DrawMedDetailBar(text, y, barH)
+		local w = ScreenScale(210) + ScrW() / 10
+		draw.RoundedBox(2, 0, y, w, barH, colDetailBar)
+		local font = detailFonts[1]
+		for _, name in ipairs(detailFonts) do
+			font = name
+			surface.SetFont(name)
+			if surface.GetTextSize(text) <= w - 16 then break end
+		end
+		draw.SimpleTextOutlined(text, font, 8, y + barH / 2, color_white, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER, 1.5, colBrown)
+	end
 	function SWEP:DrawHUD()
 		local owner = self:GetOwner()
 		if !owner:IsPlayer() then return end
@@ -780,6 +697,10 @@ if CLIENT then
 						surface.DrawRect(x + ScreenScale(210),y,ScrW() / 10 * val / 100,ScrH() / 25)
 						surface.SetDrawColor(0,0,0,255 * reveal)
 						surface.DrawOutlinedRect(x + ScreenScale(210),y,ScrW() / 10,ScrH() / 25, 4)
+					end
+					local detailText = self.GetDetailText and self:GetDetailText()
+					if detailText then
+						hg.DrawMedDetailBar(detailText, (#self.modeValues + 1) * ScrH() / 20, ScrH() / 25)
 					end
 				cam.PopModelMatrix()
 
@@ -857,15 +778,6 @@ function SWEP:SetInfo(info)
 end
 
 function SWEP:SecondaryAttack()
-	self:ApplyBandageVisualMode()
-	if self:UseJudgeBandageTPIK() then
-		if IsValid(self:GetNWEntity("fakeGun")) then return end
-		local ent = ResolveBandageTarget(hg.eyeTrace(self:GetOwner()).Entity)
-		if not IsValid(ent) then return end
-		if hg.GetCurrentCharacter(ent) == hg.GetCurrentCharacter(self:GetOwner()) then return end
-		return self:StartBandageTPIK(ent, IN_ATTACK2)
-	end
-
 	--self:SetHolding(math.min(self:GetHolding() + 9, 100))
 	if SERVER then
 		if IsValid(self:GetNWEntity("fakeGun")) then return end
@@ -1162,9 +1074,7 @@ if SERVER then
 
 		if done then
 			hg.SimpleHealth.OnBandageApplied(org, bone)
-			if not self:UseJudgeBandageTPIK() then
-				owner:EmitSound("snd_jack_hmcd_bandage.wav", 60, math.random(95, 105))
-			end
+			owner:EmitSound("snd_jack_hmcd_bandage.wav", 60, math.random(95, 105))
 
 			if self.poisoned2 then
 				org.poison4 = CurTime()
@@ -1188,7 +1098,7 @@ if SERVER then
 		if not org then return end
 	
 		local owner = self:GetOwner()
-		if ent == hg.GetCurrentCharacter(owner) and not JudgeHealAnimationsEnabled() then
+		if ent == hg.GetCurrentCharacter(owner) then
 			self:SetHolding(math.min(self:GetHolding() + 10, 100))
 
 			if self:GetHolding() < 100 then return end
@@ -1566,6 +1476,25 @@ if SERVER then
 	function hg.GetTourniquetLimb(bone)
 		return getTourniquetLimb(bone)
 	end
+
+	timer.Create("hg_tourniquet_auto_release", 2, 0, function()
+		for i = #hg.TourniquetGuys, 1, -1 do
+			local ent = hg.TourniquetGuys[i]
+			local org = IsValid(ent) and ent.organism
+			if not org or not istable(ent.tourniquets) or not next(ent.tourniquets) then continue end
+
+			local checked = {}
+			for _, tourniquet in ipairs(table.Copy(ent.tourniquets)) do
+				local limb = getTourniquetLimb(tourniquet[3])
+				if limb and not checked[limb] then
+					checked[limb] = true
+					if hg.ReleaseTourniquetIfLimbClear(ent, org, tourniquet[3]) > 0 and ent:IsPlayer() then
+						ent:Notify("The limb has stopped bleeding. You take the tourniquet off.", true, "bandage_tourniquet", 0)
+					end
+				end
+			end
+		end
+	end)
 
 	hook.Add("Player Spawn", "remove-tourniquets", function(ply)
 		if OverrideSpawn then return end
@@ -2003,6 +1932,8 @@ else
 			end
 		end
 
+		for bone in pairs(colored) do segments[bone] = nil end
+
 		local buckets = {}
 		for bone, soak in pairs(segments) do
 			if not isHidden(bone) then
@@ -2069,13 +2000,6 @@ function SWEP:IsLocal()
 end
 
 function SWEP:Holster(wep)
-	if self.bandageTPIKUsing then
-		self:CancelBandageTPIK(false)
-	end
-	if self:UseJudgeBandageTPIK() then
-		return true
-	end
-
 	if not IsValid(wep) or wep == self then return true end
 
 	if SERVER or CLIENT and self:IsLocal() then
@@ -2112,23 +2036,6 @@ function SWEP:OwnerChanged()
 end
 
 function SWEP:Deploy()
-	self:ApplyBandageVisualMode()
-	if self:UseJudgeBandageTPIK() then
-		self:CancelBandageTPIK(false)
-		self._idleScheduled = nil
-		local base = weapons.GetStored("weapon_tpik_base")
-		if base and base.Deploy then base.Deploy(self) end
-		if SERVER then
-			local timerName = "bandage_deploy_" .. self:EntIndex()
-			timer.Create(timerName, 1, 1, function()
-				if IsValid(self) and self.anim == "deploy" then
-					self:PlayAnim("idle")
-				end
-			end)
-		end
-		return true
-	end
-
 	if SERVER or CLIENT and self:IsLocal() then
 		self:EmitSound(self.DeploySnd, 50, math.random(90, 110))
 	end
@@ -2136,38 +2043,6 @@ function SWEP:Deploy()
 	if self.DeployAdd then self:DeployAdd() end
 
 	return true
-end
-
-function SWEP:EnableBandageTPIK()
-	self.BandageTPIK = true
-	self.supportTPIK = true
-	self.isTPIKBase = true
-	self.WorldModel = self.BandageTPIKWorldModel
-	self.WorldModelReal = self.BandageTPIKViewModel
-	self.WorldModelExchange = false
-	self.AnimList = self.BandageTPIKAnimList
-	self.HoldPos = Vector(1, 0, 0)
-	self.HoldAng = Angle(0, 0, 0)
-	self.sprint_pos = Vector(0, 0, 0)
-	self.sprint_ang = Angle(20, 0, 0)
-	self.setlh = true
-	self.setrh = true
-	self.modelscale = 1
-	self.modelscale2 = 1
-	self.CallbackTimeAdjust = 0
-	self.animtime = 0
-	self.animspeed = 1
-	self.cycling = false
-	self.reverseanim = false
-	self.HGBandageJudgeVisualMode = nil
-end
-
-function SWEP:GetBandageTPIKUseTime(target)
-	local org = IsValid(target) and target.organism
-	if not org then return self.BandageUseTime end
-
-	local used = math.min(self:GetBandageTreatmentCost(target, self:GetBandageTargetBone(target, hg.eyeTrace(self:GetOwner()))), self.modeValues and self.modeValues[1] or 0)
-	return math.Clamp(1.2 + used / 40 * 2.2, 1.2, 6)
 end
 
 function SWEP:CanBandageTPIK(target)
@@ -2178,145 +2053,10 @@ function SWEP:CanBandageTPIK(target)
 	return #self:GetBandageOptions(target) > 0
 end
 
-function SWEP:StartBandageTPIK(target, button)
-	if not SERVER or self.bandageTPIKUsing or self.bandageTPIKAwaitRelease or self._reverseToIdle then return end
-	if not self:CanBandageTPIK(target) then return end
-
-	self.bandageTPIKUsing = true
-	self.bandageTPIKAwaitRelease = true
-	self.bandageTPIKTarget = target
-	self.bandageTPIKBone = self:GetBandageTargetBone(target, hg.eyeTrace(self:GetOwner()))
-	self.bandageTPIKButton = button
-	self.bandageTPIKStart = CurTime()
-	self._idleScheduled = nil
-	local fullUseTime = self:GetBandageTPIKUseTime(target)
-	local endCycle = 1 - self.BandageAnimEndTrim / self.BandageSequenceTime
-	local visibleFraction = endCycle
-	self.bandageTPIKUseTime = math.max(fullUseTime * visibleFraction, self.BandageMinUseTime)
-	self.bandageTPIKEndTime = CurTime() + self.bandageTPIKUseTime
-	self.bandageTPIKSounds = 0
-	self:SetNextPrimaryFire(self.bandageTPIKEndTime)
-	self:SetNextSecondaryFire(self.bandageTPIKEndTime)
-	self:PlayAnim("use", self.bandageTPIKUseTime, false, nil, false, nil,
-		0,
-		endCycle,
-		self.bandageTPIKEndTime)
-
-	local timerName = "bandage_finish_" .. self:EntIndex()
-	timer.Create(timerName, self.bandageTPIKUseTime, 1, function()
-		if IsValid(self) and self.bandageTPIKUsing then
-			self:FinishBandageTPIK()
-		end
-	end)
+function SWEP:Camera()
 end
 
-function SWEP:CancelBandageTPIK(reverse)
-	local wasUsing = self.bandageTPIKUsing
-	self.bandageTPIKUsing = nil
-	self.bandageTPIKTarget = nil
-	self.bandageTPIKBone = nil
-	self.bandageTPIKButton = nil
-	self.bandageTPIKStart = nil
-	self.bandageTPIKUseTime = nil
-	self.bandageTPIKEndTime = nil
-	self.bandageTPIKSounds = nil
-	if SERVER then
-		local timerName = "bandage_finish_" .. self:EntIndex()
-		timer.Remove(timerName)
-		local deployTimerName = "bandage_deploy_" .. self:EntIndex()
-		timer.Remove(deployTimerName)
-	end
-	if reverse and wasUsing and SERVER then
-		self:ReverseAnimToIdle("use", 0)
-	end
-end
-
-function SWEP:FinishBandageTPIK()
-	if not SERVER or not self.bandageTPIKUsing then return end
-
-	local timerName = "bandage_finish_" .. self:EntIndex()
-	timer.Remove(timerName)
-
-	local target = self.bandageTPIKTarget
-	local bone = self.bandageTPIKBone
-	self:CancelBandageTPIK(false)
-	if not IsValid(target) then
-		self:PlayAnim("idle")
-		return
-	end
-
-	if hg.GetCurrentCharacter(target) == hg.GetCurrentCharacter(self:GetOwner()) then
-		self:SetHolding(100)
-	end
-	local done = self:Heal(target, self.mode, bone)
-	if done and self.PostHeal then self:PostHeal(target, self.mode) end
-	if IsValid(self) then
-		self:SetNetVar("modeValues", self.modeValues)
-		self:PlayAnim("idle")
-	end
-end
-
-function SWEP:BandageTPIKThink()
-	local base = weapons.GetStored("weapon_tpik_base")
-	if base and base.ThinkReverseAnimToIdle then base.ThinkReverseAnimToIdle(self, CurTime()) end
-	if CLIENT then
-		if self.anim == "use" and not self.reverseanim and not self._reverseToIdle and not self._idleScheduled and self.animtime and self.animtime <= CurTime() then
-			self._idleScheduled = true
-			self.animtime = nil
-			self:PlayAnim("idle")
-		end
-		if self.anim == "deploy" and not self.reverseanim and not self._reverseToIdle and not self._idleScheduled and self.animtime and self.animtime <= CurTime() then
-			self._idleScheduled = true
-			self.animtime = nil
-			self:PlayAnim("idle")
-		end
-		if self.anim == "idle" then
-			self._idleScheduled = nil
-		end
-		return
-	end
-	local owner = self:GetOwner()
-	if self.bandageTPIKAwaitRelease and IsValid(owner)
-		and not owner:KeyDown(IN_ATTACK) and not owner:KeyDown(IN_ATTACK2) then
-		self.bandageTPIKAwaitRelease = nil
-	end
-	if not self.bandageTPIKUsing then
-		if not self._reverseToIdle and self.anim == "deploy" and self.animtime and self.animtime <= CurTime() then
-			self:PlayAnim("idle")
-		end
-		return
-	end
-
-	if not IsValid(owner) or not self.bandageTPIKButton or not owner:KeyDown(self.bandageTPIKButton) then
-		self:CancelBandageTPIK(true)
-		return
-	end
-
-	local elapsed = CurTime() - self.bandageTPIKStart
-	local useTime = self.bandageTPIKUseTime or self.BandageUseTime
-	local sndOwner = IsValid(owner.FakeRagdoll) and owner.FakeRagdoll or owner
-	if self.bandageTPIKSounds < 1 and elapsed >= useTime * 0.08 then
-		self.bandageTPIKSounds = 1
-		sndOwner:EmitSound("weapons/nmrih/items/bandage/bandage_unravel_0" .. math.random(1, 2) .. ".wav", 60, 100)
-	end
-	if self.bandageTPIKSounds < 2 and elapsed >= useTime * 0.47 then
-		self.bandageTPIKSounds = 2
-		sndOwner:EmitSound("weapons/nmrih/items/bandage/bandage_apply_0" .. math.random(1, 2) .. ".wav", 60, 100)
-	end
-
-	if self.bandageTPIKEndTime and CurTime() >= self.bandageTPIKEndTime then self:FinishBandageTPIK() end
-end
-
-function SWEP:Camera(eyePos, eyeAng, view, vellen)
-	if not self:UseJudgeMedicalTPIK() then return end
-	local base = weapons.GetStored("weapon_tpik_base")
-	if base and base.Camera then return base.Camera(self, eyePos, eyeAng, view, vellen) end
-end
-
-function SWEP:SetHandPos(noset)
-	if not self:UseJudgeMedicalTPIK() then return end
-	local base = weapons.GetStored("weapon_tpik_base")
-	if base and base.SetHandPos then return base.SetHandPos(self, noset) end
+function SWEP:SetHandPos()
 end
 
 function SWEP:GetWM()
@@ -2325,17 +2065,7 @@ function SWEP:GetWM()
 end
 
 function SWEP:GetHideMeshBones()
-	if not self:UseJudgeMedicalTPIK() then return self.HideMeshBones end
-	if self.JudgeMedicalTPIK then return self.HideMeshBones end
-	if self.anim == "idle" then return self.BandageTPIKHiddenBonesIdle end
-	if self.anim == "use" then
-		local cycle = self:GetCurrentAnimCycle()
-		if cycle < self.BandageAnimStart / self.BandageSequenceTime then
-			return self.BandageTPIKHiddenBonesIdle
-		end
-		return self.BandageTPIKHiddenBonesUse
-	end
-	if self.anim == "deploy" then return self.BandageTPIKHiddenBonesIdle end
+	return self.HideMeshBones
 end
 
 function SWEP:GetHideMeshCollapseBone()

@@ -495,6 +495,55 @@ if CLIENT then
 		model:DrawModel()
 	end
 	
+	local unitModel = "models/w_models/weapons/w_eq_medkit.mdl"
+	local unitBone = "ValveBiped.Bip01_Spine2"
+	local unitPos = Vector(2, 5, 0)
+	local unitAng = Angle(0, 90, 90)
+	local unitFemPos = Vector(-1.5, 0, 0.75)
+
+	function hg.RenderAutosurgeons(ent, ply)
+		if not IsValid(ent) or not IsValid(ply) then return end
+
+		if not (ply:GetNetVar("AutosurgeonAttached", false) or ent:GetNetVar("AutosurgeonAttached", false)) then
+			if IsValid(ply.modelAutosurgeon) then
+				ply.modelAutosurgeon:Remove()
+				ply.modelAutosurgeon = nil
+			end
+			return
+		end
+
+		local bone = ent:LookupBone(unitBone)
+		if not bone then return end
+
+		if not IsValid(ply.modelAutosurgeon) then
+			ply.modelAutosurgeon = ClientsideModel(unitModel)
+			ply.modelAutosurgeon:SetNoDraw(true)
+
+			ply:CallOnRemove("removeautosurgeon", function()
+				if IsValid(ply.modelAutosurgeon) then
+					ply.modelAutosurgeon:Remove()
+					ply.modelAutosurgeon = nil
+				end
+			end)
+		end
+
+		local model = ply.modelAutosurgeon
+		if not IsValid(model) then return end
+
+		local matrix = ent:GetBoneMatrix(bone)
+		if not matrix then return end
+
+		local fem = ThatPlyIsFemale(ent)
+		local bonePos, boneAng = matrix:GetTranslation(), matrix:GetAngles()
+		bonePos:Add(boneAng:Forward() * (fem and unitFemPos[1] or 0) + boneAng:Up() * (fem and unitFemPos[2] or 0) + boneAng:Right() * (fem and unitFemPos[3] or 0))
+
+		local pos, ang = LocalToWorld(unitPos, unitAng, bonePos, boneAng)
+		model:SetRenderOrigin(pos)
+		model:SetRenderAngles(ang)
+		model:SetParent(ent, bone)
+		model:DrawModel()
+	end
+
 	hook.Add("OnNetVarSet","ArmorVarSet",function(index, key, var)
 		if key == "Armor" then
 			local ent = Entity(index)

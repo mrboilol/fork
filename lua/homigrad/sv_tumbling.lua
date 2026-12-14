@@ -38,10 +38,18 @@ local GAP_CHECK_DIST = 30
 
 local BASE_TRIP_CHANCE = 0.05
 local MAX_TRIP_CHANCE = 0.6
-local CLUMSY_BODY_TRIP_CHANCE = 0.35
+local BODY_TRIP_CHANCE = 0.3
+local CLUMSY_BODY_TRIP_CHANCE = 0.55
+local WALL_BASE_TRIP_CHANCE = 0.15
 local WALL_HIGH_TRIP_CHANCE = 0.6
-local WALL_LOW_TRIP_CHANCE = 0.15
-local GAP_TRIP_CHANCE = 0.2
+local WALL_LOW_TRIP_CHANCE = 0.3
+local DOOR_TRIP_MUL = 0.6
+local DOOR_CRASH_DAMAGE = 220
+local DOOR_CRASH_FULL_SPEED = 450
+local LEDGE_BASE_TRIP_CHANCE = 0.01
+local LEDGE_CLUMSY_TRIP_CHANCE = 0.25
+local LEDGE_LIMP_TRIP_CHANCE = 0.2
+local LEDGE_IMPAIRMENT_SCALE = 0.4
 local SLIP_TRIP_CHANCE = 0.4
 local TRIP_BREAK_CHANCE = 0.15
 local GAP_CHECK_AHEAD = 18
@@ -206,6 +214,19 @@ end
 
 hg.ScaleTripChance = ScaleTripChance
 
+local function LedgeTripChance(ply, org)
+    local base = LEDGE_BASE_TRIP_CHANCE
+    if ply.HasTrait and ply:HasTrait("clumsy") then base = base + LEDGE_CLUMSY_TRIP_CHANCE end
+    if ply.organism and hg.GaitLegLimp then
+        base = base + math.max(hg.GaitLegLimp(ply.organism, "lleg"), hg.GaitLegLimp(ply.organism, "rleg")) * LEDGE_LIMP_TRIP_CHANCE
+    end
+
+    local scaled = ScaleTripChance(ply, org, base)
+    if scaled <= base then return scaled end
+
+    return math.min(base + (scaled - base) * LEDGE_IMPAIRMENT_SCALE, MAX_TRIP_CHANCE)
+end
+
 local function ExecuteTrip(ply, org, tripType, velocity, collisionTrace, trHighHit, breakChance)
     hg.Fake(ply, nil, nil, nil, "trip_" .. tripType)
     --mcity reference?
@@ -255,6 +276,31 @@ local function ExecuteTrip(ply, org, tripType, velocity, collisionTrace, trHighH
     ply.hgNextCollisionTrip = CurTime() + TUMBLE_COOLDOWN
 end
 
+local TRIP_FORWARD_MIN_SPEED = 130
+
+function hg.TripForward(ply)
+    if not IsValid(ply) or not ply:Alive() or ply:InVehicle() or IsValid(ply.FakeRagdoll) then return false end
+
+    local org = ply.organism
+    if not org then return false end
+
+    local velocity = ply:GetVelocity()
+    velocity.z = 0
+    local forward = ply:EyeAngles():Forward()
+    forward.z = 0
+    forward:Normalize()
+
+    if velocity:Length2D() < 30 or velocity:Dot(forward) < 0 then
+        velocity = forward * TRIP_FORWARD_MIN_SPEED
+    elseif velocity:Length2D() < TRIP_FORWARD_MIN_SPEED then
+        velocity = velocity:GetNormalized() * TRIP_FORWARD_MIN_SPEED
+    end
+
+    ExecuteTrip(ply, org, "weak", velocity, nil, nil, 0)
+
+    return IsValid(ply.FakeRagdoll)
+end
+
 local function TumbleThreshold(org)
     local stamina = org.stamina and org.stamina[1] or 100
     local threshold = TUMBLE_SPEED_THRESHOLD * math.Clamp(org.consciousness or 1, 0.5, 1.0)
@@ -293,9 +339,15 @@ local function CollisionTripCheck(ply, org, velocity)
         if IsValid(phys) and phys:GetMass() < 8 then return false end
     end
 
-    if isBody and not (ply.HasTrait and ply:HasTrait("clumsy")) then return false end
+    local clumsy = ply.HasTrait and ply:HasTrait("clumsy")
+    local isDoor = IsValid(ent) and not isBody and hgIsDoor and hgIsDoor(ent) and not ent:GetNoDraw()
+    if isDoor then
+        local impact = math.Clamp(impactSpeed / DOOR_CRASH_FULL_SPEED, 0.5, 1.5)
+        hgKickDoor(ent, ply, impact, forward, false)
+        hgDamageDoor(ent, impact * DOOR_CRASH_DAMAGE * math.Rand(0.8, 1.2), forward)
+    end
 
-    local tripType, trHighHit, tripChance = "ragdoll", false, CLUMSY_BODY_TRIP_CHANCE
+    local tripType, trHighHit, tripChance = "ragdoll", false, clumsy and CLUMSY_BODY_TRIP_CHANCE or BODY_TRIP_CHANCE
     if not isBody then
         local highStart = ply:GetPos() + Vector(0, 0, 35)
         trHighHit = util_TraceLine({
@@ -305,10 +357,11 @@ local function CollisionTripCheck(ply, org, velocity)
             mask = MASK_PLAYERSOLID
         }).Hit
         tripType = "wall"
-        tripChance = BASE_TRIP_CHANCE + math.Clamp((impactSpeed - 250) / 300, 0, 1) * (trHighHit and WALL_HIGH_TRIP_CHANCE or WALL_LOW_TRIP_CHANCE)
+        tripChance = WALL_BASE_TRIP_CHANCE + math.Clamp((impactSpeed - 250) / 300, 0, 1) * (trHighHit and WALL_HIGH_TRIP_CHANCE or WALL_LOW_TRIP_CHANCE)
+        if isDoor then tripChance = tripChance * DOOR_TRIP_MUL end
     end
 
-    if (isBody or ply.hg_isSprinting) and math.random() < ScaleTripChance(ply, org, tripChance) then
+    if (ply.hg_isSprinting or clumsy) and math.random() < ScaleTripChance(ply, org, tripChance) then
         ExecuteTrip(ply, org, tripType, velocity, trWall, trHighHit, TRIP_BREAK_CHANCE)
     else
         StumbleFromCollision(ply)
@@ -368,7 +421,7 @@ hook.Add("Think", "stanleytumbler", function()
             if not trGround.Hit then
                 shouldTrip = true
                 tripType = "gap"
-                tripChance = tripChance + GAP_TRIP_CHANCE
+                tripChance = LedgeTripChance(ply, org)
             end
         end
 
@@ -388,14 +441,16 @@ hook.Add("Think", "stanleytumbler", function()
             ply.eyeAnglesOld = ply:EyeAngles()
         end
 
-        tripChance = ScaleTripChance(ply, org, tripChance)
+        if tripType ~= "gap" then tripChance = ScaleTripChance(ply, org, tripChance) end
 
         if shouldTrip then
             if math.random() < tripChance then
                 ExecuteTrip(ply, org, tripType, velocity, nil, false, TRIP_BREAK_CHANCE)
             else
                 ply:ViewPunch(Angle(2, 0, 0))
-                hg.StartStagger(ply, tripType == "slip" and -forward or forward, math.Clamp(speed / 320, 0.35, 1))
+                if tripType ~= "gap" then
+                    hg.StartStagger(ply, tripType == "slip" and -forward or forward, math.Clamp(speed / 320, 0.35, 1))
+                end
                 ply.nextTumbleCheck = CurTime() + 1
             end
         end
@@ -420,7 +475,6 @@ local STEP_HULL_MINS = Vector(-2, -2, 0)
 local STEP_HULL_MAXS = Vector(2, 2, 2)
 local STEP_HAZARD_CHANCE = {
     wall = 0.15,
-    gap = 0.15,
     toe = 0.07,
     steep = 0.25,
     slope = 0.05,
@@ -603,7 +657,8 @@ function hg.FootstepTripCheck(ply, stepIndex, rate, swingFraction)
     local speedFactor = math.Clamp((speed - STEP_TRIP_MIN_SPEED) / (STEP_TRIP_FULL_SPEED - STEP_TRIP_MIN_SPEED), 0, 1)
     if hazard == "steep" then speedFactor = math.max(speedFactor, STEP_STEEP_SPEED_FLOOR) end
     local flightFactor = 1 + hg.GaitFlightFraction(swingFraction) * STEP_FLIGHT_RISK
-    local tripChance = ScaleTripChance(ply, org, STEP_HAZARD_CHANCE[hazard] * (severity or 1)) * speedFactor * flightFactor
+    local hazardChance = hazard == "gap" and LedgeTripChance(ply, org) or ScaleTripChance(ply, org, STEP_HAZARD_CHANCE[hazard] * (severity or 1))
+    local tripChance = hazardChance * speedFactor * flightFactor
     if ply.HasTrait and ply:HasTrait("sprinter") then
         tripChance = tripChance * STEP_SPRINTER_MUL
     end
@@ -631,7 +686,7 @@ function hg.FootstepTripCheck(ply, stepIndex, rate, swingFraction)
         else
             ply:ViewPunch(Angle(2 + speedFactor * 3, 0, math.Rand(-2, 2)))
         end
-        if hazard == "slope" or hazard == "uneven" then return end
+        if hazard == "slope" or hazard == "uneven" or hazard == "gap" then return end
 
         hg.StartStagger(ply, moveDir, 0.3 + speedFactor * 0.6)
     end)
@@ -646,7 +701,6 @@ local SUPPORT_DROP = 20
 local SUPPORT_EDGE_RADIUS = 14
 local SUPPORT_LOSS_TIME = 0.3
 local SUPPORT_RETRY_TIME = 0.6
-local SUPPORT_TRIP_CHANCE = 0.2
 local SUPPORT_TRIP_SPEED = 200
 local SUPPORT_PROBE_OFFSETS = {SUPPORT_TOE, SUPPORT_HEEL}
 local SUPPORT_EDGE_DIRECTIONS = {}
@@ -715,7 +769,7 @@ hook.Add("Think", "hg_foot_support_trip", function()
 
         local org = ply.organism or {}
         local dir = UnsupportedDirection(ply, origin, forward)
-        if math.random() < ScaleTripChance(ply, org, SUPPORT_TRIP_CHANCE) then
+        if math.random() < LedgeTripChance(ply, org) then
             ExecuteTrip(ply, org, "gap", dir * SUPPORT_TRIP_SPEED, nil, false, STEP_BREAK_CHANCE)
         else
             ply:ViewPunch(Angle(3, 0, math.Rand(-2, 2)))

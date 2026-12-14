@@ -65,10 +65,14 @@ local TRIP_CATCH = {
 	CONTACT = 8,
 	LOW_FRACTION = 0.3,
 	BRACE = 0.55,
-	BRACE_TIME = 0.15,
 	MAX_SPEED = 200,
+	CARRY_SPEED = 60,
+	MAX_TIME = 6,
+	WALL_NORMAL_Z = 0.6,
+	WALL_MEMORY = 0.3,
 	MIN_DIR_SPEED = 20,
 	TRIP_STUN = 1.2,
+	PUSHOVER_DOWN_TIME = 3,
 }
 
 local function clampVec(vec, max)
@@ -469,7 +473,7 @@ end)
 hook.Add("Ragdoll Collide", "HG_EuphoriaLanding", function(ragdoll, data)
 	if not euphoriaOn(hg_euphoria_stumble) then return end
 	if not IsValid(ragdoll) then return end
-	if ragdoll.isSliding or ragdoll.isDropkicking then return end
+	if ragdoll.isSliding or ragdoll.isDropkicking or ragdoll.hgLeap then return end
 	if not IsValid(data.HitEntity) or not data.HitEntity:IsWorld() then return end
 	if (data.HitNormal.z or 0) < 0.7 then return end
 
@@ -651,6 +655,15 @@ hook.Add("RagdollDeath", "HG_EuphoriaDyingClutch", function(ply, ragdoll)
 	dyingClutch[ragdoll] = grab
 end)
 
+function hg.EuphoriaHeadClutch(ragdoll, org, pos, duration, drive)
+	if not euphoriaOn(hg_euphoria_detail) or not IsValid(ragdoll) or not org or not pos then return end
+	local grab = buildWoundGrab(ragdoll, org, pos, drive, duration)
+	if not grab then return end
+	ragdoll.hgWoundGrab = grab
+	dyingClutch[ragdoll] = grab
+	return grab
+end
+
 local function legRestShadow(phys, target, stiffness, damping, dtime)
 	springPull(phys, target, stiffness, damping, dtime)
 end
@@ -749,7 +762,7 @@ hook.Add("Think", "HG_EuphoriaWallGrab", function()
 			continue
 		end
 
-		if ragdoll.hgWallGrabCooldown and now < ragdoll.hgWallGrabCooldown then continue end
+		if ragdoll.hgTripCatch or ragdoll.hgWallGrabCooldown and now < ragdoll.hgWallGrabCooldown then continue end
 
 		local vel = rootPhys:GetVelocity()
 		if vel.z > EUPHORIA_WALL_GRAB_SPEED then continue end
@@ -887,8 +900,37 @@ hook.Add("Fake", "HG_EuphoriaTripCatch", function(ply, ragdoll)
 	end
 	dir:Normalize()
 
-	ragdoll.hgTripCatch = {arms = arms, dir = dir, untilT = SysTime() + TRIP_CATCH.TIME, stunUntil = CurTime() + TRIP_CATCH.TRIP_STUN}
+	local now = SysTime()
+	ragdoll.hgTripCatch = {arms = arms, dir = dir, untilT = now + TRIP_CATCH.TIME, hardT = now + TRIP_CATCH.MAX_TIME, stunUntil = CurTime() + TRIP_CATCH.TRIP_STUN}
 end)
+
+hook.Add("Ragdoll Collide", "HG_EuphoriaTripWallCatch", function(ragdoll, data)
+	if not IsValid(ragdoll) then return end
+	local catch = ragdoll.hgTripCatch
+	if not catch or ragdoll.hgStumbleActive then return end
+	local normal = data.HitNormal
+	if not normal or math.abs(normal.z) >= TRIP_CATCH.WALL_NORMAL_Z then return end
+
+	local hit = data.HitEntity
+	if hit ~= game.GetWorld() and not (IsValid(hit) and not hit:IsPlayer() and not hit:IsNPC() and not hit:IsRagdoll()) then return end
+
+	for _, arm in ipairs(catch.arms) do
+		if arm.phys == data.PhysObject then
+			catch.wallT = SysTime()
+			return
+		end
+	end
+end)
+
+local function tripMoveHeld(ply)
+	return hg.KeyDown(ply, IN_FORWARD) or hg.KeyDown(ply, IN_BACK) or hg.KeyDown(ply, IN_MOVELEFT) or hg.KeyDown(ply, IN_MOVERIGHT)
+end
+
+local function tripEnvGrab(ragdoll)
+	if IsValid(ragdoll.ConsLH) or IsValid(ragdoll.ConsRH) then return true end
+	local reach = ragdoll.hgEnvReach
+	return reach and ((reach.l and reach.l.grabAt) or (reach.r and reach.r.grabAt)) and true or false
+end
 
 hook.Add("Think", "HG_EuphoriaTripCatch", function()
 	if not euphoriaOn(hg_euphoria_detail) then return end
@@ -924,36 +966,44 @@ hook.Add("Think", "HG_EuphoriaTripCatch", function()
 		local spinePos = spine:GetPos()
 		local vel = spine:GetVelocity()
 		local dir = Vector(vel.x, vel.y, 0)
-		if dir:LengthSqr() > TRIP_CATCH.MIN_DIR_SPEED * TRIP_CATCH.MIN_DIR_SPEED then
+		local flatSpeed = dir:Length()
+		if flatSpeed > TRIP_CATCH.MIN_DIR_SPEED then
 			dir:Normalize()
 			catch.dir = dir
 		else
 			dir = catch.dir
 		end
-		local right = dir:Cross(vector_up)
 
-		local ground = util.TraceLine({
-			start = spinePos,
-			endpos = spinePos + dir * TRIP_CATCH.REACH - vector_up * TRIP_CATCH.DROP,
-			filter = {ply, ragdoll},
-			mask = MASK_SOLID,
-		})
-		local target = ground.HitPos + vector_up * TRIP_CATCH.LIFT
+		local contact = (catch.wallT and now - catch.wallT < TRIP_CATCH.WALL_MEMORY) or tripEnvGrab(ragdoll)
 
-		local contact = ground.Hit and ground.Fraction < TRIP_CATCH.LOW_FRACTION
-		for _, arm in ipairs(catch.arms) do
-			local hand = arm.phys
-			if not IsValid(hand) then continue end
-			local goal = target + right * (arm.sign * TRIP_CATCH.SHOULDER)
-			springPull(hand, goal, TRIP_CATCH.PULL * arm.mul, TRIP_CATCH.DAMP, dtime)
-			if ground.Hit and hand:GetPos():DistToSqr(goal) < TRIP_CATCH.CONTACT * TRIP_CATCH.CONTACT then contact = true end
+		if not contact and tripMoveHeld(ply) then
+			if flatSpeed > TRIP_CATCH.CARRY_SPEED then catch.untilT = math.min(math.max(catch.untilT, now + TRIP_CATCH.TIME * 0.5), catch.hardT) end
+			continue
 		end
 
-		if not contact and not catch.braceT then continue end
-		catch.braceT = catch.braceT or now
-		if vel.z < 0 then spine:AddVelocity(Vector(0, 0, -vel.z * TRIP_CATCH.BRACE)) end
+		if not contact then
+			local right = dir:Cross(vector_up)
+			local ground = util.TraceLine({
+				start = spinePos,
+				endpos = spinePos + dir * TRIP_CATCH.REACH - vector_up * TRIP_CATCH.DROP,
+				filter = {ply, ragdoll},
+				mask = MASK_SOLID,
+			})
+			local target = ground.HitPos + vector_up * TRIP_CATCH.LIFT
 
-		if now - catch.braceT < TRIP_CATCH.BRACE_TIME or ragdoll.hgStumblePending then continue end
+			contact = ground.Hit and ground.Fraction < TRIP_CATCH.LOW_FRACTION
+			for _, arm in ipairs(catch.arms) do
+				local hand = arm.phys
+				if not IsValid(hand) then continue end
+				local goal = target + right * (arm.sign * TRIP_CATCH.SHOULDER)
+				springPull(hand, goal, TRIP_CATCH.PULL * arm.mul, TRIP_CATCH.DAMP, dtime)
+				if ground.Hit and hand:GetPos():DistToSqr(goal) < TRIP_CATCH.CONTACT * TRIP_CATCH.CONTACT then contact = true end
+			end
+			if not contact then continue end
+			if vel.z < 0 then spine:AddVelocity(Vector(0, 0, -vel.z * TRIP_CATCH.BRACE)) end
+		end
+
+		if ragdoll.hgStumblePending then continue end
 		if ragdoll:GetVelocity():Length() > TRIP_CATCH.MAX_SPEED then continue end
 		if (org.pain or 0) > TRIP_CATCH.MAX_PAIN then
 			ragdoll.hgTripCatch = nil
@@ -961,6 +1011,11 @@ hook.Add("Think", "HG_EuphoriaTripCatch", function()
 		end
 
 		local cur = CurTime()
+		if ply:HasTrait("pushover") then
+			ply.fakecd = math.max(ply.fakecd or 0, cur + TRIP_CATCH.PUSHOVER_DOWN_TIME)
+			ragdoll.hgTripCatch = nil
+			continue
+		end
 		if (org.stun or 0) <= catch.stunUntil then org.stun = math.min(org.stun or 0, cur) end
 		if (org.lightstun or 0) <= catch.stunUntil then org.lightstun = math.min(org.lightstun or 0, cur) end
 		ply.fakecd = 0

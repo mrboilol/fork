@@ -6,7 +6,7 @@ local internalBleedDefaultComplicationDelay = 120
 --local Organism = hg.organism
 hg.organism.module.blood = {}
 local module = hg.organism.module.blood 
-local hg_infections = ConVarExists("hg_infections") and GetConVar("hg_infections") or CreateConVar("hg_infections",1,FCVAR_ARCHIVE + FCVAR_NOTIFY,"Enable infections system",0,1)
+local hg_infection = ConVarExists("hg_infection") and GetConVar("hg_infection") or CreateConVar("hg_infection",1,FCVAR_ARCHIVE + FCVAR_NOTIFY,"Wounds can cause deadly infections and sepsis",0,1)
 local hg_blood_ground_limit = ConVarExists("hg_blood_ground_limit") and GetConVar("hg_blood_ground_limit") or CreateConVar("hg_blood_ground_limit", 8000, FCVAR_ARCHIVE + FCVAR_REPLICATED, "Maximum persistent ground blood stains", 1, 20000)
 local tranexamicOnsetDelay = 8
 
@@ -351,8 +351,7 @@ local function getWoundHemostasisDelta(org, wound, dt, now, arterial, catastroph
 	local treatment = getHemostaticTreatmentDrive(org)
 	bandaged = wound.bandaged or bandaged
 	local treatedArterialWound = not arterial or bandaged or (tonumber(compressionMul) or 1) > 1
-	local temperature = tonumber(org.temperature) or 36.7
-	local temperatureCoag = math.Clamp((temperature - 27) / 9.7, 0.25, 1)
+	local temperatureCoag = hg.organism.GetColdCoagulation(org)
 	local coag = math.Clamp(tonumber(org.coagulation_multiplier) or 1, 0.15, 2.5) * temperatureCoag
 	local nutrition = math.Clamp(0.75 + (tonumber(org.satiety) or 50) / 200, 0.75, 1.25)
 

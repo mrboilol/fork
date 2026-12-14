@@ -320,7 +320,6 @@ end)
     hg.achievements.CreateAchievementType("veteran", 100, 0, "Finish 100 rounds.", "Veteran", nil, true)
     hg.achievements.CreateAchievementType("meet_wiley", 1, 0, "Meet player with SteamID STEAM_0:0:601135498.", "Meet Wiley", nil, false)
     hg.achievements.CreateAchievementType("meet_lazzy", 1, 0, "Meet player with SteamID STEAM_0:1:458217437.", "Meet Lazzy", nil, false)
-    hg.achievements.CreateAchievementType("slayersword_pickup", 1, 0, "Pick up weapon_hg_slayersword.", "How did you pick it up..", nil, false)
     hg.achievements.CreateAchievementType("whole_team_is_here", 1, 0, "Meet all of Wiley's best friends on the server at the same time.", "Whole team is here!", nil, false)
     hg.achievements.CreateAchievementType("butterfingers", 4, 0, "Lose 4 limbs. Apparently they were optional.", "Nick Vujicic", nil, true)
     hg.achievements.CreateAchievementType("human_bowling", 10, 0, "Knock 10 people down with flying ragdolls.", "Human Bowling", nil, true)
@@ -699,14 +698,6 @@ hook.Add("PlayerInitialSpawn", "hg_meet_wiley_achievement", function(ply)
             end
         end
     end)
-end)
-
-hook.Add("WeaponEquip", "hg_slayersword_pickup_achievement", function(wep, ply)
-    if not IsValid(ply) or not ply:IsPlayer() then return end
-    if not IsValid(wep) then return end
-    if wep:GetClass() ~= "weapon_hg_slayersword" then return end
-
-    hg.achievements.SetPlayerAchievement(ply, "slayersword_pickup", 1)
 end)
 
 hook.Add("HG_RussianRouletteSurvived", "hg_deadlygambling_achievement", function(ply)

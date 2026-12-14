@@ -139,7 +139,6 @@ end
 --end
 
 local bone, name
-local hg_healanims = ConVarExists("hg_healanims") and GetConVar("hg_healanims") or CreateConVar("hg_healanims", 0, FCVAR_REPLICATED + FCVAR_ARCHIVE, "Healing method: 0 = original models + progressive minigames, 1 = Judge animations", 0, 1)
 function SWEP:BoneSet(lookup_name, vec, ang)
 	if IsValid(self:GetOwner()) and not self:GetOwner():IsPlayer() then return end
 	hg.bone.Set(self:GetOwner(), lookup_name, vec, ang)
@@ -734,7 +733,7 @@ if SERVER then
 		if not org then return end
 
 		local owner = self:GetOwner()
-		if ent == hg.GetCurrentCharacter(owner) and not hg_healanims:GetBool() then
+		if ent == hg.GetCurrentCharacter(owner) then
 			self:SetHolding(math.min(self:GetHolding() + 10, 100))
 		end
 		local done = self:Bandage(ent, bone)

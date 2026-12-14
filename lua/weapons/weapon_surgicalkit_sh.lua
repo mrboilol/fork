@@ -4,7 +4,14 @@ SWEP.PrintName = "Surgical Kit"
 SWEP.Instructions = "A surgical bag with a well stocked suture kit, two high tier medicines, a splint and an AED. RMB to apply on others, R to change use mode."
 SWEP.Category = "ZCity Medicine"
 SWEP.Spawnable = true
-SWEP.Color = Color(190, 215, 255)
+SWEP.Color = Color(255, 255, 255)
+SWEP.WorldModel = "models/weapons/sweps/eft/surgicalkit/w_item_meds_survival_kit_pack.mdl"
+SWEP.offsetVec = Vector(13, -1, 0)
+SWEP.offsetAng = Angle(0, 270, 90)
+if CLIENT then
+	SWEP.WepSelectIcon = Material("surv12.png")
+	SWEP.IconOverride = "entities/weapon_eft_surv12.png"
+end
 
 SWEP.modes = 5
 SWEP.modeNames = {
@@ -32,7 +39,6 @@ local MEDICINE_NAMES = {
 	tranexamic = "tranexamic acid",
 }
 
-local hg_healanims = ConVarExists("hg_healanims") and GetConVar("hg_healanims") or CreateConVar("hg_healanims", 0, FCVAR_REPLICATED + FCVAR_ARCHIVE, "Healing method: 0 = original models + progressive minigames, 1 = Judge animations", 0, 1)
 
 function SWEP:ApplyTraumaLoadout()
 	local meds = self.surgicalMeds or {"tranexamic", "mannitol"}
@@ -116,7 +122,7 @@ if SERVER then
 			return hg.Suture.Start(owner, self, ent, 1)
 		end
 
-		if ent == hg.GetCurrentCharacter(owner) and not hg_healanims:GetBool() then
+		if ent == hg.GetCurrentCharacter(owner) then
 			self:SetHolding(math.min(self:GetHolding() + 50, 100))
 			if self:GetHolding() < 100 then return end
 		end

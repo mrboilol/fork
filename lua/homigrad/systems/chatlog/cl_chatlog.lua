@@ -121,9 +121,7 @@ function ChatLog.DirectionPhrase(pos)
 	return far and "in the distance " .. side or side
 end
 
-local function Compile(template)
-	if not template then return end
-
+local function CompileOne(template)
 	local parts = {}
 	local last = 1
 	for startPos, token, endPos in string.gmatch(template, "(){(%w+)}()") do
@@ -136,13 +134,29 @@ local function Compile(template)
 	return parts
 end
 
+local function Compile(templates, prefix)
+	if not templates then return end
+
+	local list = {}
+	for index, template in ipairs(istable(templates) and templates or {templates}) do
+		list[index] = CompileOne(prefix and string.gsub(template, prefix, "") or template)
+	end
+
+	return list
+end
+
+local function Pick(list, index)
+	return list[index or math.random(#list)]
+end
+
 for _, event in ipairs(ChatLog.Events) do
 	event.seenParts = Compile(event.seen)
 	event.heardParts = Compile(event.heard)
 	event.selfParts = Compile(event.self)
 	event.mineParts = Compile(event.mine)
-	event.selfOverheadParts = event.self and Compile((string.gsub(event.self, "^{a} ", "")))
-	event.overheadParts = event.seen and Compile((string.gsub(event.seen, "^{ap?} ", "")))
+	event.locatedParts = Compile(event.located)
+	event.selfOverheadParts = Compile(event.self, "^{a} ")
+	event.overheadParts = Compile(event.seen, "^{ap?} ")
 end
 
 local function TokenValue(token, ctx)
@@ -152,7 +166,10 @@ local function TokenValue(token, ctx)
 	if token == "tp" then return ctx.targetSelf and "your" or ctx.targetName .. "'s", not ctx.targetSelf and ctx.targetColor end
 	if token == "w" then return ctx.weapon end
 	if token == "g" then return ctx.gesture end
+	if token == "part" then return ctx.part end
 	if token == "bone" then return ctx.bone end
+	if token == "organ" then return ctx.organ end
+	if token == "vague" then return ctx.vague or "" end
 	if token == "dir" then return ctx.dir end
 
 	return ""
@@ -375,6 +392,38 @@ hook.Add("HUDPaint", "HGOverheadMessages", function()
 	DrawOverheads()
 end)
 
+local function VictimOrganText(index)
+	local organ = ChatLog.CritOrgans[index]
+	if organ and LocalPlayer():GetNWBool("hg_chipped") then return organ.chipped end
+
+	return table.Random(ChatLog.OrganTornThoughts)
+end
+
+local function IsChipped()
+	return LocalPlayer():GetNWBool("hg_chipped")
+end
+
+local function OrganPart(event, arg)
+	if not event.victimOrgan then return end
+
+	local organ = ChatLog.CritOrgans[arg % ChatLog.ORGAN_DESTROYED_FLAG]
+	if not organ then return "insides" end
+
+	return IsChipped() and organ.part or organ.region
+end
+
+local function BonePart(arg)
+	return (IsChipped() and ChatLog.CritBones[arg] or ChatLog.CritBonesBroad[arg]) or "bones"
+end
+
+local function VaguePrefix(event, arg)
+	if IsChipped() then return "" end
+	if event.victimOrgan then return ChatLog.CritOrgans[arg % ChatLog.ORGAN_DESTROYED_FLAG] and "something vital in " or "" end
+	if event.key == "bonebreak" then return "something hard in " end
+
+	return ""
+end
+
 net.Receive("hg_chatlog_event", function()
 	local event = ChatLog.Events[net.ReadUInt(ChatLog.NET_ID_BITS)]
 	local actor = net.ReadEntity()
@@ -391,7 +440,7 @@ net.Receive("hg_chatlog_event", function()
 	if actor == lply then
 		if event.mineParts then
 			WitnessCues(event, actor, target)
-			AddChatLine(BuildElements(event.mineParts, {targetName = ChatLog.Name(target), targetColor = NameColor(target), bone = ChatLog.CritBones[arg] or "bones"}, textColor), false, true)
+			AddChatLine(BuildElements(Pick(event.mineParts), {targetName = ChatLog.Name(target), targetColor = NameColor(target), bone = BonePart(arg), organ = OrganPart(event, arg), vague = VaguePrefix(event, arg)}, textColor), false, true)
 		end
 
 		return
@@ -400,6 +449,16 @@ net.Receive("hg_chatlog_event", function()
 	local pos = ChatLog.SourcePos(actor, netPos)
 	local seen = ActorPresent(actor) and event.seenParts ~= nil and ChatLog.IsVisible(actor, pos)
 	local targetSelf = target == lply
+	if targetSelf and event.victimOrgan then
+		if arg >= ChatLog.ORGAN_DESTROYED_FLAG then AddChatLine({ChatLog.COLOR_THOUGHT, VictimOrganText(arg - ChatLog.ORGAN_DESTROYED_FLAG)}) end
+
+		return
+	end
+
+	if seen and event.obvious then return end
+
+	local newThoughts = GetConVar("hg_newthoughts")
+	if targetSelf and event.targeted and not (newThoughts and newThoughts:GetBool()) then return end
 	if not seen and not (targetSelf and event.seenParts) and not event.heardParts then return end
 
 	local ctx = {
@@ -410,33 +469,46 @@ net.Receive("hg_chatlog_event", function()
 		targetColor = NameColor(target),
 		weapon = WeaponText(event, extra),
 		gesture = ChatLog.Gestures[arg] or "gestures",
-		bone = ChatLog.CritBones[arg] or "bones",
+		bone = BonePart(arg),
+		organ = OrganPart(event, arg),
+		vague = VaguePrefix(event, arg),
+		part = ChatLog.HitParts[arg],
 	}
 
 	if seen or (targetSelf and event.seenParts) then
 		if seen then WitnessCues(event, actor, target) end
 
 		local selfAct = event.selfParts and IsValid(target) and target == actor
-		AddChatLine(BuildElements(selfAct and event.selfParts or event.seenParts, ctx, textColor), seen, true)
-		if seen and not event.noOverhead then
-			hg.AddOverheadMessage(actor, BuildText(selfAct and event.selfOverheadParts or event.overheadParts, ctx), NameColor(actor), OVERHEAD_LIFE, OVERHEAD_FADE, true)
+		local lines = selfAct and event.selfParts or targetSelf and ctx.part and event.locatedParts or event.seenParts
+		local overheadLines = selfAct and event.selfOverheadParts or event.overheadParts
+		local index = math.random(#lines)
+		AddChatLine(BuildElements(Pick(lines, index), ctx, textColor), seen and not targetSelf, true)
+		local overhead = not event.noOverhead and (selfAct or not (event.targeted or event.interaction))
+		if seen and overhead then
+			hg.AddOverheadMessage(actor, BuildText(Pick(overheadLines, index), ctx), NameColor(actor), OVERHEAD_LIFE, OVERHEAD_FADE, true)
 		end
 		return
 	end
 
 	ctx.dir = ChatLog.DirectionPhrase(pos)
-	AddChatLine(BuildElements(event.heardParts, ctx, HEARD_COLOR), false, true)
+	AddChatLine(BuildElements(Pick(event.heardParts), ctx, HEARD_COLOR), false, true)
 end)
 
+local SAY_VERBS = {"says", "says", "states", "remarks", "speaks", "utters", "babbles"}
+local WHISPER_VERBS = {"whispers", "whispers", "murmurs", "mutters", "breathes"}
+local YELL_VERBS = {"yells", "yells", "shouts", "hollers", "bellows", "barks"}
+local EXCLAIM_VERBS = {"exclaims", "exclaims", "cries", "blurts", "declares"}
+local ASK_VERBS = {"asks", "asks", "inquires", "queries", "wonders aloud"}
+
 local function SayVerb(text, whisper)
-	if whisper then return "whispers" end
+	if whisper then return table.Random(WHISPER_VERBS) end
 
 	local letters = string.gsub(text, "[^%a]", "")
-	if #letters >= MIN_YELL_LETTERS and letters == string.upper(letters) then return "yells" end
-	if string.find(text, "!%s*$") then return "exclaims" end
-	if string.find(text, "%?%s*$") then return "asks" end
+	if #letters >= MIN_YELL_LETTERS and letters == string.upper(letters) then return table.Random(YELL_VERBS) end
+	if string.find(text, "!%s*$") then return table.Random(EXCLAIM_VERBS) end
+	if string.find(text, "%?%s*$") then return table.Random(ASK_VERBS) end
 
-	return "says"
+	return table.Random(SAY_VERBS)
 end
 
 local function VoiceMismatch(ply, name)

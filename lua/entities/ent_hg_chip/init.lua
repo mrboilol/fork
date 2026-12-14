@@ -34,6 +34,8 @@ function ENT:Use(ply)
 end
 
 local function ClearChip(ply)
+	if OverrideSpawn then return end
+
 	ply:SetNWBool("hg_chipped", false)
 end
 

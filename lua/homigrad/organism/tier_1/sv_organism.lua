@@ -275,6 +275,14 @@ hook.Add("Org Clear", "Main", function(org)
 	org.deathStateRemaining = nil
 	org.deathStateKilled = nil
 	org.fatalBrainDeath = nil
+	org.tmpBrainLossBase = nil
+	org.tmpBrainLossClock = nil
+	org.tmpBrainLossDone = nil
+	org.tmpBeatNext = nil
+	org.tmpBeatJitter = nil
+	org.tmpStemClock = nil
+	org.tmpAgonalGap = nil
+	org.tmpApnea = nil
 	org.fatalDamageQueued = nil
 	org.deathCause = nil
 	org.incapReason = nil
@@ -604,7 +612,7 @@ local function send_organism(org, ply, recipientForce, reliable)
 		"bloodph", "bicarb", "hepaticFailure", "hepaticToxin", "septicShock", "acidosis", "alkalosis", "infection", "antibiotics", "wbc", "leukopenia",
 		"simpleMode", "simple", "fever", "paco2", "lactaid", "sepsisSource", "renalFailure", "heatProduction", "shivering", "metabolicDemand",
 		"chronicStrain", "pulseDeficit", "clotBurden", "pulmonaryEmbolism", "streptokinase", "hydration", "hemothoraxL", "hemothoraxR",
-		"citrate", "thiamine", "tranexamic_acid", "naloxone", "fearadd", "goodmood", "hopelessness", "desolation", "resignation", "medical_infection",
+		"citrate", "thiamine", "stimulant", "tranexamic_acid", "naloxone", "fearadd", "goodmood", "hopelessness", "desolation", "resignation", "medical_infection",
 		"brainFog", "cerebralHypoperfusion", "cerebralFlowMul", "rhabdo", "myoglobin", "hyperkalemia", "peritonitis", "gutPerforation", "uremia", "acidContractility", "catecholamineResponse", "thirst", "regeneratehp", "bodyoxygen"
 	}) do
 		sendtable[key] = org[key]
@@ -842,7 +850,7 @@ local function send_bareinfo(org, force, reliable)
 		"bloodph", "bicarb", "hepaticFailure", "hepaticToxin", "septicShock", "acidosis", "alkalosis", "infection", "antibiotics", "wbc", "leukopenia",
 		"simpleMode", "simple", "fever", "paco2", "lactaid", "sepsisSource", "renalFailure", "heatProduction", "shivering", "metabolicDemand",
 		"chronicStrain", "pulseDeficit", "clotBurden", "pulmonaryEmbolism", "streptokinase", "hydration", "hemothoraxL", "hemothoraxR",
-		"citrate", "thiamine", "tranexamic_acid", "naloxone", "fearadd", "goodmood", "hopelessness", "desolation", "resignation", "medical_infection",
+		"citrate", "thiamine", "stimulant", "tranexamic_acid", "naloxone", "fearadd", "goodmood", "hopelessness", "desolation", "resignation", "medical_infection",
 		"brainFog", "cerebralHypoperfusion", "cerebralFlowMul", "rhabdo", "myoglobin", "hyperkalemia", "peritonitis", "gutPerforation", "uremia", "acidContractility", "catecholamineResponse", "thirst", "regeneratehp", "bodyoxygen"
 	}) do
 		sendtable[key] = org[key]
@@ -901,6 +909,37 @@ function hg.organism.IsHitKnockdownImmune(org)
 	return (org.zerlkers or 0) > 0 or (org.adrenaline or 0) >= 3
 end
 
+local BRACE_ANNOUNCE_COOLDOWN = 5
+local BRACE_ANNOUNCE_COLOR = Color(120, 175, 255)
+
+function hg.organism.AnnounceBrace(org, what)
+	local owner = org and org.owner
+	if not IsValid(owner) or not owner:IsPlayer() or not owner:Alive() then return end
+
+	local now = CurTime()
+	if (org.braceAnnounceAt or 0) > now then return end
+	org.braceAnnounceAt = now + BRACE_ANNOUNCE_COOLDOWN
+
+	local stimulants = math.Clamp(org.zerlkers or 0, 0, 1)
+	local adrenaline = math.Clamp((org.adrenaline or 0) / 1.5, 0, 1)
+	local rage = hg.GetAngerShield(org) * hg.PsycheCombat.angerResilience
+	local panic = hg.GetPanicLevel and hg.GetPanicLevel(org) or 0
+
+	local broken = what == "break"
+	local text
+	if stimulants > 0 and stimulants >= adrenaline and stimulants >= rage then
+		text = broken and "Whatever is in your blood numbs the break and keeps you up." or "Whatever is in your blood keeps you on your feet."
+	elseif adrenaline >= rage and adrenaline >= panic then
+		text = broken and "Adrenaline numbs the broken bone and you stay on your feet." or "Adrenaline keeps you on your feet."
+	elseif rage >= panic then
+		text = broken and "Your rage keeps the broken bone from dropping you." or "Your rage keeps you on your feet."
+	else
+		text = broken and "Panic keeps you moving on the broken bone." or "Panic keeps your legs moving."
+	end
+
+	owner:Thought(text, BRACE_ANNOUNCE_COOLDOWN, "hggood_brace", 0, BRACE_ANNOUNCE_COLOR)
+end
+
 function hg.organism.GetZerlkersResistance(org)
 	if not org or (org.zerlkersOverdose or 0) > 0 then return 0 end
 	return math.Clamp(org.zerlkers or 0, 0, 1)
@@ -922,9 +961,7 @@ end
 
 function hg.organism.KillFatalBrainDamage(org, silent)
 	if not org or org.fatalBrainDeath then return false end
-
-	hg.organism.SetDeathCause(org, "fatal brain damage (brain >= " .. hg.organism.BRAIN_DEATH .. " or fatal head hit)")
-	org.fatalBrainDeath = true
+	if org.tmpBrainLossBase and not org.tmpBrainLossDone then return true end
 
 	local owner = org.owner
 	if not silent and IsValid(owner) then
@@ -934,6 +971,23 @@ function hg.organism.KillFatalBrainDamage(org, silent)
 		if bone then pos = char:GetBonePosition(bone) or pos end
 		sound.Play("gore/headshot/headshot" .. math.random(1, 5) .. ".wav", pos, 85, 100, 1)
 	end
+
+	if not org.tmpBrainLossDone and org.alive ~= false and IsValid(owner) and owner:IsPlayer() and owner:Alive() then
+		org.tmpBrainLossBase = {
+			heartbeat = tonumber(org.heartbeat) or 70,
+			bloodPressure = tonumber(org.bloodPressure) or 90,
+			systolic = tonumber(org.systolic) or 120,
+			diastolic = tonumber(org.diastolic) or 80,
+			cardiacOutput = tonumber(org.cardiacOutput) or 1,
+			strokeVolume = tonumber(org.strokeVolume) or 1,
+		}
+		org.tmpBrainLossClock = 0
+		org.needotrub = true
+		return true
+	end
+
+	hg.organism.SetDeathCause(org, "fatal brain damage (brain >= " .. hg.organism.BRAIN_DEATH .. " or fatal head hit)")
+	org.fatalBrainDeath = true
 	org.alive = false
 	org.needotrub = false
 	org.otrub = false
@@ -945,6 +999,100 @@ function hg.organism.KillFatalBrainDamage(org, silent)
 	end
 
 	return true
+end
+
+local function tmpBrainLossSpeed(org, cfg)
+	local tmpBleedK = math.max(
+		math.Clamp((tonumber(org.bleed) or 0) / cfg.heavyBleed, 0, 1),
+		math.Clamp((cfg.bleedBloodStart - (tonumber(org.blood) or 5000)) / (cfg.bleedBloodStart - cfg.bleedBloodFull), 0, 1))
+	local o2 = org.o2
+	local tmpO2Frac = istable(o2) and (tonumber(o2[1]) or 0) / math.max(tonumber(o2.range) or 30, 1) or 1
+	local tmpO2K = math.Clamp((cfg.lowO2Start - tmpO2Frac) / (cfg.lowO2Start - cfg.lowO2Full), 0, 1)
+	return 1 + math.max(tmpBleedK, tmpO2K) * (cfg.stressSpeedMax - 1)
+end
+
+function hg.organism.TmpBrainstemBreath(org, timeValue)
+	local cfg = hg.organism.TMP_BRAINLOSS
+	local tmpState = 0
+	if org.tmpBrainLossBase then
+		tmpState = 2
+	elseif (tonumber(org.brain) or 0) >= cfg.stemPartial and not (hg.organism.IsBrainDamageIgnored and hg.organism.IsBrainDamageIgnored(org)) then
+		org.tmpStemClock = (org.tmpStemClock or 0) + (timeValue or 0) * tmpBrainLossSpeed(org, cfg)
+		local tmpProgress = org.tmpStemClock / cfg.gaspWindow
+		if tmpProgress < 1 then
+			tmpState = 1
+			org.tmpAgonalGap = math.Rand(cfg.gaspGap[1], cfg.gaspGap[2]) * (1 + tmpProgress * cfg.gaspGapStretch)
+			org.respiratoryRate = math.Round(Lerp(tmpProgress, cfg.gaspRateStart, cfg.gaspRateEnd))
+		else
+			tmpState = 2
+		end
+	else
+		org.tmpStemClock = nil
+	end
+
+	if tmpState ~= 1 then org.tmpAgonalGap = nil end
+	org.tmpApnea = tmpState == 2
+	if org.tmpApnea then org.respiratoryRate = 0 end
+	return tmpState
+end
+
+function hg.organism.TmpBrainLossHeart(org, timeValue)
+	local tmpBase = org.tmpBrainLossBase
+	if not tmpBase or org.tmpBrainLossDone or org.alive == false then return end
+
+	local cfg = hg.organism.TMP_BRAINLOSS
+	org.tmpBrainLossClock = (org.tmpBrainLossClock or 0) + (timeValue or 0) * tmpBrainLossSpeed(org, cfg)
+	local tmpClock = org.tmpBrainLossClock
+	local tmpRate = cfg.intrinsicRate
+
+	org.needotrub = true
+	org.consciousness = 0
+	org.heartstop = false
+
+	if tmpClock < cfg.pressureFallTime then
+		local tmpK = tmpClock / cfg.pressureFallTime
+		local tmpFall = (1 - tmpK) ^ cfg.pressureFallExp
+		org.heartbeat = Lerp(tmpK, tmpBase.heartbeat, tmpRate)
+		org.pulse = org.heartbeat * math.min(tmpFall * cfg.palpableK, 1)
+		org.bloodPressure = tmpBase.bloodPressure * tmpFall
+		org.systolic = math.Round(tmpBase.systolic * tmpFall)
+		org.diastolic = math.Round(tmpBase.diastolic * tmpFall)
+		org.cardiacOutput = tmpBase.cardiacOutput * tmpFall
+		org.strokeVolume = tmpBase.strokeVolume * tmpFall
+		org.ecgState = "normal_sinus"
+		return
+	end
+
+	org.pulse = 0
+	org.bloodPressure = 0
+	org.systolic = 0
+	org.diastolic = 0
+	org.cardiacOutput = 0
+	org.strokeVolume = 0
+
+	if tmpClock < cfg.peaEndTime then
+		org.heartbeat = tmpRate
+		org.ecgState = "pea"
+		return
+	end
+
+	local tmpK = (tmpClock - cfg.peaEndTime) / cfg.dyingTime
+	if tmpK < 1 then
+		local now = CurTime()
+		if (org.tmpBeatNext or 0) <= now then
+			org.tmpBeatJitter = math.Rand(1 - cfg.dyingJitter, 1 + cfg.dyingJitter)
+			org.tmpBeatNext = now + 60 / math.max(tmpRate * (1 - tmpK), 5)
+		end
+		org.heartbeat = tmpRate * (1 - tmpK) * (org.tmpBeatJitter or 1)
+		org.ecgState = "pea"
+		return
+	end
+
+	org.heartbeat = 0
+	org.ecgState = "asystole"
+	org.heartstop = true
+	org.tmpBrainLossDone = true
+	hg.organism.KillFatalBrainDamage(org, true)
 end
 
 hg.organism.postMortemCascadeTime = 30
@@ -1259,6 +1407,54 @@ hg.organism.convulsionConfig = {
 	sounds = {"rotten_agony/convulse1.ogg", "rotten_agony/convulse2.ogg"}
 }
 
+hg.organism.seizureBurdenConfig = {
+	max = 4,
+	brainFull = 0.5,
+	bloodStart = 3000,
+	bloodRange = 1000,
+	severityPer = 0.25,
+	durationPer = 18,
+	extendStep = 0.25,
+	damageStart = 1,
+	damageRate = 0.002
+}
+
+function hg.organism.GetSeizureBurden(org, ignoreBrainDamage)
+	local cfg = hg.organism.seizureBurdenConfig
+	local burden = (tonumber(org.seizureStress) or 0)
+		+ math.Clamp(tonumber(org.acidosis) or 0, 0, 1)
+		+ math.Clamp(tonumber(org.hypertensiveEmergency) or 0, 0, 1)
+		+ math.Clamp((cfg.bloodStart - (tonumber(org.blood) or 5000)) / cfg.bloodRange, 0, 1)
+	if not ignoreBrainDamage then
+		local damage = math.max(org.brain or 0, getSeizureLobeDamage(org), org.brainHemorrhage or 0, org.intracranialPressure or 0, (org.brainSwelling or 0) * 0.8)
+		burden = burden + math.Clamp(damage / cfg.brainFull, 0, 1)
+	end
+	return math.min(burden, cfg.max)
+end
+
+function hg.organism.TickSeizureBurden(org, timeValue, ignoreBrainDamage)
+	local cfg = hg.organism.seizureBurdenConfig
+	local previous = org.seizureBurden or 0
+	local burden = math.max(previous, hg.organism.GetSeizureBurden(org, ignoreBrainDamage))
+	org.seizureBurden = burden
+	org.seizureSeverity = math.min((org.seizureSeverity or 0.2) + (burden - previous) * cfg.severityPer, 1)
+
+	local added = burden - (org.seizureTimedBurden or burden)
+	if added >= cfg.extendStep then
+		org.seizureTimedBurden = burden
+		if not org.convulsing then
+			org.seizureEnd = (org.seizureEnd or CurTime()) + added * cfg.durationPer
+			org.seizureFakeCooldownEnd = org.seizureEnd
+		end
+	end
+
+	if ignoreBrainDamage or burden <= cfg.damageStart then return end
+	local mannitolK = math.Clamp((org.mannitol or 0) / 4, 0, 1)
+	local shield = math.Clamp(1 - mannitolK * hg.organism.convulsionConfig.mannitolBrainShield, 0, 1)
+	org.brain = math.min((org.brain or 0) + timeValue * (burden - cfg.damageStart) * cfg.damageRate * shield, 1)
+	org.convulsionLastBrain = org.brain
+end
+
 local function apply_seizure_pose(rag, org)
 	if hg.applySeizurePostureToRagdoll then hg.applySeizurePostureToRagdoll(rag, org) end
 end
@@ -1271,6 +1467,8 @@ local function stop_seizure(owner, org)
 	org.seizureActive = false
 	org.seizureStart = 0
 	org.seizureSeverity = nil
+	org.seizureBurden = 0
+	org.seizureTimedBurden = nil
 	org.seizureEnd = 0
 	org.seizureFakeCooldownEnd = 0
 	org.seizureOtrubAt = nil
@@ -1297,17 +1495,22 @@ local function start_seizure(owner, org)
 	if org.seizureActive or (org.seizureSuppressedUntil or 0) > CurTime() or not IsValid(owner) or not owner:IsPlayer() or not owner:Alive() then return end
 	local time = CurTime()
 	local severity = math.Clamp(math.max(org.brain or 0, getSeizureLobeDamage(org)), 0, 1)
+	local ignoreBrainDamage = hg.organism.IsBrainDamageIgnored and hg.organism.IsBrainDamageIgnored(org)
+	local burdenConfig = hg.organism.seizureBurdenConfig
+	local burden = hg.organism.GetSeizureBurden(org, ignoreBrainDamage)
 	org.seizure = 1
 	org.seizureActive = true
 	org.seizureStart = time
-	org.seizureSeverity = math.max(severity, 0.2)
-	org.seizureEnd = time + seizure_min_duration + (seizure_max_duration - seizure_min_duration) * severity
+	org.seizureBurden = burden
+	org.seizureTimedBurden = burden
+	org.seizureSeverity = math.Clamp(severity + burden * burdenConfig.severityPer, 0.2, 1)
+	org.seizureEnd = time + seizure_min_duration + (seizure_max_duration - seizure_min_duration) * severity + burden * burdenConfig.durationPer
 	org.seizureFakeCooldownEnd = org.seizureEnd
 	org.nextSeizureSpasm = time
 	org.seizureOtrubAt = time + (org.seizureEnd - time) * math.Rand(0.5, 1)
 	org.needfake = true
-	if not (hg.organism.IsBrainDamageIgnored and hg.organism.IsBrainDamageIgnored(org)) then
-		org.brain = math.min((org.brain or 0) + hg.organism.convulsionConfig.seizureBrainDamage, 1)
+	if not ignoreBrainDamage then
+		org.brain = math.min((org.brain or 0) + hg.organism.convulsionConfig.seizureBrainDamage * (1 + burden), 1)
 	end
 	owner.fullsend = true
 	send_organism(org, owner)
@@ -1371,7 +1574,7 @@ function hg.organism.TickConvulsion(owner, org, timeValue, ignoreBrainDamage)
 		return
 	end
 
-	if (risk < cfg.recoveryRisk and (ignoreBrainDamage or (org.brain or 0) < cfg.brainStart)) or time - (org.convulsionStart or time) >= cfg.maxDuration then
+	if (risk < cfg.recoveryRisk and (ignoreBrainDamage or (org.brain or 0) < cfg.brainStart)) or time - (org.convulsionStart or time) >= cfg.maxDuration + (org.seizureBurden or 0) * hg.organism.seizureBurdenConfig.durationPer then
 		stop_seizure(owner, org)
 		return
 	end
@@ -1629,6 +1832,7 @@ hook.Add("Org Think", "Main", function(owner, org, timeValue)
 		runOrganismModule("random_events", 2, owner, org, timeValue)
 	end
 	runOrganismModule("pulse", 2, owner, org, timeValue)
+	hg.organism.TmpBrainLossHeart(org, timeValue)
 	runOrganismModule("concussion", 2, owner, org, timeValue)
 	runOrganismModule("psyche", 2, owner, org, timeValue)
 	runOrganismModule("depression", 2, owner, org, timeValue)
@@ -1771,13 +1975,14 @@ hook.Add("Org Think", "Main", function(owner, org, timeValue)
 	end
 	if org.seizureActive then
 		local time = CurTime()
+		hg.organism.TickSeizureBurden(org, timeValue, ignoreBrainDamage)
 		local previousSeizureEnd = tonumber(org.seizureEnd)
 		local seizureStart = tonumber(org.seizureStart)
 		if not seizureStart or seizureStart != seizureStart or seizureStart <= 0 or seizureStart > time then
 			seizureStart = time
 			org.seizureStart = time
 		end
-		local maximumEnd = org.convulsing and math.huge or seizureStart + seizure_max_duration
+		local maximumEnd = org.convulsing and math.huge or seizureStart + seizure_max_duration + (org.seizureBurden or 0) * hg.organism.seizureBurdenConfig.durationPer
 		local seizureEnd = tonumber(org.seizureEnd)
 		if not seizureEnd or seizureEnd != seizureEnd or seizureEnd <= seizureStart or seizureEnd > maximumEnd then
 			seizureEnd = maximumEnd
@@ -1848,8 +2053,8 @@ hook.Add("Org Think", "Main", function(owner, org, timeValue)
 	end
 	local just_went_uncon = not org.otrub and org.needotrub
 	if org.brain < 0.4 then
-		local naturalHeal = (org.thiamine > 0 and timeValue / 140 or timeValue / 1800) * hg.organism.RecoveryMul(org)
-		org.thiamine = math.Approach(org.thiamine, 0, timeValue / 240)
+		local naturalHeal = (org.thiamine > 0 and timeValue / 140 * (1 + (org.thiamineBoost or 0)) or timeValue / 1800) * hg.organism.RecoveryMul(org)
+		org.thiamine = math.Approach(org.thiamine, 0, timeValue / 240 * (1 + (org.thiamineFast or 0)))
 		if org.liver < 1 then org.liver = math.Approach(org.liver, 0, naturalHeal) end
 		if (org.flank or 0) < 1 then org.flank = math.Approach(org.flank or 0, 0, naturalHeal) end
 		if org.heart < 1 then org.heart = math.Approach(org.heart, 0, naturalHeal) end
@@ -1903,7 +2108,7 @@ hook.Add("Org Think", "Main", function(owner, org, timeValue)
 		org.deathStateKilled = nil
 	end
 
-	if isPly and ((org.brain or 0) >= hg.organism.BRAIN_DEATH or (org.blood or 5000) < 10) and owner:Alive() and not org.deathStateKilled then
+	if isPly and (((org.brain or 0) >= hg.organism.BRAIN_DEATH and not org.tmpBrainLossBase) or (org.blood or 5000) < 10) and owner:Alive() and not org.deathStateKilled then
 		org.deathStateKilled = true
 		hg.organism.SetDeathCause(org, (org.brain or 0) >= hg.organism.BRAIN_DEATH and "brain >= " .. hg.organism.BRAIN_DEATH or "blood < 10")
 		if org.analgesia > 1.5 or org.painkiller > 2.4 then
@@ -2106,7 +2311,7 @@ hook.Add("Org Think", "regenerationnoradrenaline", function(owner, org, timeValu
 	org.shock = math.Approach(org.shock, 0, regen * 10)
 	org.immobilization = math.Approach(org.immobilization, 0, regen * 10)
 	org.disorientation = math.Approach(org.disorientation, 0, regen * 10)
-	org.adrenaline = math.Approach(org.adrenaline, 5, regen * 100)
+	hg.organism.SpendAdrenaline(org, regen * 100, 5)
 	org.analgesia = math.Approach(org.analgesia, 1, regen * 10)
 	if noradrenaline > 2 then
 		local oldBrain = org.brain or 0
@@ -2396,5 +2601,27 @@ hook.Add("OnEntityWaterLevelChanged", "ClearBlood", function(ent, old, new)
 	if new >= 2 then
 		if ent:IsOnFire() then ent:Extinguish() end
 		if hg.WashBloodDecals then hg.WashBloodDecals(ent) end
+	end
+end)
+
+local function rainingOn(character)
+	local sf = StormFox2
+	if not (sf and sf.Loaded and sf.Weather and sf.Wind and sf.Weather.GetCurrent) then return false end
+	local weather = sf.Weather.GetCurrent()
+	if not weather or not (weather.Name == "Rain" or weather.Inherit == "Rain") then return false end
+	return sf.Wind.IsEntityInWind(character) and true or false
+end
+
+timer.Create("irishspring3in1", 1.5, 0, function()
+	if not hg.WashBloodDecals then return end
+	for _, ply in player.Iterator() do
+		if not ply:Alive() then continue end
+		local character = hg.GetCurrentCharacter(ply)
+		if not IsValid(character) then continue end
+		if character:WaterLevel() >= 2 or ply:WaterLevel() >= 2 or bit.band(util.PointContents(character:WorldSpaceCenter()), MASK_WATER) ~= 0 then
+			hg.WashBloodDecals(ply, 1)
+		elseif rainingOn(character) then
+			hg.WashBloodDecals(ply, 0.3)
+		end
 	end
 end)

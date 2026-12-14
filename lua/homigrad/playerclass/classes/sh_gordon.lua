@@ -932,6 +932,7 @@ elseif SERVER then
 
             if hg.organism.IsAsystole and hg.organism.IsAsystole(org) then
                 org.epinephrineResuscitationUntil = CurTime() + 20
+                org.adrenalineStorage = 5
                 org.adrenalineAdd = 4
                 org.defibDeathGrace = CurTime() + 45
                 hevAlert(ply, "No shockable rhythm. Epinephrine injected. Auto-pulse compressions continuing.", "aed_hev_done", "hl1/fvox/adrenaline_shot.wav")
@@ -953,6 +954,7 @@ elseif SERVER then
             org.defibDeathGrace = CurTime() + 45
             org.aedResuscitationUntil = CurTime() + 15
             org.epinephrineResuscitationUntil = CurTime() + 15
+            org.adrenalineStorage = 5
             org.adrenalineAdd = 4
 
             if hg.organism.RestoreSupportedOxygen then

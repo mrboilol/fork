@@ -6,3 +6,4 @@ SWEP.Instructions = "A 500 mL saline IV. Hold primary fire to infuse yourself or
 SWEP.Category = "ZCity Medicine"
 SWEP.Spawnable = true
 SWEP.SpawnWithSaline = true
+SWEP.WorldModel = "models/zcity/medical/iv_saline.mdl"

@@ -32,8 +32,7 @@ MODE.DefaultWeaponPool = {
     "weapon_hg_tonfa",
     "weapon_hg_stunstick",
     "weapon_hg_bottlebroken",
-    "weapon_hg_spear_knife",
-    "weapon_hg_slayersword"
+    "weapon_hg_spear_knife"
 }
 
 MODE.FinalWeaponDefault = "weapon_brawl_revolver357"

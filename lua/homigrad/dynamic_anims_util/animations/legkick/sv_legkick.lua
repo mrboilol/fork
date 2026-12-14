@@ -15,10 +15,10 @@ local DROP_KICK_PLAYER_PUSH = 300
 local DROP_KICK_FAKE_CHANCE = 1
 local DROP_KICK_MISS = {RANGE = 96, WIDTH = 40, HEIGHT = 72, STAGGER = 0.6}
 local DROP_KICK_RAGDOLL_COOLDOWN = 1.5
-local KICK_STAMINA_COST = 10
-local CROUCH_KICK_STAMINA_COST = 20
-local DROP_KICK_STAMINA_COST = 35
-local CURBSTOMP_STAMINA_COST = 12
+local KICK_STAMINA_COST = 13
+local CROUCH_KICK_STAMINA_COST = 25
+local DROP_KICK_STAMINA_COST = 44
+local CURBSTOMP_STAMINA_COST = 16
 local LEG_KICK_TRACE_RANGE = 28
 local LEG_KICK_TRACE_SIZE = Vector(5, 5, 5)
 local LEG_KICK_SEGMENT_SIZE = Vector(6, 6, 6)
@@ -348,6 +348,51 @@ local function findCurbEdge(headPos)
     end
 end
 
+local STOMP_ABDOMEN_BONES = {
+    ["ValveBiped.Bip01_Pelvis"] = "gut",
+    ["ValveBiped.Bip01_Spine"] = "gut",
+    ["ValveBiped.Bip01_Spine1"] = "side",
+}
+local STOMP_ORGAN_RADIUS = 16
+local STOMP_ORGAN_DESTROY_CHANCE = 0.45
+local STOMP_ORGAN_DESTROY_POWER = 0.85
+
+local function applyStompOrganDamage(attacker, ent, inflictor, footPos, power)
+    local victim = hg.RagdollOwner(ent) or ent
+    local org = victim.organism
+    if not org or not org.alive then return end
+
+    local region
+    local closest = STOMP_ORGAN_RADIUS * STOMP_ORGAN_RADIUS
+    for boneName, boneRegion in pairs(STOMP_ABDOMEN_BONES) do
+        local bone = ent:LookupBone(boneName)
+        local matrix = bone and ent:GetBoneMatrix(bone)
+        if not matrix then continue end
+        local dist = matrix:GetTranslation():DistToSqr(footPos)
+        if dist < closest then
+            closest = dist
+            region = boneRegion
+        end
+    end
+    if not region then return end
+
+    local dmgInfo = DamageInfo()
+    dmgInfo:SetAttacker(attacker)
+    dmgInfo:SetInflictor(inflictor)
+    dmgInfo:SetDamage(25 * power)
+    dmgInfo:SetDamageType(DMG_CLUB)
+    dmgInfo:SetDamagePosition(footPos)
+
+    if region == "gut" then
+        hg.organism.input_list.gut(org, 0, math.Rand(0.45, 0.7) * power, dmgInfo)
+        return
+    end
+
+    local organ = math.random(2) == 1 and "liver" or "flank"
+    local destroys = power >= STOMP_ORGAN_DESTROY_POWER and math.Rand(0, 1) < STOMP_ORGAN_DESTROY_CHANCE
+    hg.organism.input_list[organ](org, 0, destroys and 2.5 or math.Rand(0.6, 0.9) * power, dmgInfo)
+end
+
 local function tryCurbStompJaw(attacker, ent, inflictor, kickDir)
     local input = hg.organism and hg.organism.input_list and hg.organism.input_list.jaw
     if not input then return end
@@ -377,7 +422,7 @@ local function tryCurbStompJaw(attacker, ent, inflictor, kickDir)
     org.shock = math.min((org.shock or 0) + 25, 95)
     if hg.organism.AddInstantPain then hg.organism.AddInstantPain(org, 25, "head") end
 
-    for _ = 1, math.random(4, 6) do
+    for _ = 1, math.random(1, 2) do
         local normal = (sprayDir + VectorRand(-0.8, 0.8)):GetNormalized()
         local effect = EffectData()
         effect:SetOrigin(headPos)
@@ -390,7 +435,7 @@ local function tryCurbStompJaw(attacker, ent, inflictor, kickDir)
         net.WriteVector(headPos)
         net.WriteVector(normal * math.Rand(0.2, 0.45))
         net.WriteFloat(math.Rand(5, 9))
-        net.WriteInt(math.random(5, 8), 8)
+        net.WriteInt(math.random(3, 5), 8)
         net.SendPVS(headPos)
     end
 
@@ -666,6 +711,9 @@ function PLAYER:LegAttack()
 
                     if stompHeadHit then
                         tryCurbStompJaw(self, ent, inflictor, normal)
+                    elseif isCurbstomp and (ent:IsPlayer() or ent:IsRagdoll()) then
+                        local power = math.Clamp(dmg / (22 * CURBSTOMP_DAMAGE_MUL), 0, 1)
+                        applyStompOrganDamage(self, ent, inflictor, footPos or tr.HitPos, power)
                     end
 
                     if isCurbstomp then

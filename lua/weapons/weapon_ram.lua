@@ -69,7 +69,8 @@
 
     SWEP.AttackPos = Vector(0,0,0)
 
-    SWEP.CantClash = true 
+    SWEP.DoorDamage = 280
+    SWEP.CantClash = true
     SWEP.BlockTier = 4
     SWEP.BlockMaterial = "metal"
     SWEP.BlockSound = {"physics/metal/metal_solid_impact_hard1.wav", 68, {95, 102}}
@@ -86,9 +87,7 @@
     end
 
     function SWEP:PrimaryAttackAdd(ent,trace)
-        if hgIsDoor(ent) and math.random(5) > 3 then
-            hgBlastThatDoor(ent,self:GetOwner():GetAimVector() * 50 + self:GetOwner():GetVelocity())
-        end
+        self:DamageDoorHit(ent)
 
         local phys = ent:GetPhysicsObjectNum(trace.PhysicsBone)
 

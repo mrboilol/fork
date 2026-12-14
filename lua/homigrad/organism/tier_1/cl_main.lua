@@ -606,7 +606,7 @@ hook.Add("Post Post Pre Post Processing", "organism-effects", function()
 
 	if organism.owner == LocalPlayer() then
 		if new_organism.otrub and !old then
-			PlayLocalImpactSound("harmsting.ogg", 1)
+			if not (hg.SuddenBlackoutActive and hg.SuddenBlackoutActive()) then PlayLocalImpactSound("harmsting.ogg", 1) end
 			hook.Run("HG_OnOtrub", new_organism.owner)
 		end
 		
@@ -1073,22 +1073,37 @@ local function getHeartbeatLift(org, index)
 	return math.sin(phase / 0.32 * math.pi) * 2 - 1
 end
 
-local hg_supercheapblood = ConVarExists("hg_supercheapblood") and GetConVar("hg_supercheapblood") or CreateClientConVar("hg_supercheapblood", 0, true, false, "0 = advanced blood, 1 = cheapest old Z-City blood, 2 = ZCici blood (1 and 2 turn AdvancedBlood off)", 0, 2)
+local hg_supercheapblood = ConVarExists("hg_supercheapblood") and GetConVar("hg_supercheapblood") or CreateClientConVar("hg_supercheapblood", 0, true, true, "0 = advanced blood, 1 = cheapest old Z-City blood, 2 = ZCici blood (1 and 2 turn AdvancedBlood off)", 0, 2)
 
-local function emitCheapBleeding(ent, org, pos, ang, visualRate, interval, artery)
-	local volume = math.min(visualRate * interval, 8)
-	local vel
-	local size
-	if artery then
+local defaultArteryBore = 0.35
+
+local function getWoundBore(wound)
+	return math.Clamp(tonumber(wound.bore) or defaultArteryBore, 0, 1)
+end
+
+local function emitCheapBleeding(ent, org, pos, ang, visualRate, interval, kind, bore)
+	local volume = math.min(visualRate * interval, 12)
+	bore = bore or 0
+	local vel, size
+	local artery = kind ~= nil
+	if kind == "jet" then
 		local _, pressureDrive = getBleedPressureDrive(org)
-		vel = getBleedDirection(ang) * math.Clamp(40 + math.sqrt(visualRate) * 18, 40, 200) * math.min(pressureDrive, 1.1) + VectorRand(-10, 10)
-		size = math.Clamp(0.45 + math.sqrt(visualRate) * 0.22, 0.45, 3) * arterySizeMul
+		local push = math.Clamp(45 + math.sqrt(visualRate) * 20, 45, 230) * Lerp(bore, 1.3, 0.4) * math.min(pressureDrive, 1.1)
+		vel = getBleedDirection(ang) * push + bleedDown * bore * 45 + VectorRand(-8, 8) * (0.5 + bore)
+		size = math.Clamp((0.5 + math.sqrt(visualRate) * 0.24) * Lerp(bore, 0.7, 1.9), 0.45, 6) * arterySizeMul
+	elseif kind == "pour" then
+		local _, pressureDrive = getBleedPressureDrive(org)
+		vel = getBleedDirection(ang) * math.Rand(8, 20) * Lerp(bore, 1, 0.5) * math.min(pressureDrive, 1.1) + bleedDown * math.Rand(30, 60) + VectorRand(-5, 5)
+		size = math.Clamp((0.6 + math.sqrt(visualRate) * 0.28) * Lerp(bore, 0.9, 1.9), 0.6, 7) * arterySizeMul
 	else
 		vel = VectorRand(-15, 15)
-		size = math.Clamp(0.35 + math.sqrt(visualRate) * 0.18, 0.35, 2) * 1.5
+		size = math.Clamp((0.35 + math.sqrt(visualRate) * 0.2) * Lerp(bore, 1, 1.6), 0.35, 4.5) * 1.5
 	end
-	local part = hg.addBloodPart(pos, vel, nil, size, size, artery, nil, ent, volume < 0.25)
-	if part then part.volume = volume end
+	local part = hg.addBloodPart(pos, vel, nil, size, size, artery, nil, ent, not artery and volume < 0.25)
+	if part then
+		part.volume = volume
+		part.pour = kind == "pour" or nil
+	end
 end
 
 local function emitJugularBleeding(ent, wound, pos, ang, visualRate, interval)
@@ -1134,7 +1149,34 @@ local function emitOrdinaryBleeding(ent, org, wound, pos, ang, visualRate, inter
 	end
 end
 
+local function emitPouringBleeding(ent, org, wound, index, pos, ang, water, visualRate, interval, forceMul)
+	if water then
+		hg.addBloodPart2(pos, VectorRand(-5, 5), nil, nil, nil, nil, true, ent)
+		return true
+	end
+
+	local compression = math.Clamp(tonumber((org.arterialWoundPressureMultipliers or {})[index]) or 1, 0, 1)
+	local _, pressureDrive = getBleedPressureDrive(org)
+	local bore = getWoundBore(wound)
+	local flow = math.min(pressureDrive, 1.1) * compression * (forceMul or 1) * Lerp(bore, 1, 0.6)
+	local volume = math.min(visualRate * interval, 12)
+	local count = math.Clamp(math.ceil(volume / Lerp(bore, 1.5, 3)), 1, 4)
+	local dropVolume = volume / count
+	local size = math.Clamp((0.5 + math.sqrt(visualRate) * 0.24) * Lerp(bore, 0.85, 1.8), 0.5, 6) * arterySizeMul * 1.3
+	local outward = getBleedDirection(ang)
+	for _ = 1, count do
+		local vel = outward * math.Rand(8, 22) * flow + bleedDown * math.Rand(40, 80) + VectorRand(-6, 6) * (0.6 + bore * 0.6)
+		local part = hg.addBloodPart(pos + VectorRand(-0.4, 0.4) * (1 + bore), vel, nil, size, size, true, nil, ent, false)
+		if part then
+			part.volume = dropVolume
+			part.pour = true
+		end
+	end
+	return false
+end
+
 local function emitArterialBleeding(ent, org, wound, index, pos, ang, boneAng, water, visualRate, interval, forceMul)
+	if wound.pour then return emitPouringBleeding(ent, org, wound, index, pos, ang, water, visualRate, interval, forceMul) end
 	local compression = math.Clamp(tonumber((org.arterialWoundPressureMultipliers or {})[index]) or 1, 0, 1)
 	if water then
 		for _ = 1, math.max(math.ceil(arteryBurstCount * compression), 1) do
@@ -1166,7 +1208,10 @@ local function emitArterialBleeding(ent, org, wound, index, pos, ang, boneAng, w
 		sprayDir = -sprayAng:Forward()
 	end
 	local reach = wound[7] == "aorta" and 1.05 or (wound[7] == "arteria" and 1.03 or 1)
-	local pouring = (ent:EntIndex() * 17 + index * 7) % 5 < 2
+	local bore = getWoundBore(wound)
+	local pouring = bore > 0.65 or (ent:EntIndex() * 17 + index * 7) % 5 < 2
+	count = math.max(math.ceil(count * Lerp(bore, 1, 0.5)), 1)
+	volume = math.min(visualRate * interval / count, 12)
 	local phase = time + ent:EntIndex() * 0.37 + index * 0.7
 	local sprayAng = sprayDir:Angle()
 	local flowWave = 0.85 + (math.abs(math.sin(phase * 2) + math.cos(phase * (5 + index * 2))
@@ -1174,6 +1219,7 @@ local function emitArterialBleeding(ent, org, wound, index, pos, ang, boneAng, w
 	local sway = jetK * pressureDrive * arteryStreamFlow * (forceMul or 1)
 	local streamSpeed = math.Clamp((isvector(localDir) and localDir:Length() or 100) * 3.3, 120, 390)
 		* reach * jetReach * compression * arteryStreamFlow * flowWave * jetK * (forceMul or 1) * Lerp(beat, 0.25, 1.2)
+		* Lerp(bore, 1.25, 0.5)
 	local velocity = sprayDir * streamSpeed
 		+ vector_up * streamSpeed * arteryStreamLift * lift
 		+ sprayAng:Right() * (pouring and 30 or 25) * sway * math.sin(phase * 2) * math.cos(phase * 4)
@@ -1181,14 +1227,17 @@ local function emitArterialBleeding(ent, org, wound, index, pos, ang, boneAng, w
 
 	for _ = 1, count do
 		local dropVolume = volume
-		local size = math.Clamp(0.45 + math.sqrt(visualRate) * 0.22, 0.45, 3) * arterySizeMul * 1.2
-		local spread = (pouring and 4 + sizeK * 8 or 1 + sizeK) * pressureDrive * arteryStreamFlow * 0.5
+		local size = math.Clamp((0.45 + math.sqrt(visualRate) * 0.22) * Lerp(bore, 0.7, 1.9), 0.45, 6) * arterySizeMul * 1.2
+		local spread = (pouring and 4 + sizeK * 8 or 1 + sizeK) * pressureDrive * arteryStreamFlow * 0.5 * (0.7 + bore * 0.6)
 		local vel = velocity * math.Rand(pouring and 0.85 or 0.95, pouring and 1.05 or 1.02)
 			+ VectorRand(-spread, spread)
 		vel = vel + bleedDown * math.Rand(15, 35) * (1 - math.min(jetK * pressureDrive, 1))
-		if pouring and pressureDrive > 0.05 then vel = vel + bleedDown * math.Rand(15, 35) * arteryStreamFlow end
-		local part = hg.addBloodPart(pos, vel, nil, size, size, true, nil, ent, dropVolume < 0.25)
-		if part then part.volume = dropVolume end
+		if pouring and pressureDrive > 0.05 then vel = vel + bleedDown * math.Rand(15, 35) * arteryStreamFlow * (1 + bore) end
+		local part = hg.addBloodPart(pos, vel, nil, size, size, true, nil, ent, dropVolume < 0.25 and bore < 0.5)
+		if part then
+			part.volume = dropVolume
+			part.pour = pouring or nil
+		end
 	end
 	return false
 end
@@ -1461,7 +1510,7 @@ hook.Add("Player-Ragdoll think", "organism-think-client-blood", function(ply, en
 							if hg_supercheapblood:GetInt() == 1 then interval = math.max(interval, 0.15) end
 							if not (hg.BandageAbsorbBlood and hg.BandageAbsorbBlood(ent, bone, visualRate * interval)) then
 								if hg_supercheapblood:GetInt() == 1 then
-									emitCheapBleeding(ent, org, pos, ang, visualRate, interval, false)
+									emitCheapBleeding(ent, org, pos, ang, visualRate, interval, nil, getWoundSizeK(wound, 18))
 								else
 									emitOrdinaryBleeding(ent, org, wound, pos, ang, visualRate, interval)
 								end
@@ -1497,16 +1546,23 @@ hook.Add("Player-Ragdoll think", "organism-think-client-blood", function(ply, en
 						local water = bit.band(util.PointContents(pos), CONTENTS_WATER) == CONTENTS_WATER
 						local interval = math.Clamp(0.25 / math.Clamp(org.pulse or 70, 1, 15),
 							1 / math.max(hg_blood_fps:GetInt(), 1), 0.12)
+						local cheapBlood = hg_supercheapblood:GetInt() == 1
+						local bore = getWoundBore(wound)
+						if cheapBlood and wound.pour then
+							interval = math.max(interval, Lerp(bore, 0.1, 0.16))
+						elseif cheapBlood then
+							interval = math.max(interval, Lerp(bore, 0, 0.1))
+						end
 						if not water and hg.BandageAbsorbBlood and hg.BandageAbsorbBlood(ent, bone, visualRate * interval) then
 							wound.nextVisualBleed = time + interval
 							continue
 						end
-						if hg_supercheapblood:GetInt() == 1 then
+						if cheapBlood then
 							if water then
 								hg.addBloodPart2(pos, VectorRand(-5, 5), nil, nil, nil, nil, true, ent)
 								wound.nextVisualBleed = time + 2
 							else
-								emitCheapBleeding(ent, org, pos, ang, visualRate, interval, true)
+								emitCheapBleeding(ent, org, pos, ang, visualRate, interval, wound.pour and "pour" or "jet", bore)
 								wound.nextVisualBleed = time + interval
 							end
 							continue
@@ -1769,7 +1825,13 @@ hook.Add("ShutDown", "hg_exhausted_sound_shutdown", StopExhaustedSound)
 net.Receive("headtrauma_concussion_update", function()
 	local severity = net.ReadFloat()
 	local concussionLevel = net.ReadFloat()
+	local freshImpact = net.ReadFloat()
 	if not lply or not lply:Alive() then return end
+
+	if freshImpact > 0 and not (lply.organism and lply.organism.otrub) then
+		if hg.PlayHeadImpactSound then hg.PlayHeadImpactSound(math.Clamp(freshImpact / 2, 0.2, 1)) end
+		if freshImpact >= 1.5 and hg.PlayConcussionSound then hg.PlayConcussionSound(1) end
+	end
 
 	local flashAlpha = math.Clamp(severity * 32, 18, 180)
 	if flashAlpha > 1 then

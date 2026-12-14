@@ -273,6 +273,21 @@ local function IsShockTarget(ent, target)
 	local entTarget = GetDefibTarget(ent)
 	return entTarget == target
 end
+--do not remove this or else the whole world will end
+
+local function PickupDroppedDefib(ply, ent)
+	if not SERVER or not IsValid(ply) or not ply:IsPlayer() or not IsValid(ent) then return end
+	if ply:HasWeapon("weapon_defibrillator") then return end
+
+	local forcePickup = ply.force_pickup
+	ply.force_pickup = true
+	local wep = ply:Give("weapon_defibrillator")
+	ply.force_pickup = forcePickup
+
+	if not IsValid(wep) then return end
+	wep:SetNWInt("DefibUses", ent.DefibUses or 1)
+	ent:Remove()
+end
 
 local function DropDefib(defib, target, uses, snd)
 	if not IsValid(defib) then return end
@@ -305,11 +320,7 @@ local function DropDefib(defib, target, uses, snd)
 			pickup.IsDroppedDefib = true
 			pickup.DefibUses = uses
 			pickup.Use = function(ent, activator)
-				if not IsValid(activator) or not activator:IsPlayer() then return end
-
-				local wep = activator:Give("weapon_defibrillator")
-				if IsValid(wep) then wep:SetNWInt("DefibUses", ent.DefibUses or 1) end
-				ent:Remove()
+				PickupDroppedDefib(activator, ent)
 			end
 		end
 	end
@@ -322,9 +333,7 @@ if SERVER then
 	hook.Add("PlayerUse", "DefibrillatorPickupUse", function(ply, ent)
 		if not IsValid(ent) or not ent.IsDroppedDefib then return end
 
-		local wep = ply:Give("weapon_defibrillator")
-		if IsValid(wep) then wep:SetNWInt("DefibUses", ent.DefibUses or 1) end
-		ent:Remove()
+		PickupDroppedDefib(ply, ent)
 		return false
 	end)
 end
@@ -408,6 +417,9 @@ local function ApplyAEDShock(org, accidental)
 	end
 
 	if hg.SimpleHealth and hg.SimpleHealth.OnAEDShock then hg.SimpleHealth.OnAEDShock(org) end
+
+	local simple = hg.SimpleHealth and hg.SimpleHealth.GetState and hg.SimpleHealth.GetState(org)
+	if not simple and org.fibrillation and hg.organism.IsFibrillationCauseActive(org) then return end
 
 	org.fibrillation = false
 	org.ventricularTachycardia = nil

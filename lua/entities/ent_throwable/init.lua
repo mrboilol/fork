@@ -186,22 +186,17 @@ local function FindAnchorBone(ent, hitPos, trace, hitObject)
 	return bestBone, ent:GetBoneName(bestBone), bestPhysBone, bestMatrix
 end
 
-local function GetEmbeddedTransform(ent, hitPos, hitNormal, direction, depth)
+local function GetEmbeddedTransform(ent, hitPos, direction, depth)
 	local ang = ent:GetAngles()
 	local tipOffset = ent.BodyStickPoint
 	depth = math.max(depth or 0, 0)
 
-	local inward = isvector(hitNormal) and -hitNormal:GetNormalized() or direction
-	if not isvector(inward) or inward:LengthSqr() < 0.01 then inward = ang:Forward() end
 	if isvector(direction) and direction:LengthSqr() > 0.01 then
 		direction = direction:GetNormalized()
-		if direction:Dot(inward) > 0.5 then inward = (inward + direction):GetNormalized() end
-		-- Lodged visuals must use the impact direction instead of their last
-		-- physics-spin angle. Individual models can opt out when needed.
 		if ent.BodyStickAlignToImpact ~= false then ang = direction:Angle() end
 	end
 
-	local pos = hitPos + inward * depth
+	local pos = hitPos + ang:Forward() * depth
 	if isvector(tipOffset) then
 		-- Models with a verified tip can place that tip at the impact point.
 		local rotatedTip = LocalToWorld(tipOffset * ent:GetModelScale(), angle_zero, vector_origin, ang)
@@ -471,7 +466,7 @@ function ENT:PhysicsCollide(data, phys)
 		local anchorPos = anchorMatrix:GetTranslation()
 		local anchorAng = anchorMatrix:GetAngles()
 		local embedDepth = self.BodyStickDepth or self.uglublenie or 5
-		local projectilePos, projectileAng = GetEmbeddedTransform(self, hitPos, hitNormal, hitDirection, embedDepth)
+		local projectilePos, projectileAng = GetEmbeddedTransform(self, hitPos, hitDirection, embedDepth)
 		local lpos, lang = WorldToLocal(projectilePos, projectileAng, anchorPos, anchorAng)
 		lodgedEntry = {
 			PhysBoneID = anchorPhysBone,

@@ -204,10 +204,10 @@ function SWEP:CanChargeAttack()
     return true
 end
 
+SWEP.DoorDamage = 110
+
 function SWEP:PrimaryAttackAdd(ent)
-    if hgIsDoor(ent) and math.random(7) > 3 then
-        hgBlastThatDoor(ent,self:GetOwner():GetAimVector() * 50 + self:GetOwner():GetVelocity())
-    end
+    self:DamageDoorHit(ent)
 end
 
 SWEP.ChargeDismemberChance = 0.45

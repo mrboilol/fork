@@ -8,11 +8,11 @@ SWEP.Primary.Wait = 1
 SWEP.Primary.Next = 0
 SWEP.HoldType = "normal"
 SWEP.ViewModel = ""
-SWEP.WorldModel = "models/weapons/tfa_ins2/upgrades/phy_optic_eotech.mdl"
-SWEP.Model = "models/weapons/w_models/w_jyringe_proj.mdl"
+SWEP.WorldModel = "models/zcity/medical/syringe_small.mdl"
+SWEP.Model = "models/zcity/medical/syringe_small.mdl"
 if CLIENT then
-	SWEP.WepSelectIcon = Material("vgui/icons/ico_nalaxone.png")
-	SWEP.IconOverride = "vgui/icons/ico_nalaxone.png"
+	SWEP.WepSelectIcon = Material("naloxones.png")
+	SWEP.IconOverride = "entities/weapon_naloxone_syringe.png"
 	SWEP.BounceWeaponIcon = false
 end
 SWEP.AutoSwitchTo = false
@@ -20,8 +20,8 @@ SWEP.AutoSwitchFrom = false
 SWEP.Slot = 3
 SWEP.SlotPos = 1
 SWEP.WorkWithFake = true
-SWEP.offsetVec = Vector(5, -1.5, -2.5)
-SWEP.offsetAng = Angle(90, 00, -90)
+SWEP.offsetVec = Vector(4.3, -1, -1)
+SWEP.offsetAng = Angle(0, 0, -90)
 SWEP.modeNames = {
 	[1] = "naloxone"
 }
@@ -47,7 +47,6 @@ SWEP.modeValuesdef = {
 	[1] = 1,
 }
 
-local hg_healanims = ConVarExists("hg_healanims") and GetConVar("hg_healanims") or CreateConVar("hg_healanims", 0, FCVAR_REPLICATED + FCVAR_ARCHIVE, "Healing method: 0 = original models + progressive minigames, 1 = Judge animations", 0, 1)
 
 function SWEP:Think()
 	if hg.SWEPEditor_Apply then hg.SWEPEditor_Apply(self) end
@@ -258,7 +257,7 @@ if SERVER then
 		if not org then return end
 
 		local owner = self:GetOwner()
-		if ent == hg.GetCurrentCharacter(owner) and not hg_healanims:GetBool() then
+		if ent == hg.GetCurrentCharacter(owner) then
 			self:SetHolding(math.min(self:GetHolding() + 4, 100))
 
 			if self:GetHolding() < 100 then return end

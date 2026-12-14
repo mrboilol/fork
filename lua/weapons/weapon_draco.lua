@@ -74,7 +74,11 @@ function SlipWeapon(self, bullet)
 			timer.Simple(0.05,function()
 				owner:DropWeapon(self, nil, force)
 				self:SetPos(pos)
-				owner:SelectWeapon("weapon_hands_sh")
+				local hands = hg.GetHandsWeapon and hg.GetHandsWeapon(owner)
+				if IsValid(hands) then
+					owner:SelectWeapon(hands:GetClass())
+					owner:SetActiveWeapon(hands)
+				end
 				//owner:ChatPrint("Your hand hurts really bad.")
 				if owner.organism then
 					//owner.organism.pain = owner.organism.pain + 20

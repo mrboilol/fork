@@ -1,7 +1,5 @@
 if SERVER then AddCSLuaFile() end
 
-local hg_healanims = ConVarExists("hg_healanims") and GetConVar("hg_healanims") or CreateConVar("hg_healanims", 0, FCVAR_REPLICATED + FCVAR_ARCHIVE, "Healing method: 0 = original models + progressive minigames, 1 = Judge animations", 0, 1)
-
 local MEDKIT_TYPES = {
     basic = {
         PrintName = "Basic Medkit",
@@ -207,7 +205,7 @@ local function applyMedkitMode(wep, ent, mode)
     local owner = wep:GetOwner()
     local entOwner = IsValid(owner.FakeRagdoll) and owner.FakeRagdoll or owner
     if typeName == "painkiller" then
-        org.analgesiaAdd = math.min((org.analgesiaAdd or 0) + amount * 0.3, 4)
+        org.painkiller = math.min((org.painkiller or 0) + amount * 0.4, 6)
         wep.modeValues[modeIndex] = 0
         entOwner:EmitSound("snd_jack_hmcd_pillsuse.ogg", 60, math.random(95, 105))
         return true
@@ -249,7 +247,7 @@ local function useMedkit(wep, ent, mode, bone)
         end
     elseif typeName == "tourniquet" then
         local selfTreatment = hg.GetCurrentCharacter(ent) == hg.GetCurrentCharacter(owner)
-        if selfTreatment and not hg_healanims:GetBool() then
+        if selfTreatment then
             wep:SetHolding(math.min(wep:GetHolding() + 10, 100))
             if wep:GetHolding() < 100 then return end
         end

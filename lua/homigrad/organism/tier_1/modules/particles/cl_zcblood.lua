@@ -3,7 +3,7 @@ ZCBlood = ZCBlood or {}
 local util_TraceLine = util.TraceLine
 local table_remove = table.remove
 
-local hg_supercheapblood = ConVarExists("hg_supercheapblood") and GetConVar("hg_supercheapblood") or CreateClientConVar("hg_supercheapblood", 0, true, false, "0 = advanced blood, 1 = cheapest old Z-City blood, 2 = ZCici blood (1 and 2 turn AdvancedBlood off)", 0, 2)
+local hg_supercheapblood = ConVarExists("hg_supercheapblood") and GetConVar("hg_supercheapblood") or CreateClientConVar("hg_supercheapblood", 0, true, true, "0 = advanced blood, 1 = cheapest old Z-City blood, 2 = ZCici blood (1 and 2 turn AdvancedBlood off)", 0, 2)
 
 local function isActive()
 	return hg_supercheapblood:GetInt() == 2
@@ -16,7 +16,7 @@ end
 local dropFit = {0.1289, 0.1875, 0.1836, 0.2305, nil, 0.1289, 0.3203, 0.1406, 0.1211, 0.1016, 0.1875}
 local arterialDropFit = {[12] = 0.1992, [13] = 0.2773}
 local dropTierScale = 0.07
-local arterialDropScale = 1.35
+local arterialDropScale = 0.9
 
 local function scaleDrop(name, tier, fit)
 	Material("zcblood/drops/" .. name .. "_" .. tier):SetFloat("$decalscale", tier * dropTierScale * fit)
@@ -44,10 +44,13 @@ local landings = {}
 local stainCell = 32
 local stainCap = 4000
 local stains, stainCount = {}, 0
+local floorStains = {}
 
-local function addStain(pos, artery)
-	if stainCount >= stainCap then stains, stainCount = {}, 0 end
+local stainDefaultSize = 4
+local stainCoverShare = 0.15
 
+local function insertStain(stain)
+	local pos = stain.pos
 	local key = math.floor(pos.x / stainCell) .. " " .. math.floor(pos.y / stainCell)
 	local list = stains[key]
 	if not list then
@@ -55,13 +58,138 @@ local function addStain(pos, artery)
 		stains[key] = list
 	end
 
-	list[#list + 1] = {pos = pos, artery = artery and true or false}
+	list[#list + 1] = stain
 	stainCount = stainCount + 1
 end
 
-function ZCBlood.AddStain(pos, normal, artery)
-	if normal.z > landFloorZ then addStain(pos, artery) end
+local function addStain(pos, artery, size)
+	if stainCount >= stainCap then
+		stains, stainCount = {}, 0
+		for _, kept in ipairs(floorStains) do
+			if not kept.gone and not kept.fadeAt then insertStain(kept) end
+		end
+	end
+
+	local stain = {pos = pos, artery = artery and true or false, size = size or stainDefaultSize, hits = 1}
+	insertStain(stain)
+	return stain
 end
+
+function ZCBlood.AddStain(pos, normal, artery, size)
+	if normal.z > landFloorZ then addStain(pos, artery, size) end
+end
+
+local floorShapes = {1, 2, 3, 4, 6, 7, 8, 9, 10, 11}
+local floorArterialShapes = {1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13}
+local floorQuadScale = 1.35
+local floorLift = 0.12
+local floorCap = 1500
+local floorFade = 3
+local floorDrawDist = 1500
+local floorMats = {}
+local floorFading = 0
+
+local function floorMat(name)
+	local mat = floorMats[name]
+	if not mat then
+		mat = CreateMaterial("zcb_floor_" .. name, "UnlitGeneric", {
+			["$basetexture"] = "zcblood/drops/" .. name,
+			["$translucent"] = 1,
+			["$vertexcolor"] = 1,
+			["$vertexalpha"] = 1,
+		})
+		floorMats[name] = mat
+	end
+	return mat
+end
+
+local floorStartShare = 0.6
+local floorGrowShare = 0.5
+local floorGrowMax = 40
+local floorGrowDiameter = 16
+local floorGrowHeight = 2
+local floorGrowReach = 0.4
+
+local function stainUnder(pos, artery)
+	local cx, cy = math.floor(pos.x / stainCell), math.floor(pos.y / stainCell)
+	local best, bestDist
+
+	for x = cx - 1, cx + 1 do
+		for y = cy - 1, cy + 1 do
+			local list = stains[x .. " " .. y]
+			for i = 1, list and #list or 0 do
+				local stain = list[i]
+				if stain.quad and not stain.gone and not stain.fadeAt and stain.artery == artery and math.abs(stain.pos.z - pos.z) < floorGrowHeight then
+					local reach = stain.quad * floorGrowReach
+					local dist = stain.pos:DistToSqr(pos)
+					if dist < reach * reach and (not bestDist or dist < bestDist) then best, bestDist = stain, dist end
+				end
+			end
+		end
+	end
+
+	return best
+end
+
+function ZCBlood.FloorStain(pos, normal, artery, diameter)
+	if normal.z <= landFloorZ then return false end
+
+	artery = artery and true or false
+	local quad = diameter * floorQuadScale
+
+	if diameter <= floorGrowDiameter then
+		local under = stainUnder(pos, artery)
+		if under then
+			under.quad = math.min(math.sqrt(under.quad * under.quad + quad * quad * floorGrowShare), floorGrowMax)
+			under.size = under.quad / floorQuadScale
+			under.hits = under.hits + 1
+			return true
+		end
+		quad = quad * floorStartShare
+	end
+
+	local shapes = artery and floorArterialShapes or floorShapes
+	local stain = addStain(pos, artery, quad / floorQuadScale)
+	local light = render.GetLightColor(pos + normal * 2)
+	stain.mat = floorMat((artery and "adrop" or "drop") .. shapes[math.random(#shapes)])
+	stain.drawPos = pos + normal * floorLift
+	stain.normal = normal
+	stain.quad = quad
+	stain.yaw = math.random(0, 359)
+	stain.color = Color(math.Clamp(light.x * 2, 0.15, 1) * 255, math.Clamp(light.y * 2, 0.15, 1) * 255, math.Clamp(light.z * 2, 0.15, 1) * 255, 255)
+	floorStains[#floorStains + 1] = stain
+
+	local over = #floorStains - floorFading - floorCap
+	for i = 1, over do
+		local old = floorStains[floorFading + i]
+		if old and not old.fadeAt then old.fadeAt = CurTime() end
+	end
+	if over > 0 then floorFading = floorFading + over end
+	return true
+end
+
+hook.Add("PreDrawTranslucentRenderables", "zcblood_floorstains", function(depth, skybox, skybox3d)
+	if skybox or skybox3d or #floorStains == 0 then return end
+
+	local time = CurTime()
+	local eyePos = EyePos()
+	local distSqr = floorDrawDist * floorDrawDist
+
+	for i = #floorStains, 1, -1 do
+		local stain = floorStains[i]
+		local fade = stain.fadeAt and 1 - (time - stain.fadeAt) / floorFade or 1
+		if stain.gone or fade <= 0 then
+			table_remove(floorStains, i)
+			if stain.fadeAt then floorFading = math.max(floorFading - 1, 0) end
+			stain.gone = true
+		elseif stain.drawPos:DistToSqr(eyePos) < distSqr then
+			local color = stain.color
+			color.a = 255 * fade
+			render.SetMaterial(stain.mat)
+			render.DrawQuadEasy(stain.drawPos, stain.normal, stain.quad, stain.quad, color, stain.yaw)
+		end
+	end
+end)
 
 local engineDecal = util.ZCBloodEngineDecal or util.Decal
 util.ZCBloodEngineDecal = engineDecal
@@ -92,7 +220,6 @@ local poolMoveBreak = 64
 local poolDieScale = 100
 local poolAlpha = 255
 local poolLift = 0.2
-local poolEatReach = 0.8
 local poolEatStep = 0.5
 local poolEatVolume = 3
 local poolLife, poolFade = 300, 10
@@ -102,7 +229,19 @@ local arterialWeight = 3
 local landFallback = 5
 local poolJoinDist = 16
 local dropSpotSize = 8
-local dropSpotDrops = 5
+local dropSpotDrops = 8
+ZCBlood.SpotDecalLayers = 18
+local dropStreakGap = 2
+local poolSustain = 8
+local poolStainRadius = 16
+local poolStainNeed = 18
+local poolArterialChance = 0.003
+local poolArterialBodyChance = 0.15
+local poolSpotVolume = 20
+local poolLivingFeed = 80
+local poolCorpseFeed = 15
+local poolArterialMax = 10
+local poolRetry = 0.5
 local dropSpotMemory = 60
 local dropSpotCap = 4000
 local dropPoolReach = 6
@@ -110,7 +249,6 @@ local dropPoolHeight = 4
 local bodyFeedMemory = 1
 local poolVenousColor = Color(121, 104, 128)
 local poolArterialColor = Color(255, 255, 255)
-local poolTintRate = 0.35
 
 local pools = {}
 local tracking = {}
@@ -157,7 +295,20 @@ local function bleedingPos(ent, wounds, arterial)
 	return bone and ent:GetBonePosition(bone) or ent:GetPos()
 end
 
-local function arterialShare(wounds, arterial)
+local function rateSum(rates)
+	local total = 0
+	for _, rate in pairs(rates or {}) do
+		total = total + math.max(tonumber(rate) or 0, 0)
+	end
+	return total
+end
+
+local function arterialShare(org, wounds, arterial)
+	if org then
+		local venousRate, arterialRate = rateSum(org.woundBleedRates), rateSum(org.arterialWoundBleedRates)
+		if venousRate + arterialRate > 0 then return arterialRate / (venousRate + arterialRate) end
+	end
+
 	local venousFlow, arterialFlow = 0, 0
 
 	for _, wound in pairs(wounds or {}) do
@@ -171,22 +322,23 @@ local function arterialShare(wounds, arterial)
 	return total > 0 and arterialFlow / total or 0
 end
 
-local function addBlood(pool, volume, share)
-	pool.volume = pool.volume + volume
-	pool.arterial = pool.arterial + volume * share
-end
+local function stainsNear(pos, radius)
+	local count = 0
+	local radiusSqr = radius * radius
 
-local function tintPool(pool, dt)
-	local target = pool.volume > 0 and math.Clamp(pool.arterial / pool.volume, 0, 1) or 0
-	local mix = pool.mix and math.Approach(pool.mix, target, poolTintRate * dt) or target
-	if mix == pool.mix then return end
-	pool.mix = mix
+	for x = math.floor((pos.x - radius) / stainCell), math.floor((pos.x + radius) / stainCell) do
+		for y = math.floor((pos.y - radius) / stainCell), math.floor((pos.y + radius) / stainCell) do
+			local list = stains[x .. " " .. y]
+			for i = 1, list and #list or 0 do
+				local stain = list[i]
+				if not stain.artery and math.abs(stain.pos.z - pos.z) < dropPoolHeight and stain.pos:DistToSqr(pos) < radiusSqr then
+					count = count + stain.hits
+				end
+			end
+		end
+	end
 
-	pool.particle:SetColor(
-		Lerp(mix, poolVenousColor.r, poolArterialColor.r),
-		Lerp(mix, poolVenousColor.g, poolArterialColor.g),
-		Lerp(mix, poolVenousColor.b, poolArterialColor.b)
-	)
+	return count
 end
 
 local function removePool(pool)
@@ -216,28 +368,28 @@ local function poolRadius(pool)
 end
 
 local function eatStains(pool, radius)
-	local reach = radius * poolEatReach
-	local reachSqr = reach * reach
 	local center = pool.pos
-	local eaten, eatenArterial = 0, 0
+	local eaten, weight = 0, 0
 
-	for x = math.floor((center.x - reach) / stainCell), math.floor((center.x + reach) / stainCell) do
-		for y = math.floor((center.y - reach) / stainCell), math.floor((center.y + reach) / stainCell) do
+	for x = math.floor((center.x - radius) / stainCell), math.floor((center.x + radius) / stainCell) do
+		for y = math.floor((center.y - radius) / stainCell), math.floor((center.y + radius) / stainCell) do
 			local list = stains[x .. " " .. y]
 			for i = list and #list or 0, 1, -1 do
 				local stain = list[i]
 				local pos = stain.pos
-				if math.abs(pos.z - center.z) < dropPoolHeight and pos:DistToSqr(center) < reachSqr then
+				local reach = radius - stain.size * stainCoverShare
+				if math.abs(pos.z - center.z) < dropPoolHeight and reach > 0 and pos:DistToSqr(center) < reach * reach then
 					table_remove(list, i)
+					stain.gone = true
 					eaten = eaten + 1
-					if stain.artery then eatenArterial = eatenArterial + 1 end
+					weight = weight + stain.hits
 				end
 			end
 		end
 	end
 
 	stainCount = stainCount - eaten
-	if eaten > 0 then addBlood(pool, eaten * poolEatVolume, eatenArterial / eaten) end
+	if eaten > 0 then pool.volume = pool.volume + weight * poolEatVolume end
 end
 
 local function poolAt(pos)
@@ -249,11 +401,33 @@ local function poolAt(pos)
 	end
 end
 
-local function startPool(ent, from)
+local function spotKey(x, y, z)
+	return x .. " " .. y .. " " .. z
+end
+
+local function spotSustained(spot, time)
+	return spot and time - spot.time <= dropStreakGap and spot.time - spot.first >= poolSustain and spot.streak >= dropSpotDrops
+end
+
+local function sustainedNear(pos)
+	local time = CurTime()
+	local cx, cy, cz = math.Round(pos[1] / dropSpotSize), math.Round(pos[2] / dropSpotSize), math.Round(pos[3] / dropSpotSize)
+	for x = cx - 1, cx + 1 do
+		for y = cy - 1, cy + 1 do
+			for z = cz - 1, cz + 1 do
+				if spotSustained(spots[spotKey(x, y, z)], time) then return true end
+			end
+		end
+	end
+	return false
+end
+
+local function startPool(ent, from, artery, corpse)
 	local trace = util_TraceLine({start = from + vector_up * 16, endpos = from - vector_up * 128, mask = MASK_DEADSOLID, filter = ent})
 	if not trace.Hit then return end
+	if not corpse and (stainsNear(trace.HitPos, poolStainRadius) < poolStainNeed or not sustainedNear(trace.HitPos)) then return nil, true end
 
-	local size = maxPoolSize(trace.HitPos, poolMaxSize)
+	local size = maxPoolSize(trace.HitPos, artery and poolArterialMax or poolMaxSize)
 	if size < poolMinSize then return end
 
 	local ang = trace.HitNormal:Angle()
@@ -264,9 +438,12 @@ local function startPool(ent, from)
 	local particle = addLayer(emitter, poolBaseMat .. shape, trace.HitPos + trace.HitNormal * poolLift, ang, size, poolAlpha)
 	emitter:Finish()
 
+	local color = artery and poolArterialColor or poolVenousColor
+	particle:SetColor(color.r, color.g, color.b)
+
 	if #pools >= poolCap then removePool(table_remove(pools, 1)) end
 
-	local pool = {particle = particle, pos = trace.HitPos, size = size, volume = 0, arterial = 0, shown = 0, grown = CurTime(), ate = 0}
+	local pool = {particle = particle, pos = trace.HitPos, size = size, volume = 0, shown = 0, grown = CurTime(), ate = 0}
 	pools[#pools + 1] = pool
 	return pool
 end
@@ -281,48 +458,51 @@ local function poolUnder(pos)
 end
 
 local function dropSpot(pos)
-	local key = math.Round(pos[1] / dropSpotSize) .. " " .. math.Round(pos[2] / dropSpotSize) .. " " .. math.Round(pos[3] / dropSpotSize)
+	local key = spotKey(math.Round(pos[1] / dropSpotSize), math.Round(pos[2] / dropSpotSize), math.Round(pos[3] / dropSpotSize))
 	local spot = spots[key]
 	if spot and CurTime() - spot.time <= dropSpotMemory then return spot end
 
 	if spotCount >= dropSpotCap then spots, spotCount = {}, 0 end
 	spotCount = spotCount + 1
-	spot = {drops = 0, volume = 0, arterial = 0, time = CurTime()}
+	spot = {drops = 0, volume = 0, time = CurTime(), first = CurTime(), streak = 0}
 	spots[key] = spot
 	return spot
 end
 
 function ZCBlood.LandDrop(pos, volume, owner, artery)
-	local share = artery and 1 or 0
 	local time = CurTime()
 	if IsValid(owner) then landings[owner] = {pos = pos, time = time} end
 
 	local spot = dropSpot(pos)
+	if time - spot.time > dropStreakGap then
+		spot.first = time
+		spot.streak = 0
+	end
 	spot.time = time
 	spot.drops = spot.drops + 1
+	spot.streak = spot.streak + 1
 	local stacked = spot.drops >= dropSpotDrops
 
 	local pool = poolUnder(pos)
 	if not pool then
 		spot.volume = spot.volume + volume
-		spot.arterial = spot.arterial + volume * share
-		if not stacked or spot.failed then return stacked end
-
-		pool = startPool(nil, pos)
-		if not pool then
-			spot.failed = true
-			return true
+		local wanted = spotSustained(spot, time) and spot.volume >= poolSpotVolume and (not artery or math.random() < poolArterialChance)
+		if wanted and not spot.failed and time >= (spot.retry or 0) then
+			local gated
+			pool, gated = startPool(nil, pos, artery)
+			if gated then spot.retry = time + poolRetry elseif not pool then spot.failed = true end
 		end
+		if not pool then return false, spot.drops end
+
 		pool.volume = spot.volume
-		pool.arterial = spot.arterial
-		spot.volume, spot.arterial = 0, 0
+		spot.volume = 0
 	elseif not pool.bodyFed or time - pool.bodyFed > bodyFeedMemory then
-		addBlood(pool, volume, share)
+		pool.volume = pool.volume + volume
 	end
 	pool.grown = time
 
 	local radius = poolRadius(pool)
-	return stacked or pos:DistToSqr(pool.pos) < radius * radius
+	return stacked or pos:DistToSqr(pool.pos) < radius * radius, spot.drops
 end
 
 local function recentLanding(ent, owner)
@@ -335,7 +515,7 @@ local function recentLanding(ent, owner)
 	if best and best.pos:DistToSqr(ent:GetPos()) < poolMoveBreak * poolMoveBreak then return best.pos end
 end
 
-local function feedPool(ent, bleed, wounds, arterial, dt, owner)
+local function feedPool(ent, bleed, wounds, arterial, dt, owner, corpse)
 	local state = tracking[ent]
 	if not state then
 		state = {}
@@ -344,11 +524,13 @@ local function feedPool(ent, bleed, wounds, arterial, dt, owner)
 
 	if ent:GetVelocity():Length() > poolStillSpeed then
 		state.stillSince = nil
+		state.fed = 0
 		return
 	end
 
 	state.stillSince = state.stillSince or CurTime()
 	if bleed <= 0 or CurTime() - state.stillSince < poolStillTime then return end
+	state.fed = (state.fed or 0) + bleed * dt
 
 	local landed = recentLanding(ent, owner)
 	local pool = state.pool
@@ -361,12 +543,17 @@ local function feedPool(ent, bleed, wounds, arterial, dt, owner)
 	if not pool then
 		local from = landed or CurTime() - state.stillSince > poolStillTime + landFallback and bleedingPos(ent, wounds, arterial)
 		if not from then return end
-		pool = poolAt(from) or startPool(ent, from)
+		pool = poolAt(from)
+		if not pool and CurTime() >= (state.retry or 0) and state.fed >= (corpse and poolCorpseFeed or poolLivingFeed) then
+			state.retry = CurTime() + poolRetry
+			local artery = arterialShare(IsValid(owner) and owner.organism or ent.organism, wounds, arterial) > 0.5
+			if corpse or not artery or math.random() < poolArterialBodyChance then pool = startPool(ent, from, artery, corpse) end
+		end
 		state.pool = pool
 		if not pool then return end
 	end
 
-	addBlood(pool, bleed * dt, arterialShare(wounds, arterial))
+	pool.volume = pool.volume + bleed * dt
 	pool.grown = CurTime()
 	pool.bodyFed = pool.grown
 end
@@ -375,12 +562,13 @@ local function mergePools()
 	for i = #pools, 1, -1 do
 		local small = pools[i]
 		if not small.dead then
+			local smallRadius = poolRadius(small)
 			for _, big in ipairs(pools) do
-				if big ~= small and not big.dead then
-					local reach = math.max(poolRadius(big), poolRadius(small))
-					if big.shown >= small.shown and small.pos:DistToSqr(big.pos) < reach * reach then
+				if big ~= small and not big.dead and math.abs(big.pos.z - small.pos.z) < dropPoolHeight then
+					local bigRadius = poolRadius(big)
+					local larger = bigRadius > smallRadius or bigRadius == smallRadius and big.shown >= small.shown
+					if larger and small.pos:DistToSqr(big.pos) < bigRadius * bigRadius then
 						big.volume = big.volume + small.volume
-						big.arterial = big.arterial + small.arterial
 						big.shown = big.shown + small.shown
 						big.grown = math.max(big.grown, small.grown)
 						small.mergedInto = big
@@ -408,8 +596,6 @@ local function holdPools(dt)
 			pool.shown = math.Approach(pool.shown, pool.volume, math.max(poolSpreadRate, (pool.volume - pool.shown) * poolSpreadShare) * dt)
 			local frac = math.min(math.sqrt(pool.shown) * poolSizePerMl / pool.size, 0.999)
 			local fade = age > poolLife and 1 - (age - poolLife) / poolFade or 1
-
-			tintPool(pool, dt)
 
 			local particle = pool.particle
 			particle:SetLifeTime(frac * poolDieScale)
@@ -449,7 +635,7 @@ hook.Add("Think", "zcblood_pools", function()
 	for _, rag in ipairs(ents.FindByClass("prop_ragdoll")) do
 		local bleed = rag:GetNW2Float("zcbBleed", 0)
 		if bleed > 0 and not fakes[rag] then
-			feedPool(rag, bleed, rag.wounds, rag.arterialwounds, dt)
+			feedPool(rag, bleed, rag.wounds, rag.arterialwounds, dt, nil, true)
 		end
 	end
 
@@ -565,6 +751,8 @@ local function clearBlood()
 	spots, spotCount = {}, 0
 	stains, stainCount = {}, 0
 	floorPrints = {}
+	floorStains = {}
+	floorFading = 0
 
 	for _, ply in player.Iterator() do
 		ply.zcbBloodySteps = nil

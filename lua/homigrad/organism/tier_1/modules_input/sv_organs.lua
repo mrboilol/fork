@@ -61,6 +61,41 @@ end
 
 local organScreamDamage = 0.15
 
+local ribShieldFloor = {heart = 0.08, lungsL = 0.1, lungsR = 0.1, liver = 0.55, flank = 0.45}
+local ribShieldCrack = 0.35
+local bluntBodyOrgans = {heart = true, liver = true, flank = true, gut = true, lungsL = true, lungsR = true}
+local severeBluntOrganDamage = 0.35
+local liverShotMinDamage = 0.06
+local softLiverShotMinDamage = 0.12
+local heavyLiverShotMinDamage = 0.02
+local heavyLiverShotChance = 0.9
+local meleeTraumaReactionMul = 0.5
+
+local function isMeleeBlunt(dmgInfo)
+	return dmgInfo:IsDamageType(DMG_CLUB) and not dmgInfo:IsDamageType(DMG_BULLET + DMG_BUCKSHOT + DMG_SLASH)
+end
+
+local function ribShield(org, dmgInfo, key)
+	if not isMeleeBlunt(dmgInfo) then return 1 end
+	local chest = math.Clamp(tonumber(org.chest) or 0, 0, 1)
+	if chest >= 1 then return 1 end
+	local floor = ribShieldFloor[key]
+	return floor + (1 - floor) * ribShieldCrack * chest * chest
+end
+
+local function reactLiverShot(org, harmed, dmgInfo)
+	local inflictor = dmgInfo:GetInflictor()
+	local contact = IsValid(inflictor) and inflictor.MeleeDamageContact
+	local heavy = contact and (contact.heavy or contact.fullCharge)
+	local soft = contact and not heavy
+	if harmed < (heavy and heavyLiverShotMinDamage or soft and softLiverShotMinDamage or liverShotMinDamage) then return end
+
+	org.wantToVomit = (org.wantToVomit or 0) + math.Rand(0.2, 1.1) * math.min(harmed * 6, 1)
+	if org.NoKnockdown or org.analgesia >= 0.4 or hg.organism.IsHitKnockdownImmune(org) then return end
+	local chance = heavy and heavyLiverShotChance or soft and math.Clamp(harmed * 2.5, 0, 0.7) or math.Clamp(harmed * 3.5, 0, 0.85)
+	if math.Rand(0, 1) < chance then org.needfake = true end
+end
+
 local function applyOrganTrauma(org, dmgInfo, force, delta, previousDamage, organ)
 	if not org.stamina or not org.stamina[1] then return end
 
@@ -88,6 +123,7 @@ local function applyOrganTrauma(org, dmgInfo, force, delta, previousDamage, orga
 
 	local resistance = 1 + priorDamage * 1.6
 	local chance = math.Clamp((severity - 0.35) * 0.22 / resistance, 0, freshDamage > 0.35 and 0.58 or 0.3)
+	if dmgInfo:IsDamageType(DMG_CLUB + DMG_SLASH) then chance = chance * meleeTraumaReactionMul end
 	if math.Rand(0, 1) > chance then return end
 
 	local owner = org.owner
@@ -101,10 +137,14 @@ local function applyOrganTrauma(org, dmgInfo, force, delta, previousDamage, orga
 		addInternalBleed(org, math.min(rawForce * 0.12, 0.8), organ)
 	end
 
+	if bluntBodyOrgans[organ] and isMeleeBlunt(dmgInfo) and priorDamage + freshDamage < severeBluntOrganDamage then return end
+
 	if severity >= 1.7 and math.Rand(0, 1) < math.Clamp((severity - 1.5) * 0.16 / resistance, 0, 0.35) then
 		org.needotrub = true
 	elseif string.StartWith(organ or "", "brain") and (org.zerlkers or 0) <= 0 or not hg.organism.IsHitKnockdownImmune(org) and math.Rand(0, 1) >= hg.organism.AdrenalineBrace(org) then
 		org.needfake = true
+	else
+		hg.organism.AnnounceBrace(org)
 	end
 end
 
@@ -112,6 +152,7 @@ hg.organism.ApplyOrganTrauma = applyOrganTrauma
 
 input_list.heart = function(org, bone, dmg, dmgInfo, boneindex, dir, hit, ricochet, impact)
 	local oldDmg = org.heart
+	dmg = dmg * ribShield(org, dmgInfo, "heart")
 
 	local result = damageOrgan(org, dmg * 0.3, dmgInfo, "heart")
 	local delta = org.heart - oldDmg
@@ -139,7 +180,7 @@ end
 
 input_list.liver = function(org, bone, dmg, dmgInfo)
 	local oldDmg = org.liver
-	local prot = math.max(0.3 - org.liver,0)
+	dmg = dmg * ribShield(org, dmgInfo, "liver")
 	
 	hg.AddHarmToAttacker(dmgInfo, (org.liver - oldDmg) * 3, "Liver damage harm")
 	
@@ -161,6 +202,7 @@ input_list.liver = function(org, bone, dmg, dmgInfo)
 
 	if harmed > 0 then hg.organism.Infection.Contaminate(org, harmed * 0.5, harmed * 1.5) end
 	addInternalBleed(org, harmed * 8, "liver")
+	if harmed > 0 and isMeleeBlunt(dmgInfo) then reactLiverShot(org, harmed, dmgInfo) end
 	applyOrganTrauma(org, dmgInfo, dmg, harmed, oldDmg, "liver")
 	
 	dmgInfo:ScaleDamage(0.8)
@@ -170,6 +212,7 @@ end
 
 input_list.flank = function(org, bone, dmg, dmgInfo, boneindex, dir, hit, ricochet, impact)
 	local oldDmg = org.flank or 0
+	dmg = dmg * ribShield(org, dmgInfo, "flank")
 
 	org.flank = math.min(oldDmg + dmg / math.max(org.organStrengthMul or 1, 1), 1)
 	local harmed = org.flank - oldDmg
@@ -204,7 +247,7 @@ input_list.gut = function(org, bone, dmg, dmgInfo)
 
 	local result = damageOrgan(org, dmg, dmgInfo, "gut")
 
-	hg.AddHarmToAttacker(dmgInfo, (org.gut - oldDmg) * 2, "Gut damage harm")
+	hg.AddHarmToAttacker(dmgInfo, (org.gut - oldDmg) * 2, "gugs got blackpowdered")
 
 	local delta = org.gut - oldDmg
 	if delta > 0 then
@@ -274,6 +317,7 @@ local function damageBrainLobe(org, bone, dmg, dmgInfo, key, impact)
 	end
 
 	local oldDmg = org[key] or 0
+	if oldDmg >= 0.99 then org.brainfuckv2Overkill = math.min((org.brainfuckv2Overkill or 0) + math.min(dmg, 0.5), 3) end
 	local bullet = impact and impact.bullet
 	local brainDamageMultiplier = math.max(tonumber(bullet and bullet.BrainDamageMultiplier) or 1, 1)
 	dmg = dmg * brainDamageMultiplier
@@ -451,6 +495,21 @@ local function getStaminaMul(dmgInfo)
 	return 1
 end
 
+local function arteryBore(dmgInfo, impact, dmg)
+	local hole
+	if impact and impact.ballisticVersion then
+		local radius = tonumber(impact.permanentCavityRadius) or 0
+		hole = radius > 0 and radius * 50.8 or tonumber(impact.bullet and impact.bullet.Diameter) or 9
+	elseif dmgInfo:IsDamageType(DMG_BLAST) then
+		hole = 22
+	elseif dmgInfo:IsDamageType(DMG_SLASH) then
+		hole = 8 + math.Clamp(dmg, 0, 2) * 7
+	else
+		hole = 12
+	end
+	return math.Clamp((hole - 5) / 20, 0, 1)
+end
+
 hitArtery = function(artery, org, dmg, dmgInfo, boneindex, dir, hit, impact, forceRupture)
 	local owner = org.owner
 	if IsValid(owner) and owner.GetTraitMultiplier then dmg = dmg * owner:GetTraitMultiplier("artery_damage", 1) end
@@ -528,6 +587,8 @@ hitArtery = function(artery, org, dmg, dmgInfo, boneindex, dir, hit, impact, for
 	local woundSeverity = (arterySize[artery] or 4.5) * (forceRupture and 1 or math.Clamp(dmg, 0.6, 1))
 	local wound = {woundSeverity, localPos, localAng, woundBone or (isstring(boneindex) and boneindex) or arteryBones[artery], CurTime(), dir2 * 100, artery}
 	wound.visualBleedRate = math.max(woundSeverity * 4.5, 1)
+	wound.bore = arteryBore(dmgInfo, impact, dmg)
+	wound.pour = math.Rand(0, 1) < 0.15 + wound.bore * 0.6
 	table.insert(org.arterialwounds, wound)
 	hg.organism.MarkArterialWoundsNetDirty(org)
 	emitArterialImpact(owner, wound)
@@ -631,8 +692,8 @@ input_list.eyeR = function(org, bone, dmg, dmgInfo)
 end
 
 input_list.lungsL = function(org, bone, dmg, dmgInfo)
-	local prot = math.max(0.3 - org.lungsL[1],0)
 	local oldval = org.lungsL[1]
+	dmg = dmg * ribShield(org, dmgInfo, "lungsL")
 
 	hg.AddHarmToAttacker(dmgInfo, (dmg * 0.25), "Lung left damage harm")
 
@@ -649,6 +710,7 @@ end
 
 input_list.lungsR = function(org, bone, dmg, dmgInfo)
 	local oldval = org.lungsR[1]
+	dmg = dmg * ribShield(org, dmgInfo, "lungsR")
 
 	hg.AddHarmToAttacker(dmgInfo, (dmg * 0.25), "Lung right damage harm")
 

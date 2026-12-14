@@ -113,7 +113,7 @@ if SERVER then
 		local owner = self:GetOwner()
 		local entOwner = IsValid(owner.FakeRagdoll) and owner.FakeRagdoll or owner
 		ent:EmitSound( self.WaterModel[self.WorldModel] and "snd_jack_hmcd_drink"..math.random(3)..".ogg" or "snd_jack_hmcd_eat"..math.random(4)..".ogg", 60, math.random(95, 105))
-		org.satiety = org.satiety + 25
+		if self.WaterModel[self.WorldModel] then hg.organism.Consume(org, 0, 50) else hg.organism.Consume(org, 25) end
 		owner:SelectWeapon("weapon_hands_sh")
 		self:Remove()
 

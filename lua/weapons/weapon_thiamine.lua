@@ -1,6 +1,6 @@
 if SERVER then AddCSLuaFile() end
 SWEP.Base = "weapon_bandage_sh"
-SWEP.PrintName = "Thiamine"
+SWEP.PrintName = "Multivitamins"
 SWEP.Instructions = "A water-soluble vitamin (B1) that plays a big part in the organism's metabolism of carbohydrates, fats and proteins."
 SWEP.Category = "ZCity Medicine"
 SWEP.Spawnable = true
@@ -8,10 +8,10 @@ SWEP.Primary.Wait = 1
 SWEP.Primary.Next = 0
 SWEP.HoldType = "slam"
 SWEP.ViewModel = ""
-SWEP.WorldModel = "models/bloocobalt/l4d/items/w_eq_pills.mdl"
+SWEP.WorldModel = "models/zcity/medical/pillbottle_jar.mdl"
 if CLIENT then
-	SWEP.WepSelectIcon = Material("vgui/wep_jack_hmcd_painpills")
-	SWEP.IconOverride = "vgui/wep_jack_hmcd_painpills.vmt"
+	SWEP.WepSelectIcon = Material("multivitamins.png")
+	SWEP.IconOverride = "entities/weapon_multivitamins.png"
 	SWEP.BounceWeaponIcon = false
 end
 SWEP.AutoSwitchTo = false
@@ -19,8 +19,8 @@ SWEP.AutoSwitchFrom = false
 SWEP.Slot = 3
 SWEP.SlotPos = 1
 SWEP.WorkWithFake = true
-SWEP.offsetVec = Vector(2.5, -2.5, 0)
-SWEP.offsetAng = Angle(-30, 20, 180)
+SWEP.offsetVec = Vector(3, -2, -0.5)
+SWEP.offsetAng = Angle(20, 200, 180)
 SWEP.modeNames = {
 	[1] = "painkiller"
 }
@@ -42,11 +42,10 @@ SWEP.showstats = false
 SWEP.DeploySnd = "snd_jack_hmcd_pillsbounce.ogg"
 SWEP.FallSnd = "snd_jack_hmcd_pillsbounce.ogg"
 
-local hg_healanims = ConVarExists("hg_healanims") and GetConVar("hg_healanims") or CreateConVar("hg_healanims", 0, FCVAR_REPLICATED + FCVAR_ARCHIVE, "Healing method: 0 = original models + progressive minigames, 1 = Judge animations", 0, 1)
 
 function SWEP:Think()
 	self:SetBodyGroups("111")
-	if not self:GetOwner():KeyDown(IN_ATTACK) and not hg_healanims:GetBool() then
+	if not self:GetOwner():KeyDown(IN_ATTACK) then
 		self:SetHolding(math.max(self:GetHolding() - 4, 0))
 	end
 end
@@ -96,7 +95,7 @@ if SERVER then
 		if !org.analgesiaAdd or !self.modeValues or !self.modeValues[1] then return end
 
 		local owner = self:GetOwner()
-		if ent == hg.GetCurrentCharacter(owner) and not hg_healanims:GetBool() then
+		if ent == hg.GetCurrentCharacter(owner) then
 			self:SetHolding(math.min(self:GetHolding() + 4, 100))
 
 			if self:GetHolding() < 100 then return end

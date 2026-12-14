@@ -6,12 +6,6 @@ hg.MedicalMinigame.DislocationSessions = hg.MedicalMinigame.DislocationSessions 
 hg.MedicalMinigame.BandageSessions = hg.MedicalMinigame.BandageSessions or {}
 hg.MedicalMinigame.TourniquetSessions = hg.MedicalMinigame.TourniquetSessions or {}
 
-local hg_healanims = ConVarExists("hg_healanims") and GetConVar("hg_healanims") or CreateConVar("hg_healanims", 0, FCVAR_REPLICATED + FCVAR_ARCHIVE, "Healing method: 0 = original models + progressive minigames, 1 = Judge animations", 0, 1)
-
-local function HealingMinigamesEnabled()
-    return not hg_healanims:GetBool()
-end
-
 local function GetMedicalMinigameOtherMultiplier(ply, target)
     if not IsValid(ply) or not IsValid(target) or target == ply then return 1 end
     return 0.5
@@ -348,7 +342,6 @@ local function SendBandageTarget(ply, wep, target, requiredCompletions)
 end
 
 function hg.MedicalMinigame.StartBandageMinigame(ply, ent)
-    if not HealingMinigamesEnabled() then return false end
     local target = ResolveMinigameTarget(ent) or ply
     if not CanUseMedicalMinigameTarget(ply, target) then return false end
 
@@ -401,7 +394,6 @@ function hg.MedicalMinigame.StartBandageMinigame(ply, ent)
 end
 
 function hg.MedicalMinigame.StartTourniquetMinigame(ply, ent)
-    if not HealingMinigamesEnabled() then return false end
     local target = ResolveMinigameTarget(ent) or ply
     if not CanUseMedicalMinigameTarget(ply, target) then return false end
 
@@ -526,7 +518,7 @@ local function GetMedicalMinigameType(wep)
     if class == "weapon_morphine" or class == "weapon_fentanyl" or class == "weapon_needle" or
        class == "weapon_painkillers" or class == "weapon_zerlkers" or class == "weapon_adrenaline" or class == "weapon_thiamine" or
        class == "weapon_mannitol" or class == "weapon_naloxone" or class == "weapon_tranexamic_acid" or class == "weapon_streptokinase" or
-       class == "weapon_betablock" or class == "weapon_autoresuscitator" or class == "weapon_horse_tranq" or
+       class == "weapon_betablock" or class == "weapon_horse_tranq" or
        class == "weapon_fury13" or class == "weapon_fury16" or (class == "weapon_medkit_sh" and (wep.mode == 2 or wep.mode == 3 or wep.mode == 5)) then
         return "syringe"
     end
@@ -669,7 +661,6 @@ net.Receive("hg_medical_minigame_progress", function(len, ply)
     local minigameType = IsValid(wep) and GetMedicalMinigameType(wep) or nil
 
     if minigameType then
-        if not HealingMinigamesEnabled() then return end
         if minigameType == "bandage" and wep:GetClass() == "weapon_medkit_sh" and wep.mode ~= 1 and not wep:IsSplintMode() then return end
         if minigameType == "syringe" and wep:GetClass() == "weapon_medkit_sh" and wep.mode ~= 3 then return end
 
@@ -790,13 +781,6 @@ end)
 net.Receive("hg_medical_minigame_finish", function(len, ply)
     local requestedType = net.ReadString()
     local reportedProgress = math.Clamp(net.ReadFloat() or 0, 0, 1)
-
-    if (requestedType == "bandage" or requestedType == "tourniquet" or requestedType == "syringe") and not HealingMinigamesEnabled() then
-        hook.Run("hg_medical_minigame_ended", ply, requestedType, false)
-        ClearBandageSessionsForPlayer(ply)
-        ClearTourniquetSessionsForPlayer(ply)
-        return
-    end
 
     timer.Simple(0, function()
         if IsValid(ply) then
@@ -968,7 +952,7 @@ net.Receive("hg_medical_minigame_finish", function(len, ply)
                 if class == "weapon_tranexamic_acid" or class == "weapon_adrenaline" or class == "weapon_naloxone" or
                    class == "weapon_mannitol" or class == "weapon_thiamine" or class == "weapon_betablock" or class == "weapon_streptokinase" or
                    class == "weapon_painkillers" or class == "weapon_zerlkers" or class == "weapon_needle" or class == "weapon_fury13" or
-                   class == "weapon_fury16" or class == "weapon_autoresuscitator" then
+                   class == "weapon_fury16" then
                     hook.Run("hg_medical_minigame_finished", ply, target, minigameType)
                     ply:SelectWeapon("weapon_hands_sh")
                     wep:Remove()
@@ -1015,7 +999,6 @@ local function ResolveEyeTarget(ply)
 end
 
 local function StartWeaponMinigameFromCommand(ply, requestedType, useTarget)
-    if not HealingMinigamesEnabled() then return end
     if not IsValid(ply) or not ply:Alive() then return end
     if ply.organism and ply.organism.otrub then return end
 

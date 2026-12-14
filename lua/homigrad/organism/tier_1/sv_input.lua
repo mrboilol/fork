@@ -152,9 +152,9 @@ end
 
 local function shouldSquirtHeadshotBlood(org, impact, hitgroup, damage, outputHole)
 	if hitgroup ~= HITGROUP_HEAD or impact.armorStopped then return false end
-	if isFatalHeadshot(org) then return true end
-	if damage <= 0 then return false end
 	local throughHead = outputHole and #outputHole > 0
+	if isFatalHeadshot(org) then return math.Rand(0, 1) < (throughHead and 0.55 or 0.3) end
+	if damage <= 0 then return false end
 	local brainDestroyed = impact.brainHit and (org.brain or 0) >= 0.7
 	local skullPunch = (impact.skullHit or (org.skull or 0) >= 1) and damage >= 20
 	if not throughHead and not (brainDestroyed and skullPunch) then return false end
@@ -445,8 +445,10 @@ local function Trace_Bullet(box, hit, ricochet, impact, org, organs, dmg, dmgInf
 			end
 			if table.Count(impact.brainLobesHit or {}) >= 2 or (org.brain or 0) >= 0.95 then
 				org.brain = 1
-				org.alive = false
-				ApplyFatalOrganismDamage(org, dmgInfo)
+				if not (org.alive ~= false and IsValid(org.owner) and org.owner:IsPlayer() and hg.organism.KillFatalBrainDamage(org, true)) then
+					org.alive = false
+					ApplyFatalOrganismDamage(org, dmgInfo)
+				end
 			end
 		end
 		return result
@@ -612,6 +614,25 @@ local function getHeadImpactAxis(ent)
 	return axis:GetNormalized()
 end
 
+function hg.GetHeadWeightLoad(ent, direction)
+	local headBone = ent:LookupBone("ValveBiped.Bip01_Head1")
+	local headPhys = headBone and ent:GetPhysicsObjectNum(ent:TranslateBoneToPhysBone(headBone))
+	if not IsValid(headPhys) then return 0 end
+
+	local center, mass = Vector(), 0
+	for i = 0, ent:GetPhysicsObjectCount() - 1 do
+		local phys = ent:GetPhysicsObjectNum(i)
+		if IsValid(phys) then
+			center:Add(phys:GetPos() * phys:GetMass())
+			mass = mass + phys:GetMass()
+		end
+	end
+	if mass <= 0 then return 0 end
+	center:Div(mass)
+
+	return math.Clamp(((headPhys:GetPos() - center):GetNormalized():Dot(direction) - 0.5) * 2, 0, 1)
+end
+
 local function getBoneAxis(ent, bonename)
 	if not bonename or not ent.LookupBone then return end
 
@@ -705,6 +726,29 @@ function hg.SetMeleeDamageContact(inflictor, ent, trace, forceHead, trauma)
 		equipmentScale = trace.HGEquipmentScale,
 		expires = CurTime() + 0.1,
 	}
+end
+
+function hg.LightHitShrugs(ply)
+	if not IsValid(ply) or (ply.hgLightHitUntil or 0) <= CurTime() then return false end
+	return ply.organism and ply.organism.alive or false
+end
+
+function hg.TakeLightHit(ent, dmgInfo)
+	local ply = ent:IsRagdoll() and hg.RagdollOwner(ent) or ent
+	local org = IsValid(ply) and ply:IsPlayer() and ply.organism
+	if not org or ply:HasTrait("pushover") then
+		ent:TakeDamageInfo(dmgInfo)
+		return
+	end
+
+	local needfake, needotrub = org.needfake, org.needotrub
+	local consciousness, posture = org.consciousness, org.postureOtrubUntil
+	ply.hgLightHitUntil = CurTime() + 0.15
+	ent:TakeDamageInfo(dmgInfo)
+	if org.needotrub and not needotrub then
+		org.consciousness, org.postureOtrubUntil = consciousness, posture
+	end
+	org.needfake, org.needotrub = needfake, needotrub
 end
 
 function hg.ClearMeleeDamageContact(inflictor)
@@ -1200,6 +1244,24 @@ local function placeWoundDecal(ent, pos, normal, woundType)
 	util.Decal(woundDecals[woundType] or woundDecals.trauma, pos + normal * 2, pos - normal * 2)
 end
 
+local function arteryOpenedThisHit(org)
+	local now = CurTime()
+	for _, wound in ipairs(org.arterialwounds or {}) do
+		if (tonumber(wound[5]) or 0) >= now then return true end
+	end
+	return false
+end
+
+local function entryBleedShare(org, impact, hasExit)
+	local share = 0.5
+	if not arteryOpenedThisHit(org) then
+		local caliber = (impact and impact.woundMultiplier or 1) + math.min(impact and impact.expansionTrauma or 0, 3) * 0.5
+		share = math.Clamp(caliber * 0.12, 0.1, 0.5)
+	end
+	if not hasExit then share = math.Clamp(share * 2.5, 0.25, 1) end
+	return share
+end
+
 function hg.organism.AddWound(ent, tr, bone, dmgInfo, dmgPos, dmgBlood, inputHole, outputHole, impact)
 	local org = ent.organism
 	if org.superfighter then return end
@@ -1232,6 +1294,7 @@ function hg.organism.AddWound(ent, tr, bone, dmgInfo, dmgPos, dmgBlood, inputHol
 		local surfacePos = isvector(dmgPos) and dmgPos or nil
 		local ballistic = dmgInfo:IsDamageType(DMG_BULLET + DMG_BUCKSHOT)
 		local hasExit = ballistic and outputHole[1] ~= nil
+		local entryShare = ballistic and entryBleedShare(org, impact, hasExit) or 1
 		local forceBonePos = dmgInfo:IsDamageType(DMG_BLAST) or (dmgInfo:GetAttacker():IsNPC() and not ballistic) or (ent:IsPlayer() and ent:InVehicle())
 		for i = 1, 2 do
 			local matrix = bone >= 0 and ent:GetBoneMatrix(bone)
@@ -1240,7 +1303,6 @@ function hg.organism.AddWound(ent, tr, bone, dmgInfo, dmgPos, dmgBlood, inputHol
 			if not bonePos then return end
 
 			if i == 2 and not hasExit then continue end
-			if i == 1 and not hasExit then dmgBlood = dmgBlood * 2 end
 
 			dmgPos = (i == 1 and (surfacePos or inputHole[1]) or outputHole[1]) or bonePos
 
@@ -1249,9 +1311,10 @@ function hg.organism.AddWound(ent, tr, bone, dmgInfo, dmgPos, dmgBlood, inputHol
 			local localPos, localAng, woundBone = hg.organism.GetWoundAnchor(ent, dmgPos + ((i == 1 and 1 or -1) * hitNormal), ((i == 1 and -1 or 1) * traceNormal):Angle(), i == 1 and hasHitBone and bone or nil)
 			if not localPos then continue end
 			local exitBleedMul = i == 2 and impact and 1 + math.min(impact.expansionTrauma or 0, 3) * 0.75 or 1
-			local made = addOrReopenWound(org, dmgBlood / 2 * exitBleedMul, localPos, localAng, woundBone, CurTime(), woundType)
+			local woundShare = i == 1 and entryShare or 1 - entryShare
+			local made = addOrReopenWound(org, dmgBlood * woundShare * exitBleedMul, localPos, localAng, woundBone, CurTime(), woundType)
 				hg.SimpleHealth.TagWoundBrute(org, made, dmgInfo, hasExit and 0.5 or 1)
-			placeWoundDecal(ent, dmgPos, i == 1 and hitNormal or -hitNormal, woundType)
+			placeWoundDecal(ent, dmgPos, i == 1 and hitNormal or (impact and impact.exitHitNormal or -hitNormal), woundType)
 			
 			table.sort(org.wounds, function(a, b) return a[1] > b[1] end)
 
@@ -1399,20 +1462,14 @@ end
 
 hg.organism.HitSoundOrgans = {
 	heart = 3,
-	trachea = 2,
 	lungsL = 2,
 	lungsR = 2,
 	liver = 2,
-	spine1 = 2,
-	spine2 = 2,
-	spine3 = 2,
-	eyeL = 2,
-	eyeR = 2,
-	flank = 1,
-	gut = 1,
 }
-hg.organism.HitSoundBulletDamage = 45
-hg.organism.HitSoundSlashDamage = 25
+hg.organism.HitSoundChance = {
+	[2] = 0.4,
+	[3] = 0.7,
+}
 
 function hg.organism.PlayHitSound(org, dmgInfo, impact, inflictor, melee, pos, arteryCount, damage, inputHole)
 	local bullet = impact.ballisticVersion ~= nil
@@ -1422,19 +1479,20 @@ function hg.organism.PlayHitSound(org, dmgInfo, impact, inflictor, melee, pos, a
 	if not impact.armorStopped and (not bullet or #inputHole > 0) then
 		level = impact.hitSoundLevel or 0
 
-		local goodHit = bullet and hg.organism.HitSoundBulletDamage or hg.organism.HitSoundSlashDamage
-		if (bullet or not org.lastArmorSharpStopped) and damage * (org.lastArmorMitigation or 1) >= goodHit then
-			level = math.max(level, 1)
-		end
-
 		for i = arteryCount + 1, #org.arterialwounds do
 			local artery = org.arterialwounds[i][7]
 			level = math.max(level, (artery == "aorta" or artery == "arteria") and 3 or 2)
 		end
+
+		if math.random() >= (hg.organism.HitSoundChance[level] or 0) then level = 0 end
+	end
+
+	if not bullet and IsValid(inflictor) then
+		inflictor.MeleeHitSerious = inflictor.MeleeHitSerious or level > 0
 	end
 
 	if IsValid(inflictor) and inflictor.OwnHitSound then
-		inflictor.HitSoundLevel = math.max(inflictor.HitSoundLevel or 1, level)
+		if level > 0 then inflictor.HitSoundLevel = math.max(inflictor.HitSoundLevel or 0, level) end
 		return
 	end
 
@@ -2087,9 +2145,12 @@ hook.Add("EntityTakeDamage", "homigrad-damage", function(ent, dmgInfo)
 				effectdata1:SetEntity(inf)
 				effectdata1:SetMagnitude(2)
 				util.Effect("eff_tracer", effectdata1)
+			end
 
+			do
 				local effdata = EffectData()
 				effdata:SetOrigin(outputHole[#outputHole])
+				effdata:SetNormal(exitDirection)
 				effdata:SetRadius(dmg / 10 * exitBloodScale)
 				effdata:SetMagnitude(dmg / 10 * exitBloodScale)
 				effdata:SetScale(1)
@@ -2098,8 +2159,8 @@ hook.Add("EntityTakeDamage", "homigrad-damage", function(ent, dmgInfo)
 				net.Start("hg_bloodimpact")
 				net.WriteVector(outputHole[#outputHole])
 				net.WriteVector(-outputDir:GetNormalized() * 0.3)
-				net.WriteFloat(dmg * exitBloodScale)
-				net.WriteInt(math.Clamp(math.ceil(dmg / 90 * exitBloodScale), 1, 6), 8)
+				net.WriteFloat(dmg * exitBloodScale * 1.5)
+				net.WriteInt(math.Clamp(math.ceil(dmg / 90 * exitBloodScale) + 1, 2, 7), 8)
 				if exitPos then
 					net.WriteEntity(ent)
 					net.WriteVector(exitPos)
@@ -2107,6 +2168,14 @@ hook.Add("EntityTakeDamage", "homigrad-damage", function(ent, dmgInfo)
 					net.WriteString(exitBone)
 				end
 				net.SendPVS(outputHole[#outputHole])
+
+				local exitPoint = outputHole[#outputHole]
+				local paint = math.Clamp(dmg / 40 * exitBloodScale, 0.7, 1.4)
+				hg.BloodDecal(exitPoint, exitPoint + exitDirection * 220, ent, 26 + 16 * paint)
+				for _ = 1, math.random(1, math.ceil(paint * 2) + 1) do
+					local spread = (exitDirection + VectorRand(-0.25, 0.25)):GetNormalized()
+					hg.BloodDecal(exitPoint, exitPoint + spread * 200, ent, math.Rand(12, 18) * paint)
+				end
 			end
 
 			--[[local ent = ents.Create("prop_physics")
@@ -2210,10 +2279,11 @@ hook.Add("EntityTakeDamage", "homigrad-damage", function(ent, dmgInfo)
 
 	if inputHole and #inputHole > 0 and dmgInfo:IsDamageType(DMG_BULLET+DMG_BUCKSHOT) then
 		local entryHole = isvector(dmgPos) and dmgPos or inputHole[1]
+		local entrySpray = math.max(entryBleedShare(org, impact, outputHole and outputHole[1] ~= nil), 0.15)
 		local effdata = EffectData()
 		effdata:SetOrigin(entryHole)
-		effdata:SetRadius(dmg / 10)
-		effdata:SetMagnitude(dmg / 10)
+		effdata:SetRadius(dmg / 10 * entrySpray)
+		effdata:SetMagnitude(dmg / 10 * entrySpray)
 		effdata:SetScale(1)
 		hg.BloodImpactEffect(effdata)
 
@@ -2230,7 +2300,7 @@ hook.Add("EntityTakeDamage", "homigrad-damage", function(ent, dmgInfo)
 			net.Start("hg_bloodimpact")
 			net.WriteVector(entryHole)
 			net.WriteVector(dir / 2)
-			net.WriteFloat(dmg)
+			net.WriteFloat(dmg * entrySpray)
 			net.WriteInt(ent.bloodamt2, 8)
 			if entryPos then
 				net.WriteEntity(ent)
@@ -2294,10 +2364,15 @@ hook.Add("EntityTakeDamage", "homigrad-damage", function(ent, dmgInfo)
 		if meleeContact and dmgInfo:IsDamageType(DMG_CLUB + DMG_CRUSH) then
 			hg.organism.AddTraumaticShock(org, meleeContact.trauma or dmg_before, IsValid(inf) and inf.TraumaShockMultiplier or nil)
 		end
-		org.shock = math.min(org.shock + instaPain * shockMul * 4.5 * K.instant_pain_shock_scale * math.Clamp(pen / 5,1,2) * hypoxiaShockMultiplier(org) / (1 + math.max(org.adrenaline or 0, 0) * 0.45), 70)
+		org.shock = math.min(org.shock + instaPain * shockMul * 4.5 * K.instant_pain_shock_scale * math.Clamp(pen / 5,1,2) * hypoxiaShockMultiplier(org) * hg.organism.GetPainShockMul(org) / (1 + math.max(org.adrenaline or 0, 0) * 0.45), 70)
 		hg.organism.AddImmobilization(org, immobilization * immobilizationMul)
 		if dmgInfo:IsDamageType(DMG_BULLET + DMG_BUCKSHOT + DMG_SLASH + DMG_CLUB + DMG_CRUSH + DMG_BLAST + DMG_FALL + DMG_VEHICLE) then
 			hg.organism.RollHitImmobilization(org, dmg_before, immobilizationMul * armMit)
+		end
+		if (hitbody or impact.armorStopped) and not (meleeContact and meleeContact.light) then
+			local regionMit = hitgroup == HITGROUP_HEAD and (org.lastHeadArmorMitigation or 1) or armMit
+			local throughDamage = impact.armorStopped and 0 or dmg_before * regionMit
+			hg.organism.QueueHitShock(org, hitgroup, dmg_before, throughDamage, dmgInfo:GetDamageType())
 		end
 		org.lasthit = CurTime()
 		hg.SendDamageFlash(org.owner, math.Clamp(dmg_before / 45, 0.12, 0.7), dmgInfo)
@@ -2308,17 +2383,22 @@ hook.Add("EntityTakeDamage", "homigrad-damage", function(ent, dmgInfo)
 		local painkillerMul = (org.painkiller * 0.5 + 1)
 	
 		org.shock_turn = 10 * (!org.otrub and 1 or 0.1)
-		local collapseThreshold = org.shock_turn * 1.5 * analgesiaMul * painkillerMul
+		local unbracedThreshold = org.shock_turn * 1.5 * analgesiaMul * painkillerMul
 			* math.max(org.traumaResistanceMul or 1, 1) * (1 + math.Clamp(adrenaline, 0, 5) * 0.5)
-			/ (1 - hg.organism.AdrenalineBrace(org, hitgroup))
+		if meleeContact then unbracedThreshold = unbracedThreshold * 2.5 end
+		local collapseThreshold = unbracedThreshold / (1 - hg.organism.AdrenalineBrace(org, hitgroup))
+		if meleeContact and hg.organism.IsHitKnockdownImmune(org) then collapseThreshold = math.huge end
 
-		if meleeContact then
-			collapseThreshold = collapseThreshold * 2.5
-			if hg.organism.IsHitKnockdownImmune(org) then collapseThreshold = math.huge end
-		end
+		local shrugsBodyMelee = meleeContact and (hitgroup ~= HITGROUP_HEAD or meleeContact.light)
+			and not (org.isPly and IsValid(org.owner) and org.owner:HasTrait("pushover"))
 
-		if org.shock > collapseThreshold then
+		if shrugsBodyMelee then
+			collapseThreshold = math.huge
+		elseif org.shock > collapseThreshold then
+			if hg.ChatLog and hg.ChatLog.FallCause then hg.ChatLog.FallCause(org.owner, "pain") end
 			timer.Simple(0, function() hg.Fake(org.owner) end)
+		elseif org.shock > unbracedThreshold then
+			hg.organism.AnnounceBrace(org)
 		end
 
 		local ammoSettings = getDamageAmmoSettings(dmgInfo, bullet)
@@ -2631,16 +2711,16 @@ hook.Add("EntityTakeDamage", "homigrad-damage", function(ent, dmgInfo)
 		effect:SetMagnitude(1)
 		effect:SetScale(1)
 		effect:SetRadius(4)
-		hg.BloodImpactEffect(effect, true, true)
+		hg.ForcedBloodImpactEffect(effect, true, true)
 		impact.hitSoundLevel = math.max(impact.hitSoundLevel or 0, 2)
 	end
 	hg.organism.PlayHitSound(org, dmgInfo, impact, inf, meleeContact, dmgPos, arterialWoundCount, dmg_before, inputHole)
-	if brokenSkullHeadImpact or (dmgInfo:IsDamageType(DMG_BULLET + DMG_BUCKSHOT) and dmgBlood > 1 and #inputHole > 0) then
+	if brokenSkullHeadImpact then
 		net.Start("hg_bloodimpact")
 		net.WriteVector(dmgPos)
 		net.WriteVector(dirCool / 15)
-		net.WriteFloat(brokenSkullHeadImpact and math.max(dmg / 8, 1) or dmg / 10)
-		net.WriteInt(brokenSkullHeadImpact and math.random(3, 5) or 1, 8)
+		net.WriteFloat(math.max(dmg / 8, 1))
+		net.WriteInt(-math.random(3, 5), 8)
 		net.SendPVS(dmgPos)
 	end
 	
@@ -3093,6 +3173,8 @@ local function velocityDamage(ent, data)
 	local impactTransfer = hg.GetImpactTransfer(data.HitObject:GetEntity(), data.HitObject, data.TheirSurfaceProps, math.Clamp(data.PhysObject:GetMass() * 3, 8, 60), data.HitPos, relativeVelocity:GetNormalized())
 	speed = speed * impactTransfer
 	local normalSpeed = math.abs(relativeVelocity:Dot(data.HitNormal)) * impactTransfer
+	if (ent.hgRollSafeUntil or 0) > CurTime() and normalSpeed < K.ragdoll_roll_safe_speed
+		and math.abs(data.HitNormal.z) > 0.5 and data.TheirOldVelocity:LengthSqr() < 10000 then return end
 	local dmg = math.max(normalSpeed - 170, 0) / 900
 	dmg = dmg ^ 1.28 * 0.95
 	if !data.HitObject:GetEntity():IsWorld() && !data.HitObject:GetEntity():IsRagdoll() then
@@ -3176,6 +3258,11 @@ local function velocityDamage(ent, data)
 			ent.hgLimbImpact = {entity = data.HitEntity, limb = impactLimb, time = now, speed = normalSpeed}
 		end
 	end
+	if (ent.hgStumbleActive or ent.hgStumbleFalling) and (hitgroup == HITGROUP_LEFTLEG or hitgroup == HITGROUP_RIGHTLEG)
+		and isvector(data.HitNormal) and math.abs(data.HitNormal.z) > 0.45 then
+		dmg = dmg * K.stumble_leg_impact_mul
+		dmgInfo:ScaleDamage(K.stumble_leg_impact_mul)
+	end
 	ent.hgImpactCooldowns = ent.hgImpactCooldowns or {}
 	local regionCooldown = ent.hgImpactCooldowns[hitgroup]
 	if regionCooldown and regionCooldown.expires > CurTime()
@@ -3183,11 +3270,17 @@ local function velocityDamage(ent, data)
 		return
 	end
 	ent.hgImpactCooldowns[hitgroup] = {expires = CurTime() + K.ragdoll_impact_cooldown, speed = normalSpeed}
+	local headWeight = hitgroup == HITGROUP_HEAD and hg.GetHeadWeightLoad(ent, relativeVelocity:GetNormalized()) or 0
 	if RagdollDamageBoneMul[hitgroup] then dmgInfo:ScaleDamage(RagdollDamageBoneMul[hitgroup]) end
 	if hitgroup == HITGROUP_HEAD and hg.RagdollTotalMass then
 		local bodyLoad = math.Clamp((hg.RagdollTotalMass(ent) / hg.RagdollTargetMass()) ^ 1.5, 0.5, 2.5)
 		dmg = dmg * bodyLoad
 		dmgInfo:ScaleDamage(bodyLoad)
+	end
+	if headWeight > 0 then
+		local weightMul = 1 + K.head_weight_damage_bonus * headWeight
+		dmg = dmg * weightMul
+		dmgInfo:ScaleDamage(weightMul)
 	end
 	local accessoryDamage = dmgInfo:GetDamage()
 	local collisionEnt = IsValid(data.HitObject) and data.HitObject:GetEntity() or nil
@@ -3230,6 +3323,7 @@ local function velocityDamage(ent, data)
 	local armorPlacement
 	local armorImpactApplied = false
 	local unarmoredImpactDamage = dmg
+	local preArmorDamage = dmg
 	local impactHelmet = org.owner.armors and fullCoverImpactHelmets[org.owner.armors.head] or false
 	local equippedHelmet = org.owner.GetEquipmentBySlot and org.owner:GetEquipmentBySlot(ZC_ARMOR_SLOT_HEAD)
 	local motorcycleHelmet = IsValid(equippedHelmet) and equippedHelmet.HitBoxSet == "new_helmet2"
@@ -3316,12 +3410,19 @@ local function velocityDamage(ent, data)
 			local headDamageMul = hadhelmet and 0.2 or 1
 			local oldSkull = org.skull
 			physicsImpact.brainEnergy = (structuralBudget + residual) * headDamageMul
+			local neckWasBroken = (org.spine3 or 0) >= 1
+			local neckImpact = math.Clamp((normalSpeed * (0.85 + 0.3 * headWeight) - K.neck_severity_light_speed) / K.neck_severity_range, 0, 1)
+			org.neckImpact = neckImpact
 			if lane.name == "spine3" then
 				hg.organism.input_list.spine3(org, bone, structuralBudget * lane.scale * (hadhelmet and 0.65 or 1), dmgInfo)
 			end
 
 			local skullImpactScale = lane.name == "spine3" and 2.25 or lane.scale
 			hg.organism.input_list.skull(org, bone, structuralBudget * skullImpactScale * headDamageMul * K.ragdoll_fall_skull_damage_mul, dmgInfo, nil, nil, nil, nil, physicsImpact)
+			org.neckImpact = nil
+			if neckWasBroken and neckImpact > 0.5 and (lane.name == "spine3" or headWeight > 0) and math.Rand(0, 1) < neckImpact then
+				hg.organism.KillFatalBrainDamage(org, true)
+			end
 			if lane.name ~= "spine3" then
 				if residual > 0.15 then
 					hg.organism.input_list.jaw(org, bone, math.min(residual, 0.8) * headDamageMul * K.ragdoll_fall_jaw_damage_mul, dmgInfo)
@@ -3348,12 +3449,12 @@ local function velocityDamage(ent, data)
 				org.lastSkullImpactBurst = CurTime() + 0.25
 				local skullImpactPos = getHeadImpactPos(ent, data.HitPos)
 				local impactDir = (data.OurOldVelocity - data.TheirOldVelocity):GetNormalized()
-				for _ = 1, skullBroke and 4 or 2 do
+				for _ = 1, skullBroke and 4 or 1 do
 					net.Start("hg_bloodimpact")
 					net.WriteVector(skullImpactPos)
 					net.WriteVector((impactDir + VectorRand(-0.6, 0.6)):GetNormalized() * math.Rand(0.15, 0.35))
 					net.WriteFloat(math.max(dmg * K.ragdoll_fall_skull_break_blood_mul, 4))
-					net.WriteInt(math.random(4, 7), 8)
+					net.WriteInt(skullBroke and -math.random(4, 6) or math.random(2, 4), 8)
 					net.SendPVS(skullImpactPos)
 				end
 				if hg.organism.BoneBloodDecals and (skullBroke or normalSpeed >= 700) then
@@ -3378,6 +3479,7 @@ local function velocityDamage(ent, data)
 	end
 
 	if hg.TryArmTraumaDrop then hg.TryArmTraumaDrop(ply, dmgInfo, hitgroup, ent) end
+	hg.organism.QueueHitShock(org, hitgroup, preArmorDamage * 20, dmg * 20, dmgInfo:GetDamageType())
 	hook_Run("HomigradDamage", ent, dmgInfo, hitgroup, ent, att.harm, {}, {})
 	
 	if org.isPly and ply then

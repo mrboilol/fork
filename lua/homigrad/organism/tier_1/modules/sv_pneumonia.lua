@@ -34,8 +34,8 @@ local PNEUMONIA_THOUGHTS = {
 }
 
 local function infectionsEnabled()
-	local cvar = GetConVar("hg_infections")
-	return not cvar or cvar:GetBool()
+	local main = GetConVar("hg_infection")
+	return not main or main:GetBool()
 end
 
 local function notify(owner, org, list, id)

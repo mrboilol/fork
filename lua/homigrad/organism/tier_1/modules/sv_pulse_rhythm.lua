@@ -196,7 +196,7 @@ function hg.organism.UpdateCardiacRhythm(owner, org, timeValue, s)
 		local vfElapsed = CurTime() - (org.fibrillationStart or CurTime())
 		local minVF = math.max(tonumber(cfg.HEMORRHAGE_VF_MIN_SECONDS) or 6, 1)
 		local noUsefulOutput = (org.cardiacOutput or 0) < 0.08
-		local vfLimit = 24 + adrenalineProtection * adrenalineRhythm.arrestDelay - (org.despairHeart or 0) * 10
+		local vfLimit = 24 + adrenalineProtection * adrenalineRhythm.arrestDelay - (org.despairHeart or 0) * 10 - hg.organism.GetColdFragility(org) * hg.organism.CardiacDrive.vfFastArrest
 		minVF = minVF + adrenalineProtection * adrenalineRhythm.minArrestDelay
 		if vfElapsed >= vfLimit or (noUsefulOutput and vfElapsed >= minVF) then
 			org.heartstop = true
@@ -256,6 +256,13 @@ function hg.organism.UpdateCardiacRhythm(owner, org, timeValue, s)
 			and not restartCirculationActive
 		local failedBradyStrain = hypovolemicBradyStrain > 0.25 and (org.heartStrain or 0) >= 0.95 and not restartCirculationActive
 		if failedCirculation or failedHypotension or failedBradyOutput or failedBradyStrain or org.heart >= 1 then org.heartstop = true end
+		local coldGiveUp, coldHeart = hg.organism.UpdateColdPumpFailure(org, timeValue, o2Value)
+		if coldGiveUp and not org.heartstop and not restartCirculationActive then
+			org.heartstop = true
+			org.coldPumpFailure = 0.5
+			org.arrestRhythm = math.Rand(0, 1) < coldHeart * hg.organism.CardiacDrive.giveUpAsystole and "asystole" or "pea"
+			org.arrestRhythmSince = CurTime()
+		end
 		if org.temperature > 42 then org.heartstop = true end
 	end
 	local hemorrhageDrivenLowOutput = criticalHemorrhageDepth > 0

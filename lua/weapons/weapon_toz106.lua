@@ -162,6 +162,7 @@ SWEP.Primary.Automatic = false
 SWEP.Primary.Ammo = "20/70 gauge"
 SWEP.Primary.Cone = 0
 SWEP.Primary.Spread = Vector(0.006, 0.006, 0.006)
+SWEP.ShotgunSpreadMul = 1.7
 SWEP.Primary.Damage = 17
 SWEP.Primary.Force = 12
 SWEP.Primary.Sound = {"weapons/darsu_eft/toz106/toz_fire_close1.mp3", 65, 90, 100}

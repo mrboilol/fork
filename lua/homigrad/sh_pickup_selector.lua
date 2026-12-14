@@ -152,8 +152,18 @@ local function pickupVisible(ply, ent)
 	return not tr.Hit or tr.Entity == ent
 end
 
+local function pruneRemoved(list)
+	for index = #list, 1, -1 do
+		if not IsValid(list[index]) then table.remove(list, index) end
+	end
+end
+
 local function scanNearbyPickups(ply)
-	if nextPickupScan > CurTime() then return nearbyPickups end
+	if nextPickupScan > CurTime() then
+		pruneRemoved(nearbyPickups)
+		pruneRemoved(nearbyInteractables)
+		return nearbyPickups
+	end
 	nextPickupScan = CurTime() + 0.08
 
 	nearbyPickups = {}

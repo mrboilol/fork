@@ -1,7 +1,6 @@
 local getBloodColor = FindMetaTable("Entity").GetBloodColor
 local isBulletDamage = FindMetaTable("CTakeDamageInfo").IsBulletDamage
 
-local util_Decal = util.Decal
 local math_random = math.random
 local rawget = rawget
 
@@ -42,8 +41,8 @@ local function playEffects(ent, data)
 	local bloodMat = rawget(bloodColors, bloodColor)
 	if not bloodMat then return end
 
-	util_Decal(bloodMat, hitPos, tempBloodPos, ent)
-	util_Decal(bloodMat, tempBloodPos, bloodPos, ent)
+	util.Decal(bloodMat, hitPos, tempBloodPos, ent)
+	util.Decal(bloodMat, tempBloodPos, bloodPos, ent)
 end
 
 hook.Add("PostEntityTakeDamage", "ResponsiveHits_PostEntityTakeDamage", playEffects)

@@ -82,6 +82,7 @@ module[1] = function(org)
 	if hg.organism.ResetPneumonia then hg.organism.ResetPneumonia(org) end
 
 	org.needle = 0
+	org.chestSealUntil = nil
 
 	org.tracheaPath = nil -- "trachea" or "pneumothorax" determined when first > 0.5
 
@@ -918,6 +919,11 @@ module[2] = function(owner, org, timeValue)
 
 	if success and org.vomitInThroat then success = false end
 
+	if hg.organism.TmpBrainstemBreath(org, timeValue) > 0 then
+		success = false
+		if org.tmpApnea then couldBreathe = false end
+	end
+
 	org.breathObstructed = couldBreathe and not success
 	org.breathFailed = not couldBreathe
 	org.breathStateAt = CurTime()
@@ -950,10 +956,11 @@ module[2] = function(owner, org, timeValue)
 	-- A decompression needle vents an existing pneumothorax; it must never make
 	-- an uninjured lung become punctured. The actual puncture remains until the
 	-- lung is repaired, so the condition can return after the temporary vent ends.
-	if hasPneumothorax and not needleActive then
+	local chestSealed = (org.chestSealUntil or 0) > CurTime()
+	if hasPneumothorax and not needleActive and not chestSealed then
 		org.pneumothorax = min(org.pneumothorax + timeValue / 12 * (org.lungsL[2] + org.lungsR[2]) * math.Clamp(org.conditionResistanceMul or 1, 0.05, 1), (org.lungsL[2] + org.lungsR[2]) / 2)
 	else
-		org.pneumothorax = max(org.pneumothorax - timeValue / 10, 0)
+		org.pneumothorax = max(org.pneumothorax - timeValue / ((chestSealed and not needleActive) and 45 or 10), 0)
 	end
 
 	local tensionPneumothorax = math.Clamp((org.pneumothorax - 0.5) / 0.5, 0, 1)

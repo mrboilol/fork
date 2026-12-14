@@ -1,21 +1,24 @@
 CAI.Config = CAI.Config or {}
 local C = CAI.Config
 
-CAI.STATE = {
-    IDLE = 0,
-    PATROL = 1,
-    ENGAGE = 2,
-    COVER = 3,
-    FLANK = 4,
-    SUPPRESS = 5,
-    SEARCH = 6,
-    RETREAT = 7,
-    INVESTIGATE = 8,
-    REGROUP = 9,
+CAI.PHASE = {
+    PRE_CONTACT = 0,
+    ASSESS      = 1,
+    ENGAGE      = 2,
+    MANEUVER    = 3,
+    COVER       = 4,
+    WITHDRAW    = 5,
+    POST_CONTACT = 6,
 }
 
-CAI.STATE_NAMES = {}
-for k, v in pairs(CAI.STATE) do CAI.STATE_NAMES[v] = k end
+CAI.PHASE_NAMES = {}
+for k, v in pairs(CAI.PHASE) do CAI.PHASE_NAMES[v] = k end
+
+function CAI.PhaseIs(data, phase, intent)
+    if data.phase ~= phase then return false end
+    if intent and data.phaseIntent ~= intent then return false end
+    return true
+end
 
 CAI.ROLE = {
     LEADER = 1,
@@ -33,9 +36,9 @@ C.NPCClasses = {
     ["npc_combine_s"] = { faction = "combine" },
     ["npc_metropolice"] = { faction = "combine" },
     ["npc_citizen"] = { faction = "resistance" },
-    ["npc_alyx"] = { faction = "resistance" },
-    ["npc_barney"] = { faction = "resistance" },
-    ["npc_monk"] = { faction = "resistance" },
+    ["npc_alyx"] = { faction = "resistance", noVoice = true, traits = { "Brave", "Accurate" } },
+    ["npc_barney"] = { faction = "resistance", noVoice = true, traits = { "Brave", "Accurate" } },
+    ["npc_monk"] = { faction = "resistance", noVoice = true, traits = { "Brave", "Accurate" } },
     ["npc_eli"] = { faction = "resistance" },
     ["npc_kleiner"] = { faction = "resistance" },
     ["npc_magnusson"] = { faction = "resistance" },
@@ -51,6 +54,10 @@ function CAI.RegisterNPCClass(class, tbl)
     C.NPCClasses[class] = tbl or { faction = "custom" }
 end
 
+C.OODA = {
+    PhaseCooldown = 1.5,  -- minimum seconds before phase can change (state.lua + ooda.lua)
+}
+
 C.LOD = {
 
     { dist = 1500, interval = 0.15 },
@@ -61,6 +68,59 @@ C.LOD = {
 C.MaxBrainThinksPerTick = 12
 C.ManagerTickRate = 0.05
 
+C.Engage = {
+    -- Distance (u) under which a NPC with no line of sight backs off to regain
+    -- a sightline. With line of sight it simply holds and fires instead.
+    PointBlank = 120,
+    -- Minimum seconds between SetSchedule calls (Entity.SetSchedule patch).
+    SchedCooldown = 0.2,
+    -- Minimum seconds between re-issuing the fire schedule (no schedule thrash).
+    RetryGap = 0.4,
+    -- Distance (u) within which a known enemy (fresh memory, no clean LOS) is
+    -- still engaged as a CQB push instead of falling to INVESTIGATE/SEARCH.
+    BlindPushRange = 1000,
+}
+
+C.Flank = {
+    -- cai_aggression at or above this lets any squad member peel off to flank a
+    -- hidden enemy. Below it, only a designated FLANKER flanks.
+    AggressiveAt = 0.7,
+    -- Distance (u) to the enemy (or any other enemy) at which a flank opens
+    -- fire and runs-and-guns instead of finishing the silent maneuver.
+    FireDist = 500,
+    -- Seconds: maximum age of rec.t (last known enemy position) to START a flank.
+    -- Checked only at initiation, not mid-flank, because rec.t ages during a
+    -- blind (no live LOS) flank.
+    FreshWindow = 8,
+    -- Lateral offset (u) from rec.pos at which we aim to reach the enemy's SIDE
+    -- (the flank/attack point). This is the heart of a flank: get off the enemy's
+    -- front, not sneak up to it.
+    FlankOffset = 400,
+    -- navPt snap reject radius (u): a snapped nav point further than this from the
+    -- intended offset is rejected, so routing stays in-space instead of collapsing
+    -- onto whatever cover happens to be near the NPC.
+    MaxSnap = 250,
+    -- Waypoint lateral-bow cap (u).
+    MaxBow = 500,
+    -- Waypoint forward-term cap (u).
+    ForwardCap = 600,
+    -- Waypoint forward fraction of the NPC->attackPos vector.
+    WaypointFrac = 0.5,
+    -- Waypoint side bias (u).
+    BowOffset = 300,
+    -- Envelope (u): the waypoint must stay within this of the NPC, so it cannot
+    -- route the NPC back across the enemy.
+    WaypointMax = 900,
+}
+
+C.Perceive = {
+    -- Distance (u) for the hard point-blank target-acquisition fallback: a
+    -- hostile player this close with line of sight is always noticed.
+    PointBlankAcquire = 250,
+    -- Throttle (s) for that scan so it is not run every think.
+    PointBlankScan = 0.5,
+}
+
 C.Cover = {
     SearchRadius = 1200,
     MinEnemyDist = 250,
@@ -68,7 +128,6 @@ C.Cover = {
     AllyCrowdDist = 110,
     CacheLifetime = 8,
     CompromiseTime = 1.6,
-    CompromiseSuppression = 25,
     Weights = {
         distSelf = 1.0,
         distEnemy = 1.2,
@@ -77,7 +136,33 @@ C.Cover = {
         danger = 2.5,
         flankRisk = 1.2,
         history = 1.0,
+        escapeRoute = 1.5,
+        highGround = 0.8,
+        nearChokepoint = 0.6,
+        dark = 0.5,
     },
+    CellSize = 128,
+    MapTTL = 8,
+    MaxPerCell = 6,
+    NearbyRadius = 500,
+    ScanBudget = 10,
+}
+
+C.Heatmap = {
+    Baseline = 25,
+    HeatIncrement = 10,
+    PatrolDecrement = 5,
+    HeatDecayRate = 0.25,
+    SafetyDecayRate = 0.4,
+    RadiateRadius = 200,
+    DangerThreshold = 35,
+    AuraRadiateRadius = 100,
+    AuraCoolRate = 0.5,
+    ConeRange = 500,
+    ConeFOV = 90,
+    ConeRays = 5,
+    ConeCoolRate = 1,
+    PatrolRadius = 1200,
 }
 
 C.Memory = {
@@ -105,13 +190,46 @@ C.Morale = {
 
 C.Suppression = {
     Radius = 140,
-    PerBullet = 9,
+    PerBullet = 14,
     Explosion = 45,
-    Decay = 14,
+    Decay = 9,
     Max = 100,
     PinnedAt = 55,
     PanicAt = 85,
+    FightOpenAggro = 0.5,
+    FightOpenSpread = 0.25,
+    FFMaxAllies = 4,
+    HurtGraceMin = 1.0,
+    HurtGraceMax = 3.0,
+    HurtCoverCdMin = 1.5,
+    HurtCoverCdMax = 8.0,
+    HurtExposeCd = 0.6,
     AccuracyPenaltySteps = { [30] = 1, [60] = 2, [85] = 3 },
+}
+
+C.Flinch = {
+    -- Jink step distance (u) used for the defensive reposition.
+    JinkDistMin = 120,
+    JinkDistMax = 300,
+    -- How often the jink destination is re-planned (anti-thrash; throttles the
+    -- cover search). Kept short so the maneuver reads as a semi-random weave.
+    JinkReplanMin = 0.3,
+    JinkReplanMax = 0.7,
+    -- Max lateral deviation (deg) applied to the plan's intended direction.
+    JinkAngleMax = 60,
+    -- Fraction a plan-moving NPC's destination is nudged toward nearby cover.
+    CoverLean = 0.25,
+    -- Burst/run cycle for an injected reposition: walk (return distracting
+    -- fire) then run (reposition), bounded by the hurt-grace window so return
+    -- fire is never indefinite.
+    BurstMin = 0.5,
+    BurstMax = 1.0,
+    RunMin = 0.4,
+    RunMax = 0.8,
+    -- Suppression level (0..100) at/above which the NPC counts as "being shot
+    -- at" and the flinch rule engages. Below a single hit's +18, so a lone
+    -- glancing hit still triggers a flinch.
+    UnderFireAt = 10,
 }
 
 C.WeaponPatterns = {
@@ -121,7 +239,7 @@ C.WeaponPatterns = {
     { pattern = "m249", archetype = "lmg" }, { pattern = "lmg", archetype = "lmg" },
     { pattern = "mg42", archetype = "lmg" }, { pattern = "minigun", archetype = "lmg" },
     { pattern = "rpg", archetype = "rocket" }, { pattern = "rocket", archetype = "rocket" },
-    { pattern = "launcher", archetype = "rocket" }, { pattern = "grenadelauncher", archetype = "rocket" },
+    { pattern = "launcher", archetype = "rocket" }, { pattern = "grenade", archetype = "rocket" },
     { pattern = "smg", archetype = "smg" }, { pattern = "mp5", archetype = "smg" },
     { pattern = "mac10", archetype = "smg" }, { pattern = "uzi", archetype = "smg" },
     { pattern = "pistol", archetype = "pistol" }, { pattern = "357", archetype = "pistol" },
@@ -133,33 +251,11 @@ C.WeaponResponses = {
     sniper = { idealDist = 500, aggression = -0.2, stayHidden = true },
     lmg = { idealDist = 900, aggression = -0.25, avoidExposure = true },
     rocket = { idealDist = 1200, aggression = -0.4, scatter = true },
+    melee = { idealDist = 430, aggression = 0.15, keepDistance = true },
     smg = { idealDist = 350, aggression = 0.35 },
     pistol = { idealDist = 400, aggression = 0.45 },
     rifle = { idealDist = 700, aggression = 0.0 },
-    -- someone with a club or bare hands: hold ground and shoot, step out of reach
-    melee = { idealDist = 300, aggression = 0.45, melee = true },
 }
-
--- Inside this an armed, steady NPC fights back instead of running for cover.
-C.CloseContactDist = 380
-C.PressFire = {
-    FreshFor = 2.5,
-    MinFactor = 0.7,
-    MaxFactor = 1.75,
-    SquadFreshFor = 8,
-    MinRange = 160,
-    Spread = 28,
-    MoveEvery = 0.45,
-}
-C.Hold = {
-    MinTime = 2.5,
-    MaxTime = 6,
-    RelocateTime = 3,
-    DodgeCooldown = 6,
-    FlankCooldown = 25,
-}
--- Close enough for a melee NPC's own attack to land; outside it they chase.
-C.MeleeReach = 85
 
 C.SoundPatterns = {
     { pattern = "footstep", type = "footstep", radius = 450 },
@@ -171,6 +267,7 @@ C.SoundPatterns = {
     { pattern = "explosion", type = "explosion", radius = 2500 },
     { pattern = "physics", type = "physics", radius = 550 },
     { pattern = "weapons/", type = "gunshot", radius = 2000 },
+    { pattern = "npc/", type = "battle", radius = 1800 },
 }
 C.SuppressedGunshotMult = 0.35
 
@@ -214,6 +311,7 @@ C.Voice = {
         searching = "searching",
         enemy_lost = "enemy_lost",
         need_backup = "need_backup",
+        need_help = "need_help",
     },
     SquadCooldown = 1.2,
 
@@ -479,4 +577,116 @@ C.Plan = {
     FlankMinMembers = 3,
     RetreatMoraleAvg = 30,
     PushAdvantage = 1.6,
+    PhaseDuration = {
+        [CAI.PHASE.PRE_CONTACT] = 4.5,
+        [CAI.PHASE.ASSESS] = 1.75,
+        [CAI.PHASE.ENGAGE] = 2.5,
+        [CAI.PHASE.MANEUVER] = 3.75,
+        [CAI.PHASE.COVER] = 2.25,
+        [CAI.PHASE.WITHDRAW] = 4.5,
+        [CAI.PHASE.POST_CONTACT] = 3,
+    },
+}
+
+C.LastVisGrace = 2.5
+
+C.SpatialMap = {
+    ScanInterval = 5.0,
+    ScanBudget = 40,
+    ChokepointWidth = 80,
+    HighGroundThreshold = 48,
+    RoomMinAreas = 3,
+    DoorwayMaxConnections = 2,
+    ChokepointTTL = 60,
+    RouteTTL = 45,
+    MaxChokepoints = 20,
+    MaxHighGround = 15,
+    MaxFlankRoutes = 10,
+    MaxRooms = 12,
+    MaxDoorways = 16,
+}
+
+C.SquadTactics = {
+    BoundInterval = 10,
+    BoundMoveDistance = 400,
+    BoundFireDuration = 2.5,
+    ClearSliceAngle = 15,
+    ClearSliceMax = 90,
+    ClearEntryDwell = 1.5,
+    StaggerOffset = 0.4,
+    StaggerFireWindow = 0.3,
+    MoveShootFraction = 0.5,
+    BattleAwarenessRadius = 1200,
+    BattleAwarenessDuration = 8,
+    MinSpacing = 150,
+    PatrolFormation = true,
+    FormationBreakRadius = 600,
+    SuppressorRatio = 0.33,
+}
+
+C.Push = {
+    CreepMult     = 1.2,
+    StopMult      = 0.45,
+    BoundStep     = 350,
+    BoundInterval = 1.8,
+    BurstDuration = 1.2,
+    CreepStep     = 100,
+    CreepInterval = 4,
+}
+
+C.Nav = {
+    StuckHardTimeout = 8,
+}
+
+C.Escape = {
+    PointBlank     = 150,
+    SurroundRadius = 320,
+    SurroundCount  = 2,
+    ClearDist      = 450,
+    Step           = 400,
+    ShoveRange     = 80,
+    MeleeHitGrace  = 1.5,
+    MeleeWindow    = 4,
+    OverwhelmHits  = 3,
+    WithdrawDist   = 350,
+}
+
+C.Melee = {
+    SwingRange      = 140,  
+    ReSwing         = 0.55,  
+    StepTime        = 0.35,  
+    StrafeStep      = 110,   
+    PlaybackRate    = 1.25,  
+    SupportRadius   = 450,   
+    SupportBonus    = 0.15,  
+    PistolPackSize  = 2,     
+    RushThreshold   = 0.55,
+    ShotgunOverride = 0.85,  
+    RushBase = {
+        unarmed = 1.0, melee = 1.0,
+        pistol = 0.45, smg = 0.35,
+        rifle = 0.10, lmg = 0.0,
+        sniper = 0.25, shotgun = -0.5,
+        rocket = 0.0, explosive = 0.0,
+    },
+    Ambush = {
+        MaxWait    = 12,   
+        PounceDist = 420,  
+        RepickDist = 900,  
+    },
+}
+
+C.SelfPreserve = {
+    DangerAvoid = {
+        DeferCap         = 9,
+        HoldTTL          = 30,
+        AllyDeathRadius  = 250,
+        AdvanceIntoRadius = 300,
+    },
+    HoldUnknown = {
+        PatienceMult = 1.5,
+    },
+    CornerPush = {
+        ConfidenceTime = 2.5,
+    },
 }

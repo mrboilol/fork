@@ -363,6 +363,8 @@ end
 
 -- Emit ring sound with station pooling from oldring
 local function EmitRingSound(soundPath, volume)
+    if hg and hg.SuddenBlackoutActive and hg.SuddenBlackoutActive() then return end
+
     if soundPath == SOUND_HEART then
         EnsureHeartStations()
 
@@ -417,6 +419,8 @@ local function UpdateRingAudio(heartRate, ringAlpha, org)
 end
 
 local function FadeCritLoop(path, target)
+    if hg and hg.SuddenBlackoutActive and hg.SuddenBlackoutActive() then target = 0 end
+
     local vol = SmoothAlpha(critLoopVolume[path] or 0, target, target > 0 and 1.5 or 3)
     critLoopVolume[path] = vol
     local st = critLoops[path]

@@ -213,6 +213,11 @@ end
 local function DropOldestSeg(src)
 	local q = src.segQueue
 	local s = q[src.segQHead]
+	while s and s.gone do
+		q[src.segQHead] = nil
+		src.segQHead = src.segQHead + 1
+		s = q[src.segQHead]
+	end
 	if not s then return end
 	q[src.segQHead] = nil
 	src.segQHead = src.segQHead + 1
@@ -279,6 +284,40 @@ function F.FreeSegs(src)
 	src.segs, src.segMesh, src.segDirty, src.segBuild, src.segQueue = nil, nil, nil, nil, nil
 	src.segGloss, src.segDyn, src.segInfo = nil, nil, nil
 	src.segCount = 0
+end
+
+-- Washing: a share of the body's blood goes with the water (or the alcohol). Streaks go one by
+-- one, beads shrink away, and what runs in the flow channels is let go once most is gone.
+function F.Wash(src, frac, total)
+	if frac <= 0 then return end
+	for i = #src.blobs, 1, -1 do
+		local b = src.blobs[i]
+		if not b.dead then
+			b.vol = b.vol * (1 - frac)
+			if b.vol < 0.003 then F.FreeBlob(b) end
+		end
+	end
+	if src.segs then
+		for bone, list in pairs(src.segs) do
+			local dyn = src.segDyn and src.segDyn[bone]
+			for i = #list, 1, -1 do
+				if math.random() < frac then
+					local s = list[i]
+					s.gone = true
+					table.remove(list, i)
+					if dyn then
+						for k = #dyn, 1, -1 do
+							if dyn[k] == s then table.remove(dyn, k) break end
+						end
+					end
+					src.segDirty[bone] = true
+					src.segCount = src.segCount - 1
+					F.segTotal = F.segTotal - 1
+				end
+			end
+		end
+	end
+	if total >= 0.85 and src.fc then FC.FreeSource(src) end
 end
 
 -- Hand all body streaks from one source to another (player -> corpse).
@@ -1906,8 +1945,43 @@ function F.DrawSource(src, body, immediate)
 end
 
 -- Z-City fires this right after it draws a character (player or ragdoll).
+-- Cheap blood: only the wound marks of a character are drawn.
+function F.DrawMarks(src, body)
+	local fn = FrameNumber()
+	if src.dsFrame == fn then return end
+	src.dsFrame = fn
+	local m = src.mesh
+	if not (m and src.marks and #src.marks > 0) then return end
+	local pose = src.pose
+	pose:Begin(-fn)
+	local cr, cg, cb = render.GetColorModulation()
+	local blend = render.GetBlend()
+	render.SetColorModulation(1, 1, 1)
+	render.SetBlend(1)
+	ABL.WoundFX.Draw(src, pose, 0.035 + src.dist * 0.00035)
+	render.SetColorModulation(cr, cg, cb)
+	render.SetBlend(blend)
+end
+
+function F.DrawMarksFallback()
+	if render.GetRenderTarget() ~= nil then return end
+	local lp = LocalPlayer()
+	local frame = FrameNumber()
+	for _, src in ipairs(ABL.Sources.list) do
+		local body = src.body
+		local viaZCity = src.appearFrame and src.appearFrame >= frame - 2
+		local hidden = body == lp and not lp:ShouldDrawLocalPlayer()
+		if not viaZCity and IsValid(body) and not hidden and src.visible and src.dist < 1600 and src.marks and #src.marks > 0
+			and not body:IsDormant() and not body:GetNoDraw() then
+			F.DrawMarks(src, body)
+		end
+	end
+end
+
 hook.Add("PostDrawAppearance", "ABL_BodyBlood", function(ent, ply)
-	if not ABL.Enabled() or not IsValid(ent) then return end
+	local full = ABL.Enabled()
+	if not full and not ABL.WoundsOnly() then return end
+	if not IsValid(ent) then return end
 	local src = ABL.Sources.byBody and ABL.Sources.byBody[ent]
 	if not src or src.body ~= ent then return end
 	if (src.segCount or 0) == 0 and #src.blobs == 0 and not (src.marks and #src.marks > 0) and not FC.Active(src) then return end
@@ -1924,6 +1998,11 @@ hook.Add("PostDrawAppearance", "ABL_BodyBlood", function(ent, ply)
 	local frame = FrameNumber()
 	if src.drawnFrame == frame then return end
 	src.drawnFrame = frame
+	if not full then
+		if L.CaptureView() then L.ApplyView() end
+		F.DrawMarks(src, ent)
+		return
+	end
 	ABL.Prof.MemBegin()
 	F.DrawSource(src, ent, true)
 	ABL.Prof.MemEnd()

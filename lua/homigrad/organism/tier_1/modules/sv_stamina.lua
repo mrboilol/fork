@@ -18,6 +18,18 @@ local recent_stamina_loss_hold_time = 1
 local recent_stamina_loss_fade_time = 4
 local ledge_hang_recovery_bonus = 3
 local stamina_recovery_per_second = 6.5
+
+local function adrenalineRegenMul(org)
+	local blood = math.Clamp(((org.blood or 5000) - 3000) / 1800, 0, 1)
+	local comfort = 1 - math.Clamp((org.pain or 0) / 60, 0, 1)
+	local state = hg.SimpleHealth and hg.SimpleHealth.GetState(org)
+	local body = state and math.Clamp(hg.SimpleHealth.GetHealth(state) / 100, 0, 1) or 1 - math.Clamp(org.infection or 0, 0, 1)
+	local healthy = math.min(blood, comfort, body)
+	local fed = math.Clamp((org.satiety or 0) / 100, 0, 1)
+	local vitamins = (org.thiamine or 0) > 0 and 2 or 1
+
+	return (1 + fed) * (1 + healthy * 0.5) * vitamins
+end
 local anger_combat_hold_time = 45
 local anger_decay_per_second = 0.015
 local anger_opponent_range = 3000
@@ -36,7 +48,9 @@ local function angerOpponentStanding(org, now)
 end
 local limb_stamina_recovery_per_second = 8.25
 local limb_stamina_rest_time = 1
-local leg_sprint_drain_per_second = 1.3
+local leg_sprint_drain_per_second = 2
+local leg_jog_drain_per_second = 0.7
+local effort_core_shield = 0.12
 local leg_recovery_mul = 1.5
 local leg_jog_recovery_mul = 0.6
 local leg_jump_cost = 3
@@ -51,16 +65,33 @@ local leg_fatigue_o2_debt = 3
 local arm_fatigue_o2_debt = 2
 local core_fatigue_o2_debt = 8
 local LIMB_REST_KEYS = {legs = "legsRestUntil", arms = "armsRestUntil"}
+local CIRCULATION_COST_BONUS = 0.35
+local CIRCULATION_REGEN_LOSS = 0.35
+local SHOCK_STAMINA_MAX_LOSS = 0.25
 --local Organism = hg.organism
+
+local function circulationCostMul(org)
+	return 1 + (hg.GetCirculatoryImpairment and hg.GetCirculatoryImpairment(org) or 0) * CIRCULATION_COST_BONUS
+end
 
 hg.organism.module.stamina = {}
 
 local module = hg.organism.module.stamina
 
-function hg.organism.ConsumeStamina(org, amount)
+local function effortCoreMul(org, ...)
+	local fatigue = 0
+	for _, pool in ipairs({...}) do
+		fatigue = max(fatigue, hg.GetLimbStaminaFatigue(org, pool))
+	end
+	return Lerp(fatigue, effort_core_shield, 1)
+end
+
+function hg.organism.ConsumeStamina(org, amount, effort)
 	if not org or not org.stamina then return 0 end
 	amount = math.max(tonumber(amount) or 0, 0)
 	if amount <= 0 or hg_infstamina:GetBool() then return 0 end
+	if effort then amount = amount * effortCoreMul(org, "arms") end
+	amount = amount * circulationCostMul(org)
 
 	local owner = org.owner
 	amount = amount * (IsValid(owner) and owner.StaminaExhaustMul or 1)
@@ -88,7 +119,7 @@ function hg.organism.ConsumeLimbStamina(org, pool, amount)
 	amount = amount * (IsValid(owner) and owner.GetTraitMultiplier and owner:GetTraitMultiplier("stamina_cost", 1) or 1)
 	if pool == "legs" then amount = amount * (1 + (stamina.weight or 0)) end
 	amount = amount / (1 + math.max(org.berserk or 0, 0)) / (org.superfighter and 4 or 1)
-	amount = amount * (1 + hg.GetLimbFatigue(org, pool) * fatigued_limb_cost_mul)
+	amount = amount * (1 + hg.GetLimbFatigue(org, pool) * fatigued_limb_cost_mul) * circulationCostMul(org)
 
 	local current = stamina[pool] or hg.LIMB_STAMINA_MAX
 	local limbFatigue = hg.GetLimbStaminaFatigue(org, pool)
@@ -317,6 +348,7 @@ module[2] = function(owner, org, timeValue)
 		--print(velLen)
 		if (owner:OnGround() or owner:WaterLevel() >= 2) and walk and not owner:InVehicle() and owner.hg_isJogging and org.stamina[1] > 20 then
 			stamina.sub = (owner:WaterLevel() >= 2 and 2 or 1) * (velLen ^ 0.5) * jog_stamina_cost
+			hg.organism.ConsumeLimbStamina(org, "legs", leg_jog_drain_per_second * (velLen ^ 0.5) * timeValue)
 		elseif (owner:OnGround() or owner:WaterLevel() >= 2) and walk and not owner:InVehicle() and owner.hg_isSprinting and org.stamina[1] > 20 then
 			stamina.sub = (owner:WaterLevel() >= 2 and 2 or 1) * (velLen ^ 0.5) * sprint_stamina_cost
 			hg.organism.ConsumeLimbStamina(org, "legs", leg_sprint_drain_per_second * (velLen ^ 0.5) * timeValue)
@@ -365,14 +397,15 @@ module[2] = function(owner, org, timeValue)
 	stamina.meleeExertionTime = now
 	stamina.sub = stamina.sub + math.max(stamina.meleeExertion - 1.25, 0) * 0.4
 
-	stamina.sub = stamina.sub + (org.stamina_damage or 0)
+	local illnessSub = org.stamina_damage or 0
+	stamina.sub = stamina.sub + illnessSub
 
 	org.stamina_damage = 0
 
 	stamina.sub = stamina.sub * (owner.StaminaExhaustMul or 1)
 	stamina.sub = stamina.sub * (owner.GetTraitMultiplier and owner:GetTraitMultiplier("stamina_cost", 1) or 1)
 
-	stamina.sub = stamina.sub / (1 + org.berserk)
+	stamina.sub = stamina.sub / (1 + org.berserk) * circulationCostMul(org)
 
 	stamina.subadd = 0
 
@@ -397,13 +430,15 @@ module[2] = function(owner, org, timeValue)
 	org.heatWeakness = heatWeakness
 	local traitStaminaMax = owner.GetTraitMultiplier and owner:GetTraitMultiplier("stamina_max", 1) or 1
 	stamina.max = ((org.superfighter and 2 or 1) * ((stamina.range * (1 - (org.pneumothorax) / 2) + org.adrenaline * 20 ) * (org.metabolicStaminaMul or math.max(1 - org.hemotransfusionshock, 0.2))) * math.max(1 - (org.hungry/100),0.65) * math.Clamp(0.55 + perfusionMoveMul * 0.45, 0.55, 1) * hypotensionStaminaMul) * heatStaminaMul * traitStaminaMax
+	stamina.max = stamina.max * (1 - (hg.GetShockImpairment and hg.GetShockImpairment(org) or 0) * SHOCK_STAMINA_MAX_LOSS)
 	stamina[1] = math.min(stamina[1], stamina.max)
 	local staminaFraction = math.Clamp(stamina[1] / math.max(stamina.max, 1), 0, 1)
 	local lowStamina = 1 - staminaFraction
 	local staminaDrainMul = Lerp(lowStamina, 1, low_stamina_drain_max_mul)
 	local staminaRecoveryMul = Lerp(lowStamina, 1, low_stamina_recovery_min_mul)
 	local staminaBeforeDrain = stamina[1]
-	stamina[1] = max(stamina[1] - stamina.sub * staminaDrainMul * timeValue * 12 * (2 - (org.o2[1] / org.o2.range)), 0)
+	local effortSub = max(stamina.sub - illnessSub, 0) * effortCoreMul(org, "legs", "arms") + min(illnessSub, stamina.sub)
+	stamina[1] = max(stamina[1] - effortSub * staminaDrainMul * timeValue * 12 * (2 - (org.o2[1] / org.o2.range)), 0)
 	if staminaBeforeDrain - stamina[1] > 0.01 then
 		stamina.recoveryPenaltyUntil = CurTime() + recent_stamina_loss_hold_time
 		stamina.recoveryPenaltyFadeUntil = stamina.recoveryPenaltyUntil + recent_stamina_loss_fade_time
@@ -453,7 +488,7 @@ module[2] = function(owner, org, timeValue)
 		org.lungsfunction and 1 or 0
 	)
 
-	stamina[1] = min(stamina[1] + stamina.regen * (stamina.regenMul or 1) * staminaRecoveryMul * recentLossRecoveryMul * timeValue * stamina_recovery_per_second * (org.noradrenaline / 2 + 1) * (org.adrenaline / 16 + 1) * (org.satiety/700 + 1) * pulseMultiplier * postureRecoveryMul * (1 + ledgeHang * ledge_hang_recovery_bonus) * physiologyRecoveryMul * (1 - heatWeakness * 0.65) * (owner.GetTraitMultiplier and owner:GetTraitMultiplier("stamina_recovery", 1) or 1), stamina.max)
+	stamina[1] = min(stamina[1] + stamina.regen * (stamina.regenMul or 1) * staminaRecoveryMul * recentLossRecoveryMul * timeValue * stamina_recovery_per_second * (org.noradrenaline / 2 + 1) * (org.adrenaline / 16 + 1) * (org.satiety/700 + 1) * pulseMultiplier * postureRecoveryMul * (1 + ledgeHang * ledge_hang_recovery_bonus) * physiologyRecoveryMul * (1 - heatWeakness * 0.65) * (owner.GetTraitMultiplier and owner:GetTraitMultiplier("stamina_recovery", 1) or 1) * (1 - (hg.GetCirculatoryImpairment and hg.GetCirculatoryImpairment(org) or 0) * CIRCULATION_REGEN_LOSS), stamina.max)
 	stamina.regenMul = math.Approach(stamina.regenMul or 1, 1, timeValue * (org.BlockRegenRecoverRate or 0.25))
 
 	local coreFatigue = hg.GetCoreFatigue(org)
@@ -478,9 +513,7 @@ module[2] = function(owner, org, timeValue)
 
 
 	if org.nextAdrenalineRegen and org.nextAdrenalineRegen < CurTime() then
-
-		org.adrenalineStorage = math.Approach(org.adrenalineStorage, 5, timeValue / 60 * (org.satiety * 0.01 + 1))
-
+		org.adrenalineStorage = math.Approach(org.adrenalineStorage, 5, timeValue / 90 * adrenalineRegenMul(org))
 	end
 
 
@@ -515,6 +548,18 @@ end
 
 
 
+function hg.organism.SpendAdrenaline(org, amount, cap)
+	local storage = org.adrenalineStorage or 0
+	local spent = math.min(amount, storage, (cap or 5) - (org.adrenaline or 0))
+	if spent <= 0 then return 0 end
+
+	org.adrenaline = (org.adrenaline or 0) + spent
+	org.adrenalineStorage = storage - spent
+	org.nextAdrenalineRegen = CurTime() + 30
+
+	return spent
+end
+
 function hg.organism.AddNaturalAdrenaline(org, fAmount)
 
 	if org.otrub and not org.heartstop then return end
@@ -528,23 +573,12 @@ function hg.organism.AddNaturalAdrenaline(org, fAmount)
 	fAmount = fAmount * 0.45 * hg.organism.GetAdrenalineGainMul(org)
 	if org.heartstop then fAmount = fAmount * 0.75 end
 
-	local storage = org.adrenalineStorage or 0
-	local reserveK = math.Clamp(storage / 5, 0, 1)
-	local reserveAmt = math.min(storage, fAmount)
-	local exhaustedAmt = math.max(fAmount - reserveAmt, 0) * 0.08
-	local amt = reserveAmt + exhaustedAmt
+	org.adrenalineReserveEffectiveness = math.Clamp((org.adrenalineStorage or 0) / 5, 0, 1)
 
+	local amt = hg.organism.SpendAdrenaline(org, fAmount)
 	if amt <= 0 then return end
 
-	
-
-	org.adrenaline = math.min(org.adrenaline + amt, 5)
 	org._adrenalineHoldUntil = math.max(org._adrenalineHoldUntil or 0, CurTime() + math.Clamp(amt * 2, 1, 8))
-
-	org.adrenalineStorage = math.max(storage - reserveAmt, 0)
-	org.adrenalineReserveEffectiveness = reserveK
-
-	org.nextAdrenalineRegen = CurTime() + 30
 
 end
 
@@ -571,13 +605,8 @@ function hg.organism.AddTraumaAdrenaline(org, fAmount)
 	hg.organism.AddNaturalAdrenaline(org, fAmount)
 
 	if now < (org.betaBlockerUntil or 0) then return end
-	local lacking = trauma_adrenaline_floor - (org.adrenaline or 0)
-	if lacking <= 0 then return end
-
-	org.adrenaline = trauma_adrenaline_floor
+	if hg.organism.SpendAdrenaline(org, trauma_adrenaline_floor - (org.adrenaline or 0), trauma_adrenaline_floor) <= 0 then return end
 	org._adrenalineHoldUntil = math.max(org._adrenalineHoldUntil or 0, now + 3)
-	org.adrenalineStorage = math.max((org.adrenalineStorage or 0) - lacking, 0)
-	org.nextAdrenalineRegen = now + 30
 end
 
 function hg.organism.RileAnger(org, amount, adrenalineAmount, opponent)

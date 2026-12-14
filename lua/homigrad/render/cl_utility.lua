@@ -1012,9 +1012,15 @@ players : 1 humans, 0 bots (20 max)
 
 --\\ CL Utils setting adjustments
 	if CLIENT then
-		RunConsoleCommand("r_decals", "16384")
+		RunConsoleCommand("r_decals", "2048")
 		if ConVarExists("r_decal_overlap_count") then
 			RunConsoleCommand("r_decal_overlap_count", "32")
+		end
+		if ConVarExists("r_decal_overlap_area") then
+			RunConsoleCommand("r_decal_overlap_area", "1")
+		end
+		if ConVarExists("r_decal_cover_count") then
+			RunConsoleCommand("r_decal_cover_count", "64")
 		end
 
 		hook.Add("Think","RemoveMe_001",function()

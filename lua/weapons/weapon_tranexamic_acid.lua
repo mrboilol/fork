@@ -8,11 +8,11 @@ SWEP.Primary.Wait = 1
 SWEP.Primary.Next = 0
 SWEP.HoldType = "normal"
 SWEP.ViewModel = ""
-SWEP.WorldModel = "models/morphine_syrette/morphine.mdl"
-SWEP.Model = "models/morphine_syrette/morphine.mdl"
+SWEP.WorldModel = "models/zcity/medical/syringe_medium.mdl"
+SWEP.Model = "models/zcity/medical/syringe_medium.mdl"
 if CLIENT then
-	SWEP.WepSelectIcon = Material("vgui/icons/ico_manitol.png")
-	SWEP.IconOverride = "vgui/icons/ico_manitol.png"
+	SWEP.WepSelectIcon = Material("tranexamicacid.png")
+	SWEP.IconOverride = "entities/weapon_tranexamicacid.png"
 	SWEP.BounceWeaponIcon = false
 end
 
@@ -21,8 +21,8 @@ SWEP.AutoSwitchFrom = false
 SWEP.Slot = 3
 SWEP.SlotPos = 1
 SWEP.WorkWithFake = true
-SWEP.offsetVec = Vector(8, -1.5, 0)
-SWEP.offsetAng = Angle(-30, 20, 180)
+SWEP.offsetVec = Vector(4.3, -1.5, -1)
+SWEP.offsetAng = Angle(0, 0, -90)
 SWEP.modes = 1
 SWEP.modeNames = {
 	[1] = "tranexamic acid",
@@ -50,10 +50,9 @@ SWEP.modeValuesdef = {
 }
 SWEP.ShouldDeleteOnFullUse = false
 
-local hg_healanims = ConVarExists("hg_healanims") and GetConVar("hg_healanims") or CreateConVar("hg_healanims", 0, FCVAR_REPLICATED + FCVAR_ARCHIVE, "Healing method: 0 = original models + progressive minigames, 1 = Judge animations", 0, 1)
 
 function SWEP:Think()
-	if not self:GetOwner():KeyDown(IN_ATTACK) and not hg_healanims:GetBool() then
+	if not self:GetOwner():KeyDown(IN_ATTACK) then
 		self:SetHolding(math.max(self:GetHolding() - 4, 0))
 	end
 	
@@ -81,7 +80,7 @@ if SERVER then
 
 		if self.modeValues[1] == 0 then return end
 
-		if ent == hg.GetCurrentCharacter(owner) and not hg_healanims:GetBool() then
+		if ent == hg.GetCurrentCharacter(owner) then
 			self:SetHolding(math.min(self:GetHolding() + 4, 100))
 
 			if self:GetHolding() < 100 then return end

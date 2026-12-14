@@ -9,7 +9,6 @@ SWEP.Spawnable = true
 SWEP.Primary.Wait = 1
 SWEP.Primary.Next = 0
 
-local hg_healanims = ConVarExists("hg_healanims") and GetConVar("hg_healanims") or CreateConVar("hg_healanims", 0, FCVAR_REPLICATED + FCVAR_ARCHIVE, "Healing method: 0 = original models + progressive minigames, 1 = Judge animations", 0, 1)
 
 if CLIENT then
 	SWEP.WepSelectIcon = Material("vgui/wep_jack_hmcd_bandage")
@@ -151,7 +150,8 @@ if SERVER then
 	end
 
 	local function wrapGreen(ent, boneName, applied)
-		if not boneName or not hg.AddBandageLayer(ent, boneName, applied) then return end
+		if not boneName then return end
+		hg.AddBandageLayer(ent, boneName, applied)
 
 		local state = ent.bandaged_limbs[boneName]
 		if istable(state) then
@@ -184,7 +184,7 @@ if SERVER then
 		if not org then return end
 
 		local owner = self:GetOwner()
-		if ent == hg.GetCurrentCharacter(owner) and not hg_healanims:GetBool() then
+		if ent == hg.GetCurrentCharacter(owner) then
 			self:SetHolding(math.min(self:GetHolding() + 10, 100))
 			if self:GetHolding() < 100 then return end
 		end

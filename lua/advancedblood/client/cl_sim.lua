@@ -220,6 +220,24 @@ hook.Add("PreDrawTranslucentRenderables", "ABL_Draw", function(depth, skybox, sk
 	Ema("draw", ((t7 - t0) - (t5 - t4)) * 1000)
 end)
 
+-- Cheap blood (hg_supercheapblood 1 / 2) keeps only the wound marks: no blood is simulated or
+-- drawn, the hit records, marks and their healing and washing run on their own.
+hook.Add("Think", "ABL_SimWounds", function()
+	if ABL.Enabled() or not ABL.WoundsOnly() then return end
+	ABL.BodyMesh.RunJobs(1.5)
+	L.UpdateView()
+	ABL.Sources.Update()
+	ABL.Wounds.Think()
+end)
+
+hook.Add("PreDrawTranslucentRenderables", "ABL_DrawWounds", function(depth, skybox, skybox3d)
+	if depth or skybox or skybox3d then return end
+	if ABL.Enabled() or not ABL.WoundsOnly() then return end
+	if not L.CaptureView() then return end
+	L.ApplyView()
+	ABL.Flow.DrawMarksFallback()
+end)
+
 hook.Add("PostCleanupMap", "ABL_Cleanup", function()
 	ABL.ClearAll(false)
 end)
@@ -234,8 +252,8 @@ end)
 cvars.AddChangeCallback("abl_cl_enabled", function(_, _, new)
 	if new == "0" then ABL.ClearAll(true) end
 end, "ABL_Toggle")
-cvars.AddChangeCallback("hg_supercheapblood", function(_, _, new)
-	if new ~= "0" then ABL.ClearAll(true) end
+cvars.AddChangeCallback("hg_supercheapblood", function(_, old, new)
+	if new ~= "0" and old == "0" then ABL.ClearAll(true) end
 end, "ABL_Toggle")
 
 concommand.Add("abl_clear", function()

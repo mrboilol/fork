@@ -65,6 +65,7 @@ SWEP.Primary.Damage = 19 * 8
 SWEP.Primary.Force = 10
 SWEP.Primary.Cone = 0
 SWEP.Primary.Spread = 0.04
+SWEP.ShotgunSpreadMul = 0.67
 SWEP.Primary.NumShots = 8
 SWEP.Primary.Wait = 0.4
 

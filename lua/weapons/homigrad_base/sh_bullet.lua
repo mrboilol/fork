@@ -891,10 +891,7 @@ end*/
 function SWEP:GetPelletSpread(owner, ammotype)
 	ammotype = ammotype or self:GetBulletSettings()
 	local isShotgun = self.IsShotgun or self.Category == "Weapons - Shotguns"
-	local baseSpread = isShotgun and Vector(0.04, 0.04, 0) or (ammotype.Spread or self.Primary.Spread or 0) * 3
-	if self.ShotgunTubeReload and self.ShotgunManualCycle then
-		baseSpread = baseSpread * (self.ShotgunSpreadMul or 1 / 3)
-	end
+	local baseSpread = isShotgun and Vector(0.012, 0.012, 0) * (self.ShotgunSpreadMul or 1) or (ammotype.Spread or self.Primary.Spread or 0) * 3
 
 	local accuracyMul = 1
 	if IsValid(owner) and owner:IsPlayer() then

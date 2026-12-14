@@ -9,11 +9,12 @@ SWEP.Primary.Wait = 1
 SWEP.Primary.Next = 0
 SWEP.HoldType = "slam"
 SWEP.ViewModel = ""
-SWEP.WorldModel = "models/zcity/other/bloodbag.mdl"
+SWEP.WorldModel = "models/zcity/medical/iv_blood.mdl"
+SWEP.EmptyWorldModel = "models/zcity/medical/iv_empty.mdl"
 SWEP.BagVolume = 500
 if CLIENT then
-	SWEP.WepSelectIcon = Material("zcity/hud/wepicons/bloodbag.png")
-	SWEP.IconOverride = "zcity/hud/wepicons/bloodbag.png"
+	SWEP.WepSelectIcon = Material("largebloodbag.png")
+	SWEP.IconOverride = "entities/weapon_largebloodbag.png"
 	SWEP.BounceWeaponIcon = false
 end
 SWEP.AutoSwitchTo = false
@@ -21,8 +22,8 @@ SWEP.AutoSwitchFrom = false
 SWEP.Slot = 3
 SWEP.SlotPos = 1
 SWEP.WorkWithFake = true
-SWEP.offsetVec = Vector(4, -4, 0)
-SWEP.offsetAng = Angle(-30, 20, 180)
+SWEP.offsetVec = Vector(4, -3, -1)
+SWEP.offsetAng = Angle(-80, 190, 180)
 SWEP.modeNames = {
 	[1] = "blood"
 }
@@ -116,7 +117,6 @@ end
 
 local math = math
 local maxTransfusionBlood = hg and hg.organism and hg.organism.MAX_TRANSFUSION_BLOOD or 6500
-local hg_healanims = ConVarExists("hg_healanims") and GetConVar("hg_healanims") or CreateConVar("hg_healanims", 0, FCVAR_REPLICATED + FCVAR_ARCHIVE, "Healing method: 0 = original models + progressive minigames, 1 = Judge animations", 0, 1)
 
 local drainKarmaThreshold = 250
 local drainKarmaPerMl = 0.04
@@ -127,7 +127,7 @@ if SERVER then
 	local function infuseBag(self, ent)
 		local org = ent.organism
 		local stored = self.modeValues[1] * self.BagVolume
-		local dose = math.min(stored, FrameTime() * 250 * math.max((org.pulse or 70) / 70, 0.3))
+		local dose = math.min(stored, FrameTime() * 750 * math.max((org.pulse or 70) / 70, 0.3))
 		if self.bloodtype == "saline" then return hg.organism.InfuseSaline(org, dose), true end
 
 		local compatible = hg.organism.bloodtypes[self.bloodtype or "o-"][org.bloodtype or "o-"]
@@ -141,7 +141,7 @@ if SERVER then
 			local clean = 1 - math.Clamp(self.bacteria or 0, 0, 1)
 			org.hemotransfusionshock = math.max(org.hemotransfusionshock - gain / 600 * clean, 0)
 		else
-			org.hemotransfusionshock = math.min(org.hemotransfusionshock + math.min(FrameTime() * 0.5, stored / 500), 2)
+			org.hemotransfusionshock = math.min(org.hemotransfusionshock + math.min(FrameTime() * 1.5, stored / 500), 2)
 		end
 		hg.organism.TransfuseBlood(org, gain, self.bloodph, self.bacteria)
 		if (self.bloodtype == "c-" or self.furryinfected) and ent.PlayerClassName ~= "furry" then
@@ -205,7 +205,7 @@ if SERVER then
 
 		if (org.blood or 0) <= 0 then return end
 
-		local drained = hg.organism.DrainBlood(org, FrameTime() * math.max((org.pulse or 70) / 70, 0.3) * 250)
+		local drained = hg.organism.DrainBlood(org, FrameTime() * math.max((org.pulse or 70) / 70, 0.3) * 750)
 
 		local victim = hg.RagdollOwner(ent) or ent
 		self.drainedFrom = self.drainedFrom or {}
@@ -238,11 +238,9 @@ if SERVER then
 
 	function SWEP:PrimaryAttack()
 		local owner = self:GetOwner()
-		if not hg_healanims:GetBool() then
-			self:SetHolding(math.min(self:GetHolding() + 50, 100))
+		self:SetHolding(math.min(self:GetHolding() + 50, 100))
 
-			if self:GetHolding() < 100 then return end
-		end
+		if self:GetHolding() < 100 then return end
 
 		if not self:GetOwner():KeyPressed(IN_ATTACK) then return end
 
@@ -268,7 +266,7 @@ if SERVER then
 		local owner = self:GetOwner()
 		if not IsValid(owner) then return end
 
-		if not owner:KeyDown(IN_ATTACK) and not hg_healanims:GetBool() then
+		if not owner:KeyDown(IN_ATTACK) then
 			self:SetHolding(math.max(self:GetHolding() - 12, 0))
 		end
 		
@@ -284,7 +282,7 @@ if SERVER then
 					local ent = hg.GetCurrentCharacter(ent)
 					if ent:GetVelocity():LengthSqr() < 25 and ent.organism.blood > 2000 and (not self.bloodtype or ent.organism.bloodtype == self.bloodtype) then
 						local old = -(-self.modeValues[1])
-						self.modeValues[1] = math.min(self.modeValues[1] + FrameTime() * (math.max(ent.organism.pulse / 70,0.3)) * 0.5 * 500 / self.BagVolume,1)
+						self.modeValues[1] = math.min(self.modeValues[1] + FrameTime() * (math.max(ent.organism.pulse / 70,0.3)) * 1.5 * 500 / self.BagVolume,1)
 						self.bloodtype = ent.organism.bloodtype
 						local added = self.modeValues[1] - old
 						if added > 0 then
@@ -384,6 +382,14 @@ else
 		local owner = self:GetOwner()
 		if not IsValid(owner) then return end
 
+		local fill = self:GetNetVar("modeValues", {})[1] or 0
+		self.modeNames[1] = (fill > 0 and self:GetNetVar("type", "o-") == "saline") and "saline" or "blood"
+	end
+
+	function SWEP:GetDetailText()
+		local owner = self:GetOwner()
+		if not IsValid(owner) then return end
+
 		local ent = hg.eyeTrace(owner).Entity
 		ent = IsValid(ent) and ent.organism and ent or owner
 		local fill = self:GetNetVar("modeValues", {})[1] or 0
@@ -393,17 +399,19 @@ else
 		if fill > 0 and fluid == "saline" then
 			if mode == 1 then action = "give saline" end
 			if mode == 2 then action = "empty saline before taking blood" end
-			self.modeNames[1] = action .. " | saline: " .. math.Round(fill * self.BagVolume) .. " mL"
-		else
-			local recipient = ent.organism and ent.organism.bloodtype or "unknown"
-			self.modeNames[1] = action .. (fill > 0 and " | in: " .. fluid or "") .. " | recipient: " .. recipient
+			return string.upper(string.sub(action, 1, 1)) .. string.sub(action, 2) .. " | Saline: " .. math.Round(fill * self.BagVolume) .. " mL"
 		end
+
+		local recipient = string.upper(tostring(ent.organism and ent.organism.bloodtype or "unknown"))
+		action = string.upper(string.sub(action, 1, 1)) .. string.sub(action, 2)
+		return action .. (fill > 0 and " | Blood Type: " .. string.upper(tostring(fluid)) or "") .. " | Recipient: " .. recipient
 	end
 
 	function SWEP:AfterDrawModel(wm,nodraw)
-		local set = (self:GetHasBlood() and 0 or 1)//IsValid(self:GetOwner()) and (self:GetHasBlood() and 0 or 1) or (self:GetHasBlood() and 1 or 0)
-		if IsValid(wm) and wm:GetBodygroup(0) != set then
-			wm:SetBodygroup(0, set)
+		if not IsValid(wm) then return end
+		local model = self:GetHasBlood() and self.WorldModel or self.EmptyWorldModel or self.WorldModel
+		if string.lower(tostring(wm:GetModel())) ~= string.lower(model) then
+			wm:SetModel(model)
 		end
 	end
 end

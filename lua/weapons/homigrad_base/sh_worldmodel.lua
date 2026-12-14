@@ -192,13 +192,14 @@ function SWEP:ChangeGunPos(dtime)
 	local strength = (not stanceOneHanded and support.oneHanded and not self.IgnoreOneArmPenalties and 0.7 or 1) / math.sqrt(1 + armInjury)
 	local combat = hg.GetCombatCondition and hg.GetCombatCondition(ply) or nil
 	local instability = combat and math.Clamp(1 - (combat.stability or 1), 0, 1) or 0
-	local reaction = Lerp(proficiency, 0.1, 0.035) * (1 + instability * 0.6)
-	local controlFreq = Lerp(proficiency, 6.5, 13) * strength
+	local sluggish = combat and combat.sluggish or 0
+	local reaction = Lerp(proficiency, 0.1, 0.035) * (1 + instability * 0.6) * (1 + sluggish * 1.5)
+	local controlFreq = Lerp(proficiency, 6.5, 13) * strength * Lerp(sluggish, 1, 0.7)
 	local controlDamping = Lerp(proficiency, 0.55, 1.05)
 	local calm = self:GetAimCalmMul(ply)
 	local boneSway = self:GetBoneInjurySway(ply)
-	local tremor = 25 * (1 + instability * 4 + (self.recoilAimPenalty or 0) * 0.5) * (1 + armInjury * 0.6) * calm + boneSway * 90
-	local sway = 38 * (fatigueLoad + instability * 2) * calm + boneSway * 70
+	local tremor = 9 * (1 + instability * 4 + (self.recoilAimPenalty or 0) * 1.2) * (1 + armInjury * 0.6) * calm + boneSway * 90
+	local sway = 38 * (0.2 + fatigueLoad + instability * 2 + sluggish * 1.2) * calm + boneSway * 70
 	local K = hg.PsycheCombat
 	local psyPanic = combat and combat.panic or 0
 	local psyTraining = combat and combat.training or 0
@@ -984,9 +985,10 @@ function SWEP:WorldModel_Transform(bNoApply, bNoAdditional, model)
 		
 		if hg.EquipmentImpactPose then newPos, newAng = hg.EquipmentImpactPose(self, newPos, newAng) end
 		if hg.ResolveEquipmentClearance then
-			local clearedPos = hg.ResolveEquipmentClearance(self, owner, model:GetModel(), newPos, newAng, model:GetModelScale(), muzzlePos)
-			desiredPos = desiredPos + (clearedPos - newPos)
-			newPos = clearedPos
+			local clearedPos, clearedAng = hg.ResolveEquipmentClearance(self, owner, model:GetModel(), newPos, newAng, model:GetModelScale(), muzzlePos, desiredPos)
+			local handLocalPos, handLocalAng = WorldToLocal(desiredPos, desiredAng, newPos, newAng)
+			desiredPos, desiredAng = LocalToWorld(handLocalPos, handLocalAng, clearedPos, clearedAng)
+			newPos, newAng = clearedPos, clearedAng
 		end
 
 		if bNoApply then

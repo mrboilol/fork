@@ -133,7 +133,6 @@ function SWEP:SecondaryAttack()
 	self:Heal(hg.GetCurrentCharacter(owner) or owner)
 end
 
-local hg_healanims = ConVarExists("hg_healanims") and GetConVar("hg_healanims") or CreateConVar("hg_healanims", 0, FCVAR_REPLICATED + FCVAR_ARCHIVE, "Healing method: 0 = original models + progressive minigames, 1 = Judge animations", 0, 1)
 
 local lang1, lang2 = Angle(0, -10, 0), Angle(0, 10, 0)
 local ang_eat = Angle(1, 0, 0)
@@ -151,7 +150,7 @@ function SWEP:Think()
 	self:SetHold(self.HoldType)
 
 	local owner = self:GetOwner()
-	if IsValid(owner) and not owner:KeyDown(IN_ATTACK) and not hg_healanims:GetBool() then
+	if IsValid(owner) and not owner:KeyDown(IN_ATTACK) then
 		self:SetHolding(math.max(self:GetHolding() - 12, 0))
 	end
 end
@@ -173,19 +172,12 @@ if SERVER then
 		if self.CDEating > CurTime() then return end
 
 		local owner = self:GetOwner()
-		if ent == hg.GetCurrentCharacter(owner) and hg_healanims:GetBool() then
-			self:SetHolding(math.min(self:GetHolding() + 10, 100))
-
-			if self:GetHolding() < 100 then
-				return
-			end
-		end
 
 		local isDrink = self.WaterModel[self.WorldModel]
 		local teethLost = math.Clamp(org.teethLost or 0, 0, 32)
 		local chewPenalty = isDrink and 0 or teethLost / 32
 
-		org.satiety = org.satiety + 25/5
+		hg.organism.Consume(org, isDrink and 0 or 5, isDrink and 10 or 0)
 		owner:ViewPunch(ang_eat)
 		
 		ent:EmitSound(isDrink and "snd_jack_hmcd_drink"..math.random(3)..".wav" or "snd_jack_hmcd_eat"..math.random(4)..".wav", 60, math.random(95, 105))

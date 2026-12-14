@@ -39,8 +39,14 @@ local function countEntries(tbl)
 end
 
 local function gauge(id, position, key, stops, def)
+	local cvar = def.cvar
+	def.cvar = nil
 	def.position = position
 	def.active = function(_, org)
+		if cvar then
+			local convar = GetConVar(cvar)
+			if convar and not convar:GetBool() then return end
+		end
 		local value = num(org, key)
 		local level = high(value, stops)
 		if level > 0 then return level, pct(value) end
@@ -117,28 +123,33 @@ local function joinFindings(found)
 	return string.upper(string.sub(text, 1, 1)) .. string.sub(text, 2) .. "."
 end
 
-local function limbBreaks(org)
+local function scanLines(found, suffix)
+	local lines = {}
+	for index, finding in ipairs(found) do
+		local text = finding.label and (finding.label .. " " .. finding.word) or finding.text
+		lines[index] = string.upper(string.sub(text, 1, 1)) .. string.sub(text, 2) .. (suffix and suffix(finding) or "")
+	end
+
+	return #lines > 0 and lines or nil
+end
+
+local armKeys = {"larm", "rarm"}
+local legKeys = {"lleg", "rleg"}
+
+local function limbBreaks(org, group)
 	local broken, cracked = {}, {}
-	for _, limb in ipairs(limbKeys) do
+	for _, limb in ipairs(group or limbKeys) do
 		if org[limb .. "amputated"] ~= true then
 			if hg.IsLimbFractured(org, limb) then
 				broken[#broken + 1] = limb
 			else
 				local up, down = hg.GetLimbSegmentDamage(org, limb)
-				if math.max(up, down) >= 0.875 then cracked[#cracked + 1] = limb end
+				if math.max(up, down) >= (hg.GreenstickThreshold or 0.85) then cracked[#cracked + 1] = limb end
 			end
 		end
 	end
 
 	return broken, cracked
-end
-
-local function hasLeg(limbs)
-	for _, limb in ipairs(limbs) do
-		if string.find(limb, "leg", 1, true) then return true end
-	end
-
-	return false
 end
 
 local function isAxialBreak(org)
@@ -217,11 +228,14 @@ local function oxygenState(org)
 	local oxygen = istable(org.o2) and num(org.o2, 1, 30) or num(org, "o2", 30)
 	local maximum = istable(org.o2) and num(org.o2, "range", 30) or 30
 	local state = hg.SimpleHealth and hg.SimpleHealth.GetLocalState and hg.SimpleHealth.GetLocalState()
+	local loss
 	if state and state.oxy then
-		oxygen = math.min(oxygen, maximum * (1 - math.Clamp(state.oxy / hg.SimpleHealth.Config.oxy.countdownStart, 0, 1)))
+		local fraction = math.Clamp(state.oxy / hg.SimpleHealth.Config.oxy.countdownStart, 0, 1)
+		oxygen = maximum * (1 - fraction)
+		loss = math.floor(fraction * 100)
 	end
 
-	return oxygen, maximum
+	return oxygen, maximum, loss
 end
 
 local function chestKind(org)
@@ -289,7 +303,7 @@ Define("bleeding", {
 	active = function(_, org)
 		local bleed = num(org, "bleed")
 		local level = high(bleed, {0.2, 1.5, 5, 12})
-		if level > 0 then return level, math.Round(bleed, 2) end
+		if level > 0 then return level, math.Round(bleed, 2) .. " ml/s" end
 	end,
 	name = {
 		chipped = {"Minor Bleeding", "Bleeding", "Severe Bleeding", "Massive Bleeding"},
@@ -405,12 +419,29 @@ Define("palpitations", {
 	end,
 })
 
+Define("pain", {
+	position = 17,
+	active = function(_, org)
+		if org.berserkActive2 == true then return end
+		local pain = num(org, "pain")
+		if pain <= 20 then return end
+		return pain >= 85 and 4 or pain >= 60 and 3 or pain > 45 and 2 or 1, math.floor(pain)
+	end,
+	name = {"Aching", "Pain", "Severe Pain", "Agony"},
+	description = {
+		"Something hurts.",
+		"You are in pain and it is hard to focus.",
+		"The pain is overwhelming.",
+		"You can barely think through the agony.",
+	},
+})
+
 Define("hypoxemia", {
 	position = 20,
 	active = function(_, org)
-		local oxygen, maximum = oxygenState(org)
+		local oxygen, maximum, loss = oxygenState(org)
 		if oxygen >= math.min(28, maximum) then return end
-		return oxygen < 8 and 4 or oxygen < 14 and 3 or oxygen < 23 and 2 or 1, math.floor(oxygen)
+		return oxygen < 8 and 4 or oxygen < 14 and 3 or oxygen < 23 and 2 or 1, loss and loss .. "%" or math.floor(oxygen)
 	end,
 	name = {
 		chipped = {"Low Oxygen", "Hypoxemia", "Severe Hypoxemia", "Critical Hypoxemia"},
@@ -422,22 +453,6 @@ Define("hypoxemia", {
 		"You are suffocating.",
 		"You are about to black out from lack of air.",
 	},
-})
-
-Define("carbon_monoxide", {
-	position = 21,
-	active = function(_, org)
-		local co, co2 = num(org, "CO"), num(org, "co2")
-		local coLevel = co > 5 and (co >= 25 and 4 or co >= 20 and 3 or co >= 10 and 2 or 1) or 0
-		local co2Level = co2 >= 8 and (co2 >= 24 and 4 or co2 >= 18 and 3 or co2 >= 12 and 2 or 1) or 0
-		local level = math.max(coLevel, co2Level)
-		if level > 0 then return level, pct(math.Clamp(math.max(coLevel > 0 and co / 30 or 0, co2Level > 0 and co2 / 30 or 0), 0, 1)) end
-	end,
-	name = {
-		chipped = function(_, _, _, org) if num(org, "CO") > 5 then return "Carbon Monoxide" end end,
-		all = {"Stale Air", "Dizzy and Sick", "Poisoned Air", "Choking on Fumes"},
-	},
-	description = "The air you are breathing is making you ill.",
 })
 
 Define("bradypnea", {
@@ -473,7 +488,7 @@ Define("choking", {
 	description = "Something is blocking your airway.",
 })
 
-local chestKinds = {"pneumothorax", "hemothorax", "hemopneumothorax", "tamponade", "lungwater", "pneumonia"}
+local chestKinds = {"pneumothorax", "hemothorax", "hemopneumothorax", "tamponade", "pneumonia"}
 
 for index, kind in ipairs(chestKinds) do
 	local common = kind == "lungwater" or kind == "pneumonia"
@@ -586,19 +601,6 @@ Define("no_eye", {
 	description = "You cannot see properly.",
 })
 
-Define("blinded", {
-	position = 38,
-	active = function(ply, org)
-		local pepper = ply:GetNWFloat("PS_BlindEndTime", 0) > CurTime()
-		local disorientation = num(org, "disorientation")
-		if disorientation <= 0.2 and not pepper then return end
-		local level = high(disorientation, {0.2, 1, 2.5, 3.5})
-		return pepper and math.max(level, 2) or level
-	end,
-	name = {"Blurred Vision", "Disoriented", "Badly Disoriented", "Blinded"},
-	description = "Your vision and balance are failing.",
-})
-
 Define("tinnitus", {
 	position = 39,
 	active = function(ply, org)
@@ -633,6 +635,7 @@ Define("tissue_damage", {
 		all = {"Cuts and Bruises", "Wounded", "Badly Wounded", "Mangled"},
 	},
 	description = function(_, _, _, org) return joinFindings((tissueFindings(org))) end,
+	scan = function(_, _, _, org) return scanLines((tissueFindings(org))) end,
 })
 
 Define("muscle_damage", {
@@ -647,6 +650,9 @@ Define("muscle_damage", {
 		simplehealth = false,
 	},
 	description = function(_, _, _, org) return joinFindings((muscleFindings(org))) end,
+	scan = function(_, _, _, org)
+		return scanLines((muscleFindings(org)), function(finding) return " - " .. pct(finding.value) end)
+	end,
 })
 
 Define("burning", {
@@ -663,34 +669,48 @@ Define("burning", {
 	description = "STOP READING THIS AND PUT THE FIRE OUT",
 })
 
+local function limbFracture(id, position, group, noun)
+	local upper = string.upper(string.sub(noun, 1, 1)) .. string.sub(noun, 2)
+	Define(id, {
+		position = position,
+		active = function(_, org)
+			local broken, cracked = limbBreaks(org, group)
+			if #broken > 0 then return #broken, #broken end
+			if #cracked > 0 then return 1, #cracked end
+		end,
+		name = {
+			chipped = function(level, _, _, org)
+				local broken = limbBreaks(org, group)
+				if #broken == 0 then return "Greenstick Fracture (" .. upper .. ")" end
+				return level > 1 and ("Fractured " .. upper .. "s") or ("Fractured " .. upper)
+			end,
+			all = function(level, _, _, org)
+				local broken = limbBreaks(org, group)
+				if #broken == 0 then return "Cracked " .. upper end
+				return level > 1 and ("Broken " .. upper .. "s") or ("Broken " .. upper)
+			end,
+		},
+		description = function(_, _, _, org)
+			local broken = limbBreaks(org, group)
+			if #broken == 0 then return "A bone in your " .. noun .. " is cracked but not broken through. Straining it will snap it." end
+			return "Your " .. noun .. (#broken > 1 and "s are" or " is") .. " broken."
+		end,
+	})
+end
+
+limbFracture("fracture_arm", 43, armKeys, "arm")
+limbFracture("fracture_leg", 43.5, legKeys, "leg")
+
 Define("fracture", {
-	position = 43,
+	position = 43.7,
 	active = function(_, org)
-		local broken, cracked = limbBreaks(org)
-		local axial = isAxialBreak(org)
-		if #broken > 0 then return axial and 4 or math.ceil(#broken / 2), #broken end
-		if axial then return 4, 1 end
-		if #cracked > 0 then return 1, #cracked end
+		if isAxialBreak(org) then return 4, 1 end
 	end,
 	name = {
-		chipped = function(level, _, _, org)
-			local broken = limbBreaks(org)
-			if #broken == 0 and not isAxialBreak(org) then return "Greenstick Fracture" end
-			if #broken == 0 then return num(org, "chest") >= 0.95 and "Rib Fracture" or "Pelvic Fracture" end
-			return ({"Fracture", "Multiple Fractures", "Severe Fractures", "Critical Fractures"})[level]
-		end,
-		all = function(level, _, _, org)
-			local broken = limbBreaks(org)
-			if #broken == 0 and not isAxialBreak(org) then return "Cracked Bone" end
-			if #broken == 0 then return num(org, "chest") >= 0.95 and "Broken Ribs" or "Broken Pelvis" end
-			return ({"Broken Bone", "Broken Bones", "Badly Broken", "Shattered"})[level]
-		end,
+		chipped = function(_, _, _, org) return num(org, "chest") >= 0.95 and "Rib Fracture" or "Pelvic Fracture" end,
+		all = function(_, _, _, org) return num(org, "chest") >= 0.95 and "Broken Ribs" or "Broken Pelvis" end,
 	},
-	description = function(_, _, _, org)
-		local broken = limbBreaks(org)
-		if #broken == 0 and not isAxialBreak(org) then return "A bone is cracked but not broken through. Straining it will snap it." end
-		return "One or more bones are broken."
-	end,
+	description = "One or more bones are broken.",
 })
 
 Define("dislocated", {
@@ -845,16 +865,6 @@ Define("sepsis", {
 	description = "Something is wrong with your blood and you feel ill.",
 })
 
-gauge("hepatic_failure", 53, "hepaticFailure", severeStops, {
-	name = {chipped = {"Liver Stress", "Liver Damage", "Liver Failure", "Acute Liver Failure"}, unchipped = false, simplehealth = false},
-	description = "Your liver can no longer clean your blood.",
-})
-
-gauge("renal_failure", 54, "renalFailure", severeStops, {
-	name = {chipped = {"Kidney Stress", "Kidney Damage", "Kidney Failure", "Acute Kidney Failure"}, unchipped = false, simplehealth = false},
-	description = "Your kidneys can no longer filter your blood.",
-})
-
 gauge("rhabdo", 55, "rhabdo", severeStops, {
 	name = {chipped = {"Muscle Breakdown", "Rhabdomyolysis", "Severe Rhabdomyolysis", "Critical Rhabdomyolysis"}, unchipped = false, simplehealth = false},
 	description = "Broken-down muscle is flooding your blood and straining your kidneys.",
@@ -904,17 +914,6 @@ Define("vascular_clot", {
 	end,
 })
 
-Define("nausea", {
-	position = 59,
-	active = function(_, org)
-		local nausea = num(org, "nausea")
-		local level = high(nausea, {0.2, 0.4, 0.6, 0.8})
-		if level > 0 then return level, pct(math.min(nausea, 1)) end
-	end,
-	name = {"Queasy", "Nauseous", "Sick", "Retching"},
-	description = "Your stomach is turning and you may vomit.",
-})
-
 Define("encumbered", {
 	position = 60,
 	active = function(ply, org)
@@ -953,33 +952,28 @@ for _, pool in ipairs({"legs", "arms"}) do
 	})
 end
 
-Define("analgesia", {
-	position = 64,
-	active = function(_, org)
-		local level = analgesiaState(org)
-		if level then return level, math.Round(math.max(num(org, "analgesia"), num(org, "painkiller")), 1) end
-	end,
-	mood = function(_, _, _, org) return select(2, analgesiaState(org)) end,
-	name = function(level, _, _, org)
-		if select(2, analgesiaState(org)) == "bad" then return ({"Overmedicated", "Opioid Overdose", "Severe Overdose", "Critical Overdose"})[level] end
-		return ({"Numbed", "Pain Relief", "Heavy Pain Relief", "Deep Pain Relief"})[level]
-	end,
-	description = function(_, _, _, org)
-		if select(2, analgesiaState(org)) == "bad" then return "You are overdosing on opioids." end
-		return "You are on opioids."
-	end,
-})
+local function simpleToxinLevel()
+	local state = hg.SimpleHealth and hg.SimpleHealth.GetLocalState and hg.SimpleHealth.GetLocalState()
+	local maximum = hg.SimpleHealth and hg.SimpleHealth.Config and hg.SimpleHealth.Config.maxHealth
+	if not state or not isnumber(state.toxin) or not maximum then return 0 end
+	return high(state.toxin / maximum, {0.05, 0.25, 0.5, 0.75})
+end
 
 Define("poisoning", {
 	position = 65,
-	active = function(_, org)
+	active = function(_, org, variant)
 		local tranquilizer, poison = num(org, "tranquilizer"), num(org, "poisonLoad")
-		if tranquilizer <= 0 and poison <= 0 then return end
+		local simple = variant == "simplehealth" and simpleToxinLevel() or 0
+		if tranquilizer <= 0 and poison <= 0 and simple <= 0 then return end
 		local level = math.max(tranquilizer > 0 and high(tranquilizer, {0.01, 3, 10, 25}) or 0, poison > 0 and poison + 1 or 0)
 		if tranquilizer > 0 and poison > 0 then level = level + 1 end
-		return level
+		return math.max(level, simple)
 	end,
 	name = {
+		simplehealth = function(level, _, _, org)
+			if num(org, "poisonLoad") <= 0 and simpleToxinLevel() > 0 then return ({"Mild Toxins", "Poisoned", "Badly Poisoned", "Lethal Toxins"})[level] end
+			return num(org, "poisonLoad") > 0 and "Poisoned" or "Drowsy From Drugs"
+		end,
 		chipped = function(_, _, _, org) return num(org, "poisonLoad") > 0 and "Poisoned" or "Sedated" end,
 		all = function(_, _, _, org) return num(org, "poisonLoad") > 0 and "Poisoned" or "Drowsy From Drugs" end,
 	},
@@ -1020,17 +1014,6 @@ Define("tourniquet", {
 	description = "A tourniquet is stopping the bleeding. Do not leave it on too long.",
 })
 
-Define("bandaged", {
-	position = 69,
-	mood = "good",
-	active = function(ply)
-		local count = countEntries(ply:GetNetVar("bandaged_limbs", {}))
-		if count > 0 then return math.min(count, 4), count end
-	end,
-	name = "Bandaged",
-	description = "Your wounds are dressed and healing.",
-})
-
 Define("armored", {
 	position = 70,
 	mood = "good",
@@ -1043,23 +1026,20 @@ Define("armored", {
 })
 
 gauge("panic", 71, "panicattack", {0.03, 0.35, 0.6, 0.85}, {
+	cvar = "hg_panic",
 	name = {"Nervous", "Anxious", "Panicking", "Panic Attack"},
 	description = "Fear is taking over your body.",
 })
 
-gauge("anger", 72, "anger", {0.01, 0.25, 0.5, 0.75}, {
-	mood = "good",
-	name = {"Irritated", "Angry", "Furious", "Enraged"},
-	description = "Anger is driving you on.",
-})
-
 gauge("happy", 73, "goodmood", {0.1, 0.35, 0.6, 0.85}, {
+	cvar = "hg_depression",
 	mood = "good",
 	name = {"Content", "Happy", "Joyful", "Euphoric"},
 	description = "You feel good.",
 })
 
 gauge("depression", 74, "depression", {0.03, 0.25, 0.6, 0.85}, {
+	cvar = "hg_depression",
 	name = {"Unhappy", "Dreary", "Miserable", "Despairing"},
 	description = {
 		"Something feels off about the world.",
@@ -1070,23 +1050,15 @@ gauge("depression", 74, "depression", {0.03, 0.25, 0.6, 0.85}, {
 })
 
 gauge("hopelessness", 76, "hopelessness", mentalStops, {
+	cvar = "hg_depression",
 	name = "Hopeless",
 	description = "You are sure nothing will get better.",
 })
 
 gauge("desolation", 77, "desolation", mentalStops, {
+	cvar = "hg_depression",
 	name = "Desolate",
 	description = "You feel completely alone.",
-})
-
-gauge("resignation", 78, "resignation", mentalStops, {
-	name = "Resigned",
-	description = "You have stopped fighting to live.",
-})
-
-gauge("cotard", 79, "cotard", {0.01, 0.5, 0.75, 0.95}, {
-	name = {chipped = "Cotard Delusion", all = "Feeling Dead"},
-	description = "You are convinced you are already dead.",
 })
 
 Define("hunger", {
@@ -1153,19 +1125,38 @@ gauge("spinal_cord_failure", 47.1, "spinalBradypnea", {0.05, 0.3, 0.6, 0.85}, {
 	description = "Your damaged spinal cord is failing to drive your breathing and heart.",
 })
 
+local function legSlowdown(org)
+	local debuff = hg.GetLimbDebuffMultiplier and hg.GetLimbDebuffMultiplier(org) or 1
+	local walk = 1
+	for _, limb in ipairs({"lleg", "rleg"}) do
+		local damage = num(org, limb)
+		local base = damage >= 0.5 and math.max(1 - damage, 0.72) or 1
+		if org[limb .. "dislocation"] == true then base = base * 0.75 end
+		if hg.SoftTissue then base = base * hg.SoftTissue.GetLegSpeedMul(org, limb) end
+		walk = walk * (1 - (1 - base) * debuff)
+	end
+	if num(org, "pelvis") >= 1 then walk = walk * 0.4 end
+
+	return 1 - walk
+end
+
 Define("immobilization", {
 	position = 45.5,
 	active = function(_, org)
 		local value = num(org, "immobilization")
 		local slowed = (1 - math.Clamp(num(org, "perfusionMoveMul", 1), 0, 1)) / 0.35
-		local level = math.max(high(value, {10, 30, 60, 85}), high(slowed, {0.1, 0.3, 0.6, 0.85}))
-		if level > 0 then return level, math.floor(math.max(value, slowed * 100)) end
+		local legs = legSlowdown(org)
+		local level = math.max(high(value, {10, 30, 60, 85}), high(slowed, {0.1, 0.3, 0.6, 0.85}), high(legs, {0.1, 0.3, 0.6, 0.85}))
+		if level > 0 then return level, math.floor(math.max(value, slowed * 100, legs * 100)) end
 	end,
 	name = {
 		chipped = {"Reduced Mobility", "Limited Mobility", "Barely Mobile", "Immobilized"},
 		all = {"Moving Stiffly", "Hard to Move", "Barely Moving", "Cannot Move"},
 	},
-	description = "Your injuries are keeping you from moving freely.",
+	description = function(_, _, _, org)
+		if legSlowdown(org) >= 0.1 then return "Your injured legs or pelvis are slowing you down." end
+		return "Your injuries are keeping you from moving freely."
+	end,
 })
 
 Define("lactate", {
@@ -1197,30 +1188,19 @@ Define("simple_countdown", {
 	description = "boi ur cooked",
 })
 
-Define("simple_toxin", {
-	position = 53,
-	active = function(_, org)
-		local state = hg.SimpleHealth and hg.SimpleHealth.GetLocalState and hg.SimpleHealth.GetLocalState()
-		local maximum = hg.SimpleHealth and hg.SimpleHealth.Config and hg.SimpleHealth.Config.maxHealth
-		if not state or not isnumber(state.toxin) or not maximum then return end
-		local fraction = state.toxin / maximum
-		local level = high(fraction, {0.05, 0.25, 0.5, 0.75})
-		if level > 0 then return level, math.floor(state.toxin) end
-	end,
-	name = {simplehealth = {"Mild Toxins", "Poisoned", "Badly Poisoned", "Lethal Toxins"}},
-	description = "Toxins in your blood are eating away at your health.",
-})
+local noCard = {stomach_pain = true, side_pain = true, back_pain = true, cough = true, chest_discomfort = true}
 
 for _, sensation in ipairs(hg.Sensations.List) do
-	if not sensation.thoughtOnly then MB.Sensation(sensation.id, sensation) end
+	if not sensation.thoughtOnly and not noCard[sensation.id] then MB.Sensation(sensation.id, sensation) end
 end
 
-local function clinical(id, position, active, names, description)
+local function clinical(id, position, active, names, description, scan)
 	Define(id, {
 		position = position,
 		active = active,
 		name = {chipped = names, unchipped = false, simplehealth = false},
 		description = {chipped = description},
+		scan = scan,
 	})
 end
 
@@ -1240,34 +1220,19 @@ local function rising(key, stops, unit, digits)
 	end
 end
 
-clinical("arterial_bleed", 10.1, rising("arterialBleed", {0.05, 2, 6, 12}, " ml/s"),
-	{"Minor Arterial Hemorrhage", "Arterial Hemorrhage", "Severe Arterial Hemorrhage", "Massive Arterial Hemorrhage"},
-	"One or more of your arteries is open.")
-
-clinical("aortic_injury", 10.2, function(_, org)
-	local aorta = num(org, "aorta")
-	if aorta > 0 then return aorta >= 1 and 4 or 3, pct(math.min(aorta, 1)) end
-end, {[3] = "Aortic Injury", [4] = "Aortic Rupture"}, "Your aorta is torn.")
+Define("arterial_bleed", {
+	position = 10.1,
+	active = rising("arterialBleed", {0.05, 2, 6, 12}, " ml/s"),
+	name = {
+		chipped = {"Minor Arterial Hemorrhage", "Arterial Hemorrhage", "Severe Arterial Hemorrhage", "Massive Arterial Hemorrhage"},
+		all = {"Pulsing Blood", "Spurting Blood", "Blood Spraying Out", "Arterial Gushing"},
+	},
+	description = "One or more of your arteries is open.",
+})
 
 clinical("tissue_perfusion", 12.5, falling("perfusion", 1, {0.75, 0.55, 0.35, 0.15}),
 	{"Reduced Perfusion", "Hypoperfusion", "Severe Hypoperfusion", "Perfusion Failure"},
 	"Your tissues are not getting enough blood.")
-
-clinical("blood_pressure", 13.5, function(_, org)
-	if org.heartstop then return end
-	local pressure = num(org, "bloodPressure", 93)
-	local value = math.floor(math.max(pressure, 0)) .. " MAP"
-	local falls = low(pressure, {70, 60, 50, 35})
-	if falls > 0 then return falls, value end
-	local rises = high(pressure, {115, 130, 145, 165})
-	if rises > 0 then return rises, value end
-end, function(level, _, _, org)
-	if num(org, "bloodPressure", 93) < 93 then return ({"Hypotension", "Marked Hypotension", "Severe Hypotension", "Circulatory Collapse"})[level] end
-	return ({"Hypertension", "Marked Hypertension", "Severe Hypertension", "Hypertensive Crisis"})[level]
-end, function(_, _, _, org)
-	if num(org, "bloodPressure", 93) < 93 then return "Your blood pressure is too low to supply your organs." end
-	return "Your blood pressure is high enough to damage vessels."
-end)
 
 clinical("myocardial_perfusion", 15.1, falling("myocardialOxygen", 1, {0.75, 0.55, 0.35, 0.15}),
 	{"Reduced Myocardial Perfusion", "Myocardial Ischemia", "Severe Myocardial Ischemia", "Critical Myocardial Ischemia"},
@@ -1303,13 +1268,23 @@ local organList = {
 	{"liver", "Liver"}, {"flank", "Kidney"}, {"gut", "Bowel"},
 }
 
+local function organWord(value)
+	if value >= 0.9 then return "destroyed" end
+	if value >= 0.65 then return "badly damaged" end
+	if value >= 0.4 then return "damaged" end
+
+	return "bruised"
+end
+
 local function organFindings(org)
 	local found = {}
 	for _, organ in ipairs(organList) do
 		local value = org[organ[1]]
 		if istable(value) then value = value[1] end
 		value = math.min(tonumber(value) or 0, 1)
-		if value >= 0.15 then found[#found + 1] = {key = organ[1], value = value, text = string.lower(organ[2]) .. " " .. pct(value)} end
+		if value >= 0.15 then
+			found[#found + 1] = {key = organ[1], value = value, label = organ[2], word = organWord(value), text = string.lower(organ[2]) .. " " .. pct(value)}
+		end
 	end
 	table.sort(found, function(a, b) return a.value > b.value end)
 
@@ -1320,7 +1295,10 @@ clinical("organ_trauma", 48, function(_, org)
 	local found = organFindings(org)
 	if found[1] then return math.max(high(found[1].value, {0.15, 0.4, 0.65, 0.9}), 1), #found end
 end, {"Minor Organ Trauma", "Organ Trauma", "Severe Organ Trauma", "Critical Organ Trauma"},
-	function(_, _, _, org) return joinFindings(organFindings(org)) end)
+	function(_, _, _, org) return joinFindings(organFindings(org)) end,
+	function(_, _, _, org)
+		return scanLines(organFindings(org), function(finding) return " - " .. pct(finding.value) end)
+	end)
 
 clinical("peritonitis", 48.6, function(_, org)
 	local inflamed, perforation = num(org, "peritonitis"), num(org, "gutPerforation")
@@ -1331,23 +1309,6 @@ end, function(level, _, _, org)
 	if num(org, "peritonitis") <= 0.05 then return "Bowel Perforation" end
 	return ({"Early Peritonitis", "Peritonitis", "Severe Peritonitis", "Septic Peritonitis"})[level]
 end, "Your bowel contents are inflaming your abdomen. This needs surgery.")
-
-clinical("white_cells", 52.1, function(_, org)
-	local wbc = num(org, "wbc", 7.5)
-	local level = low(wbc, {4, 3, 1.5, 0.5})
-	if level == 0 then level = high(wbc, {11, 14, 17, 20}) end
-	if level > 0 then return level, math.Round(wbc, 1) .. " K/uL" end
-end, function(level, _, _, org)
-	if num(org, "wbc", 7.5) < 7.5 then return ({"Low White Cells", "Leukopenia", "Severe Leukopenia", "Immune Collapse"})[level] end
-	return ({"Raised White Cells", "Leukocytosis", "Marked Leukocytosis", "Extreme Leukocytosis"})[level]
-end, function(_, _, _, org)
-	if num(org, "wbc", 7.5) < 7.5 then return "You have too few white blood cells to fight infection." end
-	return "Your immune system is fighting hard."
-end)
-
-clinical("transfusion_reaction", 52.2, rising("hemotransfusionshock", {0.1, 0.3, 0.6, 0.9}, "", 2),
-	{"Mild Transfusion Reaction", "Transfusion Reaction", "Hemolytic Reaction", "Hemotransfusion Shock"},
-	"Your body is attacking blood of the wrong type.")
 
 clinical("uremia", 54.1, function(_, org)
 	local uremia = num(org, "uremia")
@@ -1496,7 +1457,6 @@ local icons = {
 	brain_fog = "brainfog",
 	stroke_risk = {"strokerisk", "strokerisk", "strokerisk", "stroke"},
 	no_eye = staged("blind", "blind2"),
-	blinded = "dizzy",
 	tinnitus = "deaf",
 	deaf = "deaf2",
 	headache = "headache",
@@ -1507,13 +1467,14 @@ local icons = {
 	tissue_damage = "tissuedmg",
 	muscle_damage = "muscledmg",
 	burning = "fire",
+	fracture_arm = function(_, _, _, org)
+		return #limbBreaks(org, armKeys) > 0 and "brokenarm" or "greenstickarm"
+	end,
+	fracture_leg = function(_, _, _, org)
+		return #limbBreaks(org, legKeys) > 0 and "brokenleg" or "greenstickleg"
+	end,
 	fracture = function(_, _, _, org)
-		local broken, cracked = limbBreaks(org)
-		if #broken > 0 then return hasLeg(broken) and "brokenleg" or "brokenarm" end
-		if num(org, "chest") >= 0.95 then return "brokenribs" end
-		if num(org, "pelvis") >= 0.95 then return "greenstick" end
-		if #cracked > 0 then return hasLeg(cracked) and "greenstickleg" or "greenstickarm" end
-		return "greenstick"
+		return num(org, "chest") >= 0.95 and "brokenribs" or "greenstick"
 	end,
 	dislocated = function(_, _, _, org)
 		for _, limb in ipairs({"lleg", "rleg"}) do
@@ -1546,8 +1507,9 @@ local icons = {
 	adrenaline = "adrenaline",
 	tourniquet = "tourniqueton",
 	armored = "armored",
+	pain = function(level, _, _, org) return level >= 4 and "agony" or num(org, "painHabit") >= 0.5 and "painhabit" or "pain" end,
+	rhabdo = "muscle",
 	panic = "panic",
-	anger = "anger",
 	happy = staged("happy1", "happy2"),
 	depression = {"sad1", "sad2", "sad3", "sad4"},
 	hopelessness = "hopeless",
@@ -1556,12 +1518,6 @@ local icons = {
 	full = "hungergood",
 	thirst = staged("thirstbad", "dessicated"),
 	simple_countdown = "ded",
-	simple_toxin = "toxins",
-	lungwater = "dyspnea",
-	carbon_monoxide = "dyspnea",
-	chest_discomfort = "dyspnea",
-	cough = "dyspnea",
-	blood_pressure = function(_, _, _, org) return num(org, "bloodPressure", 93) < 93 and "lowpulse" or "highpulse" end,
 	fast_breathing = "hyperventilation",
 	hypoxia = "hypoxia",
 	stunned = "stunned",

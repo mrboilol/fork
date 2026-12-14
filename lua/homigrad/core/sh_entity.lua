@@ -187,9 +187,17 @@ function hg.IsOnGround(ent)
 end
 
 local bloodImpactsCvar
-function hg.BloodImpactEffect(data, ...)
+function hg.BloodImpactsEnabled()
 	bloodImpactsCvar = bloodImpactsCvar or GetConVar("hg_bloodimpacts") or CreateConVar("hg_bloodimpacts", 0, FCVAR_ARCHIVE + FCVAR_REPLICATED, "Enable custom blood impact effects spray cool kill death", 0, 1)
-	if not bloodImpactsCvar:GetBool() then return end
+	return bloodImpactsCvar:GetBool()
+end
+
+function hg.BloodImpactEffect(data, ...)
+	if not hg.BloodImpactsEnabled() then return end
+	util.Effect("BloodImpact", data, ...)
+end
+
+function hg.ForcedBloodImpactEffect(data, ...)
 	util.Effect("BloodImpact", data, ...)
 end
 
@@ -218,6 +226,5 @@ end
 
 local fleshMats = {[MAT_FLESH] = true, [MAT_BLOODYFLESH] = true, [MAT_ALIENFLESH] = true, [MAT_ANTLION] = true}
 function hg.SuppressFleshImpact(tr)
-	bloodImpactsCvar = bloodImpactsCvar or GetConVar("hg_bloodimpacts") or CreateConVar("hg_bloodimpacts", 0, FCVAR_ARCHIVE + FCVAR_REPLICATED, "Enable custom blood impact effects spray cool kill death", 0, 1)
-	return not bloodImpactsCvar:GetBool() and fleshMats[tr.MatType] == true
+	return not hg.BloodImpactsEnabled() and fleshMats[tr.MatType] == true
 end

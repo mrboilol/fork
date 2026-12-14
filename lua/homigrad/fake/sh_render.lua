@@ -42,6 +42,10 @@ local IsValid, math_Clamp = IsValid, math.Clamp
 	local hg_firstperson_death = { GetBool = function() return false end }
 	local hg_thirdperson = ConVarExists("hg_thirdperson") and GetConVar("hg_thirdperson") or CreateConVar("hg_thirdperson", 0, FCVAR_REPLICATED, "Toggle third-person camera view", 0, 1)
 	local hg_gopro = ConVarExists("hg_gopro") and GetConVar("hg_gopro") or CreateClientConVar("hg_gopro", "0", true, false, "Toggle GoPro-like camera view", 0, 1)
+	local function thirdPersonOn()
+		if hg.ThirdPersonActive then return hg.ThirdPersonActive() end
+		return hg_thirdperson:GetBool()
+	end
 	local hg_deathfadeout = CreateClientConVar("hg_deathfadeout", "1", true, true, "Toggle screen fade and sound mute on death", 0, 1)
 
 	local vector_full = Vector(1, 1, 1)
@@ -194,6 +198,7 @@ local IsValid, math_Clamp = IsValid, math.Clamp
 		end
 
 		if hg.RenderDefibs then hg.RenderDefibs(ent, ply) end
+		if hg.RenderAutosurgeons then hg.RenderAutosurgeons(ent, ply) end
 
 		hg.RenderBandages(ent, ply)
 
@@ -209,7 +214,7 @@ local IsValid, math_Clamp = IsValid, math.Clamp
 		local isFountain = ent:GetNW2Bool("hg_fountain", false)
 		local wawanted = (GetViewEntity() != ply) and !isFountain and (!(!lply:Alive() and lply:GetNWEntity("spect") == ply and viewmode == 1) and !(hg_firstperson_death:GetBool() and follow == ent)) and vector_full or vector_small
 		local org = ent.new_organism or ent.organism
-		local hideHead = ent:GetNWBool("hgTorsoLower", false) or (ent.headexploded or (org and org.headamputated)) or ((!hg_thirdperson:GetBool() and !hg_gopro:GetBool() and (ent == ply or (!hg.RagdollCombatEnabled() or hg_firstperson_ragdoll:GetBool()))) or (hg_firstperson_death:GetBool() and follow == ent)) and wawanted == vector_small
+		local hideHead = ent:GetNWBool("hgTorsoLower", false) or (ent.headexploded or (org and org.headamputated)) or ((!thirdPersonOn() and !hg_gopro:GetBool() and (ent == ply or (!hg.RagdollCombatEnabled() or hg_firstperson_ragdoll:GetBool()))) or (hg_firstperson_death:GetBool() and follow == ent)) and wawanted == vector_small
 		local headScale = hideHead and vector_small or vector_full
 		if not ent:GetManipulateBoneScale(lkp):IsEqualTol(headScale, 0.001) then
 			ent:ManipulateBoneScale(lkp, headScale)
@@ -221,7 +226,7 @@ local IsValid, math_Clamp = IsValid, math.Clamp
 			if mat and (ent.headexploded or (org and org.headamputated)) then
 				mat:SetScale(vector_small)
 			elseif mat and !(Glide and Glide.Camera and !Glide.Camera.isInFirstPerson and lply == ply and lply:InVehicle() and hg_no_camera_in_cars:GetBool()) then
-				if (!hg_thirdperson:GetBool() and !hg_gopro:GetBool() and (ent == ply or (!hg.RagdollCombatEnabled() or hg_firstperson_ragdoll:GetBool()))) or (hg_firstperson_death:GetBool() and follow == ent) then
+				if (!thirdPersonOn() and !hg_gopro:GetBool() and (ent == ply or (!hg.RagdollCombatEnabled() or hg_firstperson_ragdoll:GetBool()))) or (hg_firstperson_death:GetBool() and follow == ent) then
 					mat:SetScale(wawanted)
 				end
 			end

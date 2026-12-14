@@ -23,6 +23,12 @@ function PI.GetHandSide(ply, preferred)
 	return right and RIGHT or (left and LEFT) or nil
 end
 
+function PI.HandsActive(ply)
+	local wep = IsValid(ply) and ply:GetActiveWeapon()
+
+	return IsValid(wep) and PI.HandsClasses[wep:GetClass()] == true
+end
+
 function PI.IsStanding(ply)
 	return IsValid(ply) and ply:IsPlayer() and ply:Alive() and hg.GetCurrentCharacter(ply) == ply
 end
@@ -55,6 +61,7 @@ if SERVER then
 	local FIX_TIME = 40
 
 	local states = {}
+	local pending = {}
 	local nextThink = 0
 
 	local function nameOf(ply)
@@ -140,6 +147,7 @@ if SERVER then
 	end
 
 	local function endCheck(st, ply, target, now)
+		if not PI.HandsActive(ply) then return true end
 		if ply:KeyDown(IN_ATTACK) or ply:KeyDown(IN_ATTACK2) or ply:KeyDown(IN_RELOAD) then return true end
 
 		return ply:GetPos():Distance(PI.Pos(target)) > RANGE_ACT + 25
@@ -160,12 +168,25 @@ if SERVER then
 		return ply:GetPos():Distance(PI.Pos(target)) > RANGE_ACT + 25
 	end
 
-	local enders = {check = endCheck, offer = endOffer, fix = endFix}
+	local function endTap(st, ply)
+		return not PI.HandsActive(ply)
+	end
+
+	local enders = {check = endCheck, tap = endTap, offer = endOffer, fix = endFix}
 
 	hook.Add("Think", "HG_PlayerInteract", function()
 		local now = CurTime()
 		if now < nextThink then return end
 		nextThink = now + 0.1
+
+		for ply, wait in pairs(pending) do
+			if not IsValid(ply) or now > wait.expire or not canAct(ply) then
+				pending[ply] = nil
+			elseif PI.HandsActive(ply) then
+				pending[ply] = nil
+				wait.run(ply, wait.target)
+			end
+		end
 
 		for ply, st in pairs(states) do
 			local target = st.target
@@ -185,6 +206,7 @@ if SERVER then
 	end)
 
 	local function release(ply)
+		pending[ply] = nil
 		clearState(ply)
 
 		for other, st in pairs(states) do
@@ -197,8 +219,19 @@ if SERVER then
 
 	local actions = {}
 
-	function actions.check(ply, target, dist)
-		if dist > RANGE_ACT then ply:Notify("They are too far away.", 3) return end
+	local function withHands(ply, target, run)
+		if PI.HandsActive(ply) then run(ply, target) return end
+
+		local class = hg.GetHandsWeaponClass and hg.GetHandsWeaponClass(ply) or "weapon_hands_sh"
+		if not ply:HasWeapon(class) then ply:Notify("I have no hands to do that with.", 3) return end
+
+		pending[ply] = {target = target, run = run, expire = CurTime() + 3}
+		ply:SelectWeapon(class)
+	end
+
+	local function startCheck(ply, target)
+		if not canAct(ply) or not IsValid(target) or not PI.IsReachable(target) then return end
+		if ply:GetPos():Distance(PI.Pos(target)) > RANGE_ACT then ply:Notify("They are too far away.", 3) return end
 
 		local hand = PI.GetHandSide(ply, LEFT)
 		if not hand then ply:Notify("I have no arm to reach them with.", 4) return end
@@ -219,22 +252,34 @@ if SERVER then
 			umsg.End()
 		end
 
-		if hg.PrintReactionCheck then hg.PrintReactionCheck(ply, org, true) end
-		if hg.PrintPerfusionDiagnosis then hg.PrintPerfusionDiagnosis(ply, org) end
-		if hg.ChatLog and hg.ChatLog.InspectInjuries then hg.ChatLog.InspectInjuries(ply, org) end
+		if hg.PrintBodyCheck then hg.PrintBodyCheck(ply, org, true) end
 		if hg.ChatLog and hg.ChatLog.SendCheck then hg.ChatLog.SendCheck(ply, target, not org.CantCheckPulse, true, true) end
 	end
 
-	function actions.tap(ply, target, dist)
-		if dist > RANGE_ACT then ply:Notify("They are too far away.", 3) return end
+	local function startTap(ply, target)
+		if not canAct(ply) or not IsValid(target) or not PI.IsReachable(target) then return end
+		if ply:GetPos():Distance(PI.Pos(target)) > RANGE_ACT then ply:Notify("They are too far away.", 3) return end
 
-		local hand = PI.GetHandSide(ply, RIGHT)
+		local hand = PI.GetHandSide(ply, LEFT)
 		if not hand then ply:Notify("I have no arm to tap them with.", 4) return end
 
 		setState(ply, "tap", target, hand, TAP_TIME)
 		target:Notify(nameOf(ply) .. " taps your shoulder.", 3)
 		target:EmitSound("player/clothes_generic_foley_0" .. math.random(5) .. ".wav", 55)
 		target:ViewPunch(Angle(0, math.Rand(-1.5, 1.5), 0))
+	end
+
+	function actions.check(ply, target, dist)
+		if dist > RANGE_ACT then ply:Notify("They are too far away.", 3) return end
+		if not target.organism then return end
+
+		withHands(ply, target, startCheck)
+	end
+
+	function actions.tap(ply, target, dist)
+		if dist > RANGE_ACT then ply:Notify("They are too far away.", 3) return end
+
+		withHands(ply, target, startTap)
 	end
 
 	function actions.fix(ply, target, dist, group)
@@ -274,7 +319,7 @@ if SERVER then
 
 		local item = wep.GetPrintName and wep:GetPrintName() or wep:GetClass()
 		setState(ply, "offer", target, hand, OFFER_TIME, {wep = wep, item = item})
-		target:Notify(nameOf(ply) .. " offers you a " .. item .. ". Open your menu on them to take it.", 6)
+		target:Notify(nameOf(ply) .. " offers you a " .. item .. ". You can take it from your menu on them.", 6)
 		ply:Notify("I hold out " .. item .. " to them.", 3)
 	end
 
@@ -304,6 +349,33 @@ if SERVER then
 		setState(offerer, "give", ply, offer.hand, GIVE_TIME + GIVE_HOLD, {role = "giver", wep = wep, item = item, transferAt = now + GIVE_TIME})
 		setState(ply, "give", offerer, hand, GIVE_TIME + GIVE_HOLD, {role = "receiver", item = item})
 	end
+
+	local splintLimbs = {"lleg", "rleg", "larm", "rarm"}
+
+	local function removeSplint(ply, target, index)
+		local limb = splintLimbs[index]
+		if not limb or not hg.RemoveLimbSplint then return end
+		if not PI.GetHandSide(ply, LEFT) then ply:Notify("I have no arm to take it off with.", 4) return end
+
+		if hg.RemoveLimbSplint(target, limb) then
+			ply:Notify("You take the splint off the " .. hg.SPLINT_LIMB_LABELS[limb] .. ".", true, "splint_remove", 0)
+			if target ~= ply then target:Notify("Someone takes the splint off your " .. hg.SPLINT_LIMB_LABELS[limb] .. ".", true, "splint_removed", 0) end
+		else
+			ply:Notify("There is no splint there.", 3)
+		end
+	end
+
+	function actions.unsplint(ply, target, dist, index)
+		if dist > RANGE_ACT then ply:Notify("They are too far away.", 3) return end
+
+		removeSplint(ply, target, index)
+	end
+
+	util.AddNetworkString("hg_ia_unsplint_self")
+	net.Receive("hg_ia_unsplint_self", function(_, ply)
+		if not canAct(ply) then return end
+		removeSplint(ply, ply, net.ReadUInt(3))
+	end)
 
 	net.Receive("hg_ia_action", function(_, ply)
 		local target = net.ReadEntity()
@@ -401,6 +473,10 @@ local function snapshot(ply)
 	}
 end
 
+local function swepDrag(ply, st)
+	return (st.mode == "check" or st.mode == "tap") and st.hand == LEFT and PI.HandsActive(ply)
+end
+
 local function goalsFor(ply, tchar, st, now)
 	local mine = ply:GetPos()
 	local toMe = mine - tchar:GetPos()
@@ -487,18 +563,41 @@ function hg.PlayerInteractTPIK(ent, ply, wpn)
 	if not goals then return end
 
 	local roles = {}
+	local owned = swepDrag(ply, st)
 
 	for _, goal in ipairs(goals) do
 		local side, pos, role = goal[1], goal[2], goal[3]
 		local from = handPos(ply, side) or pos
 		pos = reachClamp(ply, side, pos)
-		blendHand(ply, side, pos, from, w)
+		if not (owned and side == "l") then blendHand(ply, side, pos, from, w) end
 		if st.mode == "check" then ply.hgIACheckHandPos = LerpVector(w, from, pos) end
 		roles[side] = role
 		if side == "l" then wpn.lhandik = true else wpn.rhandik = true end
 	end
 
 	ply.hgIARoles = roles
+end
+
+function hg.PlayerInteractHands(ply, wep)
+	local st = ply.hgIALast
+	local w = ease(ply.hgIAEase or 0)
+	if w <= 0 or not st or not IsValid(st.target) or not swepDrag(ply, st) then return false end
+
+	local tchar = hg.GetCurrentCharacter(st.target)
+	if not IsValid(tchar) then return false end
+
+	local goals = goalsFor(ply, tchar, st, CurTime())
+	local goal = goals and goals[1]
+	if not goal then return false end
+
+	local from = handPos(ply, "l") or goal[2]
+	local pos = LerpVector(w, from, reachClamp(ply, "l", goal[2]))
+	local norm = pos - (bonePos(ply, sideBones.l .. "UpperArm") or from)
+	if norm:LengthSqr() < 1 then norm = ply:EyeAngles():Forward() end
+
+	hg.DragHandsToPos(ply, wep, pos, true, 0, norm:GetNormalized(), angLH, angLH)
+
+	return true
 end
 
 hook.Add("Bones", "HG_PlayerInteractFingers", function(ply, dtime)
@@ -576,6 +675,32 @@ function hg.GetInteractOptions()
 		"Tap Shoulder",
 	}
 
+	if hg.IsLimbSplinted then
+		local splintLimbs = {"lleg", "rleg", "larm", "rarm"}
+		local any
+		for _, limb in ipairs(splintLimbs) do
+			if hg.IsLimbSplinted(target, limb) then any = true break end
+		end
+
+		if any then
+			options[#options + 1] = {
+				function()
+					local entries = {title = target}
+					for index, limb in ipairs(splintLimbs) do
+						if hg.IsLimbSplinted(target, limb) then
+							entries[#entries + 1] = {function() send(target, "unsplint", index) end, hg.SPLINT_LIMB_LABELS[limb]}
+						end
+					end
+
+					hg.CreateRadialMenu(entries)
+
+					return -1
+				end,
+				"Remove Splint",
+			}
+		end
+	end
+
 	options[#options + 1] = {
 		function()
 			local org = target.organism or {}
@@ -601,3 +726,36 @@ function hg.GetInteractOptions()
 
 	return options
 end
+
+hook.Add("radialOptions", "hg_ia_unsplint_self", function()
+	local lply = LocalPlayer()
+	if not IsValid(lply) or not lply:Alive() or not hg.IsLimbSplinted then return end
+	if lply.organism and lply.organism.otrub then return end
+
+	local splintLimbs = {"lleg", "rleg", "larm", "rarm"}
+	local any
+	for _, limb in ipairs(splintLimbs) do
+		if hg.IsLimbSplinted(lply, limb) then any = true break end
+	end
+	if not any then return end
+
+	hg.radialOptions[#hg.radialOptions + 1] = {
+		function()
+			local entries = {}
+			for index, limb in ipairs(splintLimbs) do
+				if hg.IsLimbSplinted(lply, limb) then
+					entries[#entries + 1] = {function()
+						net.Start("hg_ia_unsplint_self")
+						net.WriteUInt(index, 3)
+						net.SendToServer()
+					end, hg.SPLINT_LIMB_LABELS[limb]}
+				end
+			end
+
+			hg.CreateRadialMenu(entries)
+
+			return -1
+		end,
+		"Remove Splint",
+	}
+end)

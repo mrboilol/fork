@@ -32,6 +32,7 @@ SWEP.Primary.Ammo = "12/70 gauge"
 SWEP.Primary.Cone = 0
 SWEP.Primary.Damage = 21
 SWEP.Primary.Spread = Vector(0.02, 0.02, 0.02)
+SWEP.ShotgunSpreadMul = 2
 SWEP.Primary.Force = 12
 SWEP.Primary.Sound = {"sound/weapons/darsu_eft/mr43/mr43_fire_indoor_close1.mp3", 80, 100, 75}
 SWEP.Primary.SoundEmpty = {"arc9_eft_shared/weap_trigger_hammer.wav", 75, 100, 105, CHAN_WEAPON, 2}

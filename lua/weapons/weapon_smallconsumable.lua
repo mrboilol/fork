@@ -91,7 +91,6 @@ function SWEP:SecondaryAttack()
 	self:Heal(hg.GetCurrentCharacter(owner) or owner)
 end
 
-local hg_healanims = ConVarExists("hg_healanims") and GetConVar("hg_healanims") or CreateConVar("hg_healanims", 0, FCVAR_REPLICATED + FCVAR_ARCHIVE, "Healing method: 0 = original models + progressive minigames, 1 = Judge animations", 0, 1)
 
 local lang1, lang2 = Angle(0, -10, 0), Angle(0, 10, 0)
 local ang_eat = Angle(1, 0, 0)
@@ -109,7 +108,7 @@ function SWEP:Think()
 	self:SetHold(self.HoldType)
 
 	local owner = self:GetOwner()
-	if IsValid(owner) and not owner:KeyDown(IN_ATTACK) and not hg_healanims:GetBool() then
+	if IsValid(owner) and not owner:KeyDown(IN_ATTACK) then
 		self:SetHolding(math.max(self:GetHolding() - 12, 0))
 	end
 end
@@ -130,32 +129,28 @@ if SERVER then
 		self.CDEating = self.CDEating or 0
 		if self.CDEating > CurTime() then return end
 
-		if self.WaterModel[self.WorldModel] then
-			org.hydration = org.hydration + 30
+		local isDrink = self.WaterModel[self.WorldModel]
+		if isDrink then
+			hg.organism.Consume(org, 0, 30)
 		else
-			org.satiety = org.satiety + 20
-			org.hungry = math.max((org.hungry or 0) - 10, 0)
+			hg.organism.Consume(org, 20)
 		end
 
-		-- Stamina regeneration boost
 		if org.stamina and org.stamina[1] then
 			org.stamina[1] = math.min(org.stamina[1] + 15, org.stamina.max or 180)
 		end
 
-		-- Pain relief
 		org.pain = math.max((org.pain or 0) - 5, 0)
 		org.painadd = math.max((org.painadd or 0) - 3, 0)
 
-		if org.hungry < 20 and org.thirst < 20 then
-			org.satiety = org.satiety + 10
-			org.hydration = org.hydration + 10
+		if (org.hungry or 0) < 20 and (org.thirst or 0) < 20 then
+			hg.organism.Consume(org, 10, 10)
 		end
 
-		local isDrink = self.WaterModel[self.WorldModel]
 		local teethLost = math.Clamp(org.teethLost or 0, 0, 32)
 		local chewPenalty = isDrink and 0 or teethLost / 32
 
-		org.satiety = org.satiety + 10/5
+		hg.organism.Consume(org, 2)
 		local ply = self:GetOwner()
 		ply:ViewPunch(ang_eat)
 		

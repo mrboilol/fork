@@ -13,7 +13,7 @@ local mat_huy = Material("effects/blood_core")
 
 local cloudmat = Material("effects/smoke_b")
 local hg_oldblood = ConVarExists("hg_oldblood") and GetConVar("hg_oldblood") or CreateClientConVar("hg_oldblood", 0, true, false, "Use old Z-City blood decals", 0, 1)
-local hg_supercheapblood = ConVarExists("hg_supercheapblood") and GetConVar("hg_supercheapblood") or CreateClientConVar("hg_supercheapblood", 0, true, false, "0 = advanced blood, 1 = cheapest old Z-City blood, 2 = ZCici blood (1 and 2 turn AdvancedBlood off)", 0, 2)
+local hg_supercheapblood = ConVarExists("hg_supercheapblood") and GetConVar("hg_supercheapblood") or CreateClientConVar("hg_supercheapblood", 0, true, true, "0 = advanced blood, 1 = cheapest old Z-City blood, 2 = ZCici blood (1 and 2 turn AdvancedBlood off)", 0, 2)
 local function useOldBloodParticles()
 	return hg_oldblood:GetBool() or hg_supercheapblood:GetBool()
 end
@@ -264,14 +264,27 @@ local function bloodMist(pos, vel, mul)
 	end
 end
 
-local function bloodSpray(pos, vel, mul)
+local function bloodDrop(pos, vel, mul)
 	local sev = math.Clamp(mul, 1, 10)
-	local size = useOldBloodParticles() and 0.75 or math.Clamp(math.sqrt(sev) * 0.6, 1.2, 4.5)
+	local size = hg_oldblood:GetBool() and not hg_supercheapblood:GetBool() and 1.4 or math.Clamp(2.4 + math.sqrt(sev) * 0.5, 2.6, 4.6)
+	local s = size * Rand(0.85, 1.2)
+	addBloodPart(pos, -vel * Rand(0.55, 1) + VectorRand(-15, 15), mat_huy, s, s, false, false)
+end
 
-	for _ = 1, math.random(1, 2) + math.floor(sev / 4) do
-		local s = size * Rand(0.8, 1.25)
-		addBloodPart(pos, -vel * Rand(0.4, 1) + VectorRand(-20, 20) * (1 + sev * 0.1), mat_huy, s, s, false, false)
+local function resolveImpactOrigin(pos, vel, source, anchor)
+	if not anchor then return pos, vel end
+	if not IsValid(source) then return end
+	local body = source
+	if source:IsPlayer() then
+		local rag = source:GetNWEntity("FakeRagdoll")
+		local death = source:GetNWEntity("RagdollDeath")
+		body = IsValid(rag) and rag or (not source:Alive() and IsValid(death) and death or source)
+		if body == source and not source:Alive() then return end
 	end
+	body:SetupBones()
+	local point, angle = hg.organism.GetWoundTransform(body, anchor)
+	if not point then return end
+	return point, angle:Forward() * vel:Length()
 end
 
 net.Receive("hg_bloodimpact", function()
@@ -284,34 +297,19 @@ net.Receive("hg_bloodimpact", function()
 		source = net.ReadEntity()
 		anchor = {0, net.ReadVector(), net.ReadAngle(), net.ReadString()}
 	end
-	amt = math.Clamp(amt,0,32)
-	//debugoverlay.Line(pos, vel, 5, color_white)
-	local batch = 4
-	local index = 0
-	while amt > 0 do
-		local n = math.min(amt, batch)
-		local first = index == 0
-		amt = amt - n
-		timer.Simple(index * 0.04, function()
-			local origin, velocity = pos, vel
-			if anchor then
-				if not IsValid(source) then return end
-				local body = source
-				if source:IsPlayer() then
-					local rag = source:GetNWEntity("FakeRagdoll")
-					local death = source:GetNWEntity("RagdollDeath")
-					body = IsValid(rag) and rag or (not source:Alive() and IsValid(death) and death or source)
-					if body == source and not source:Alive() then return end
-				end
-				body:SetupBones()
-				local point, angle = hg.organism.GetWoundTransform(body, anchor)
-				if not point then return end
-				origin, velocity = point, angle:Forward() * vel:Length()
-			end
-			if first then bloodMist(origin, velocity, mul) end
-			for i = 1, n do bloodSpray(origin, velocity, mul) end
+	local forced = amt < 0
+	amt = math.abs(amt)
+	local impacts = forced or hg_bloodimpacts:GetBool()
+	local drops = forced and math.Clamp(amt, 3, 6) or math.Clamp(1 + math.ceil(amt / 3), 2, 3)
+	if impacts and not forced then drops = drops + math.random(1, 2) end
+
+	for i = 0, drops - 1 do
+		timer.Simple(i * 0.03, function()
+			local origin, velocity = resolveImpactOrigin(pos, vel, source, anchor)
+			if not origin then return end
+			if i == 0 and impacts then bloodMist(origin, velocity, mul) end
+			bloodDrop(origin, velocity, mul)
 		end)
-		index = index + 1
 	end
 end)
 

@@ -175,10 +175,10 @@ end
 
 SWEP.NoHolster = true
 
+SWEP.DoorDamage = 80
+
 function SWEP:PrimaryAttackAdd(ent)
-    if hgIsDoor(ent) and math.random(6) > 3 then
-        hgBlastThatDoor(ent,self:GetOwner():GetAimVector() * 50 + self:GetOwner():GetVelocity())
-    end
+    self:DamageDoorHit(ent)
 end
 
 SWEP.AttackTimeLength = 0.155

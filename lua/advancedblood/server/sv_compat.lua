@@ -20,8 +20,16 @@ if SV.wrapDecal and util.Decal == SV.wrapDecal then util.Decal = SV.origDecal en
 if SV.wrapEffect and util.Effect == SV.wrapEffect then util.Effect = SV.origEffect end
 SV.wrapDecal, SV.wrapEffect = nil, nil
 
+local function CheapClients()
+	for _, ply in player.Iterator() do
+		if not ply:IsBot() and ply:GetInfoNum("hg_supercheapblood", 0) >= 1 then return true end
+	end
+	return false
+end
+SV.CheapClients = CheapClients
+
 local function Suppressing()
-	return ABL.Enabled() and not C.sv.hitDecals:GetBool() and Z.Present()
+	return ABL.Enabled() and not C.sv.hitDecals:GetBool() and Z.Present() and not CheapClients()
 end
 SV.Suppressing = Suppressing
 
@@ -45,7 +53,7 @@ local function WrapResponsiveHits()
 	SV.hookWraps = SV.hookWraps + 1
 	ABL.origResponsiveHits = orig
 	local function wrapped(ent, dmg, ...)
-		if C.sv.hitDecals:GetBool() or not ABL.Enabled() or not IsValid(ent) or not istable(ent.organism) then
+		if C.sv.hitDecals:GetBool() or not ABL.Enabled() or not IsValid(ent) or not istable(ent.organism) or CheapClients() then
 			return orig(ent, dmg, ...)
 		end
 		if (ent:IsPlayer() or ent:IsNPC() or ent:IsNextBot()) and ent:GetBloodColor() ~= DONT_BLEED then

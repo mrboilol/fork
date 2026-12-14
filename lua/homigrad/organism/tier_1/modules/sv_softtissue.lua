@@ -56,7 +56,7 @@ local function reactToDisabledTissue(org, limb)
 	if hg.QueuePainScream and organism.CanFeelPain(org, region) then hg.QueuePainScream(owner) end
 	if owner.Notify then
 		local name = string.lower(SoftTissue.LIMB_NAMES[limb])
-		owner:Notify("The flesh of my " .. name .. " is ruined. It won't heal on its own.", true, "dead_tissue" .. limb, 2)
+		owner:Notify("The flesh of my " .. name .. " is ruined...", true, "dead_tissue" .. limb, 2)
 	end
 end
 
@@ -434,7 +434,7 @@ module[2] = function(owner, org, timeValue)
 	local impairment = CONFIG.impairment
 	local torsoMuscle = org.muscle.torso
 	if torsoMuscle > 0 and org.stamina then
-		org.stamina.subadd = (org.stamina.subadd or 0) + torsoMuscle * impairment.torsoStaminaDrain
+		org.stamina_damage = (org.stamina_damage or 0) + torsoMuscle * impairment.torsoStaminaDrain
 	end
 
 	local head = SoftTissue.GetLimb(org, "head")

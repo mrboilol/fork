@@ -63,7 +63,7 @@ AcidBase.Config = {
 	hepaticThiamineFall = 1 / 40,
 	hepaticToxinGain = 0.006,
 	hepaticToxinClear = 0.004,
-	hepaticToxinThiamine = 1 / 40,
+	hepaticToxinThiamine = 1 / 160,
 	hepaticShockStart = 0.5,
 
 	septicShockStart = 0.9,
@@ -88,8 +88,27 @@ AcidBase.Config = {
 	mofOrganRate = 0.0005,
 	acidSeizureStart = 0.7,
 	acidSeizureRate = 0.1,
-	toxinSeizureStart = 0.6,
-	toxinSeizureRate = 0.08,
+	seizureO2Start = 0.8,
+	seizureO2Range = 0.4,
+	seizureThinAirStart = 0.75,
+	seizureThinAirRange = 0.3,
+	seizureThinAirWeight = 0.6,
+	seizureAlkalosisStart = 0.4,
+	seizureAlkalosisRange = 0.5,
+	seizureHeatStart = 39.8,
+	seizureHeatRange = 1.8,
+	seizureHungerStart = 85,
+	seizureHungerRange = 15,
+	seizureHungerWeight = 0.6,
+	seizureToxinStart = 0.5,
+	seizureToxinRange = 0.4,
+	seizureLiverStart = 0.7,
+	seizureLiverRange = 0.3,
+	seizureLiverWeight = 0.6,
+	seizureBuildTime = 45,
+	seizureRecoverTime = 60,
+	seizureRollInterval = 10,
+	seizureRollChance = 0.25,
 	fibrillationRollInterval = 5,
 	fibrillationRollChance = 0.15,
 
@@ -184,6 +203,9 @@ function AcidBase.Init(org)
 	org.cerebralFlowMul = 1
 	org.metabolicDrowsiness = 0
 	org.metabolicThoughts = {}
+	org.seizureLoad = 0
+	org.seizureStress = 0
+	org.nextPhysiologySeizureRoll = 0
 end
 
 function hg.organism.TransfuseBlood(org, ml, bagPh, bagBacteria)
@@ -353,13 +375,8 @@ local function updateTerminalCascade(org, mulTime, shock, acidosis, hepatic, tox
 		end
 	end
 
-	if hg.organism.AddSeizure then
-		if acidosis > CONFIG.acidSeizureStart then
-			hg.organism.AddSeizure(org, mulTime * (acidosis - CONFIG.acidSeizureStart) * CONFIG.acidSeizureRate)
-		end
-		if toxin > CONFIG.toxinSeizureStart then
-			hg.organism.AddSeizure(org, mulTime * (toxin - CONFIG.toxinSeizureStart) * CONFIG.toxinSeizureRate)
-		end
+	if hg.organism.AddSeizure and acidosis > CONFIG.acidSeizureStart then
+		hg.organism.AddSeizure(org, mulTime * (acidosis - CONFIG.acidSeizureStart) * CONFIG.acidSeizureRate)
 	end
 
 	local rhythmRisk = max(Clamp((acidosis - 0.6) / 0.4, 0, 1), hyperK ^ 2, Clamp((mof - 0.7) / 0.3, 0, 1))
@@ -369,6 +386,43 @@ local function updateTerminalCascade(org, mulTime, shock, acidosis, hepatic, tox
 			hg.organism.StartFibrillation(org)
 		end
 	end
+end
+
+local function seizureStress(value, start, range)
+	return Clamp((value - start) / range, 0, 1)
+end
+
+local function updatePhysiologySeizure(org, mulTime, alkalosis, hepatic, toxin)
+	local range = max(tonumber(org.o2 and org.o2.range) or 30, 1)
+	local oxygen = min((tonumber(org.o2 and org.o2[1]) or range) / range, tonumber(org.brainoxygen) or 1)
+	local hypocapnia = seizureStress(-(tonumber(org.paco2) or CONFIG.normalPaco2), -CONFIG.hypocapniaStart, CONFIG.hypocapniaRange)
+	local hypoxia = max(
+		seizureStress(-oxygen, -CONFIG.seizureO2Start, CONFIG.seizureO2Range),
+		seizureStress(-(tonumber(org.airPressureRatio) or 1), -CONFIG.seizureThinAirStart, CONFIG.seizureThinAirRange) * CONFIG.seizureThinAirWeight
+	)
+
+	local oxygenStress = min(hypoxia * (1 + hypocapnia), 1)
+	local alkaliStress = seizureStress(alkalosis, CONFIG.seizureAlkalosisStart, CONFIG.seizureAlkalosisRange)
+	local heatStress = seizureStress(tonumber(org.temperature) or 36.7, CONFIG.seizureHeatStart, CONFIG.seizureHeatRange)
+	local hungerStress = seizureStress(tonumber(org.hungry) or 0, CONFIG.seizureHungerStart, CONFIG.seizureHungerRange) * CONFIG.seizureHungerWeight
+	local liverStress = max(
+		seizureStress(toxin, CONFIG.seizureToxinStart, CONFIG.seizureToxinRange),
+		seizureStress(hepatic, CONFIG.seizureLiverStart, CONFIG.seizureLiverRange) * CONFIG.seizureLiverWeight
+	)
+
+	local stress = max(oxygenStress, alkaliStress, heatStress, hungerStress, liverStress)
+	org.seizureStress = oxygenStress + alkaliStress + heatStress + hungerStress + liverStress
+
+	local rate = stress > 0 and stress / CONFIG.seizureBuildTime or 1 / CONFIG.seizureRecoverTime
+	local load = Approach(tonumber(org.seizureLoad) or 0, stress > 0 and 1 or 0, mulTime * rate)
+	org.seizureLoad = load
+
+	if load < 1 or CurTime() < (org.nextPhysiologySeizureRoll or 0) then return end
+	org.nextPhysiologySeizureRoll = CurTime() + CONFIG.seizureRollInterval
+	if math.Rand(0, 1) >= stress * CONFIG.seizureRollChance or not hg.organism.AddSeizure then return end
+
+	org.seizureLoad = 0
+	hg.organism.AddSeizure(org, 1)
 end
 
 local function emitThoughts(owner, org)
@@ -430,9 +484,6 @@ function hg.organism.UpdateMetabolicShock(owner, org, mulTime)
 		if alkalosis > 0.6 and hg.organism.AddCardiacStress then
 			hg.organism.AddCardiacStress(org, mulTime * (alkalosis - 0.6) * 0.03)
 		end
-		if alkalosis > 0.8 and hg.organism.AddSeizure then
-			hg.organism.AddSeizure(org, mulTime * (alkalosis - 0.8) * 0.1)
-		end
 	end
 	if toxin > 0 then
 		org.disorientation = max(org.disorientation or 0, toxin * 1.0)
@@ -464,6 +515,7 @@ function hg.organism.UpdateMetabolicShock(owner, org, mulTime)
 		* (1 - peritonitis * 0.35) * (1 - uremia * 0.2), 0.2)
 
 	updateTerminalCascade(org, mulTime, shock, acidosis, hepatic, toxin, max(renal, uremia))
+	if org.heartstop then org.seizureStress = 0 else updatePhysiologySeizure(org, mulTime, alkalosis, hepatic, toxin) end
 	emitThoughts(owner, org)
 end
 

@@ -237,7 +237,7 @@ local function Place(q)
 		x = cx + nx * off, y = cy + ny * off, z = cz + nz * off, nx = nx, ny = ny, nz = nz,
 		ux = ux * hu, uy = uy * hu, uz = uz * hu, vx = vx * h, vy = vy * h, vz = vz * h, h = max(h, hu), h0 = h, vol = q.vol,
 		u0 = u0, v0 = v0, u1 = u1, v1 = v1,
-		alpha = q.alpha, tone = q.tone, tg = q.tg, born = CurTime(), dryT = q.dryT,
+		alpha = q.alpha, tone = q.tone, tg = q.tg, born = CurTime(), dryT = q.dryT, fr = f.frac,
 	}
 	Add(s)
 	if q.crowd then q.crowd.last = s end
@@ -247,7 +247,18 @@ end
 -- Blood that lands on a spot already covered by several stains, or on one that is still wet, adds
 -- to them instead of piling up more quads: the newest one there grows by the blood's volume (its
 -- area with the volume it holds, to twice its first size) and is wet again.
-local function Crowded(x, y, z, wet, vol)
+local function Covering(x, y, z, R)
+	for i = tail, max(head, tail - GC.stackScan), -1 do
+		local s = fifo[i]
+		if s and not s.dead then
+			local r = s.h * (s.fr or 0.45)
+			local dx, dy, dz = s.x - x, s.y - y, s.z - z
+			if r >= R * 0.7 and abs(dz) < 2 and dx * dx + dy * dy < r * r then return s end
+		end
+	end
+end
+
+local function Crowded(x, y, z, wet, vol, R)
 	local k = ABL.CellKey(x, y, z, 2.5)
 	local now = CurTime()
 	local e = crowd[k]
@@ -256,8 +267,8 @@ local function Crowded(x, y, z, wet, vol)
 		crowd[k] = e
 	end
 	e.t = now
-	if (e.n >= GC.cellCap or wet) and e.last and not e.last.dead then
-		local s = e.last
+	local s = (e.n >= GC.cellCap or wet) and e.last and not e.last.dead and e.last or Covering(x, y, z, R)
+	if s then
 		local sv = s.vol or 0.01
 		local g = min(sqrt((sv + vol) / sv), s.h0 * GC.mergeGrow / s.h, GC.maxHalf / s.h)
 		s.vol = sv + vol
@@ -320,7 +331,7 @@ function G.Impact(x, y, z, nx, ny, nz, vol, stainD, sinA, tx, ty, tz, K, surf, r
 		cell = Variant(fam, rng)
 	end
 
-	local crowded, ce = Crowded(x, y, z, wet, vol)
+	local crowded, ce = Crowded(x, y, z, wet, vol, fam == "tiny" and 0 or R)
 	if crowded then return end
 
 	local f = FAM[fam]

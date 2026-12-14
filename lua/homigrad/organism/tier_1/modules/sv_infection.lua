@@ -106,9 +106,9 @@ local INFECTION_THOUGHTS = {
 }
 
 local function infectionsEnabled()
-	local cvar = GetConVar("hg_infections")
+	local main = GetConVar("hg_infection")
 
-	return not cvar or cvar:GetBool()
+	return not main or main:GetBool()
 end
 
 function Infection.Init(org)
@@ -149,6 +149,8 @@ function Infection.Seed(org, amount)
 	if (tonumber(org.antibiotics) or 0) > 0 then return end
 
 	amount = amount * hg.organism.TraitMul(org, "infection_risk", 1)
+	if (tonumber(org.antisepticUntil) or 0) > CurTime() then amount = amount * 0.1 end
+	if hg.MedFX and hg.MedFX.GetSeedMul then amount = amount * hg.MedFX.GetSeedMul(org) end
 	org.infection = min(max(tonumber(org.infection) or 0, 0) + amount, 1)
 end
 
@@ -407,7 +409,7 @@ function hg.organism.UpdateSepsis(org, mulTime, adrenalineStabilizer)
 	if source > 0 then
 		local immuneClear = mulTime * Clamp(org.immuneStrength or 1, 0, 1.5) * CONFIG.immuneSourceClear
 		org.wbc = max((tonumber(org.wbc) or CONFIG.wbcNormal) - immuneClear * CONFIG.fightCost, CONFIG.wbcMin)
-		source = max(source - organHealed * 1.5 - immuneClear - mulTime * (1 / 600 + (thiamine and 1 / 20 or 0)), 0)
+		source = max(source - organHealed * 1.5 - immuneClear - mulTime * (1 / 600 + (thiamine and 1 / 150 or 0)), 0)
 		org.sepsisSource = source
 		local cap = source * 1.5
 		if org.hemotransfusionshock < cap then
@@ -422,7 +424,7 @@ function hg.organism.UpdateSepsis(org, mulTime, adrenalineStabilizer)
 	end
 	local severity = min(sepsis, 2)
 	local shock = Clamp((severity - 0.9) / 0.8, 0, 1)
-	local organDamage = mulTime * max(severity - 0.5, 0) * (thiamine and 0.5 or 1) * (txa and 0.5 or 1)
+	local organDamage = mulTime * max(severity - 0.5, 0) * (thiamine and 0.8 or 1) * (txa and 0.5 or 1)
 
 	org.internalBleed = org.internalBleed + mulTime * severity * 0.3 * (txa and 0.5 or 1)
 	org.liver = min(org.liver + organDamage * 0.012, 1)
@@ -442,12 +444,12 @@ function hg.organism.UpdateSepsis(org, mulTime, adrenalineStabilizer)
 		org.ischemia = org.ischemia + mulTime * severity * 0.3
 	end
 
-	if shock > 0 and not thiamine then
-		sepsis = min(sepsis + mulTime * shock * 0.006, 2)
+	if shock > 0 then
+		sepsis = min(sepsis + mulTime * shock * 0.006 * (thiamine and 0.7 or 1), 2)
 	end
 
 	local immune = Clamp(org.immuneStrength or 1, 0.25, 1.25)
-	local clearance = mulTime * ((source > 0 and 0 or 1 / 150) * (1 - shock * 0.85) * immune + (thiamine and 1 / 30 or 0) + (txa and 1 / 30 or 0)) + bloodLost / 600
+	local clearance = mulTime * ((source > 0 and 0 or 1 / 150) * (1 - shock * 0.85) * immune + (thiamine and 1 / 150 or 0) + (txa and 1 / 30 or 0)) + bloodLost / 600
 	org.hemotransfusionshock = max(sepsis - clearance, 0)
 	org.sepsisOrganPrev = (org.liver or 0) + (org.flank or 0)
 end

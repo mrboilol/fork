@@ -875,7 +875,7 @@ local function setOpenFracture(org, bone, active)
 		local theta = math.Rand(0, math.pi * 2)
 		local offset = cfg.offset or Vector(cfg.depth, 0, 0)
 		local dir = (cfg.direction or Vector(-0.35, math.cos(theta), math.sin(theta))):Angle()
-		org.open_fractures[bone] = {offset, dir}
+		org.open_fractures[bone] = {offset, dir, CurTime()}
 
 		local owner = org.owner
 		if cfg.bleed and IsValid(owner) and owner.organism == org and hg.organism and hg.organism.AddWoundManual then
@@ -1260,6 +1260,7 @@ end)
 
 function hg.Fake(ply, huyragdoll, no_freemove, force, reason)
 	if not IsValid(ply) or not ply:IsPlayer() or not ply:Alive() then return end
+	if not reason and not huyragdoll and hg.LightHitShrugs and hg.LightHitShrugs(ply) then return end
 	ply.switchingseat = nil
 	if ply:GetMoveType() == 0 then return end
 	if ply.InVehicle and ply:InVehicle() and not force then return end

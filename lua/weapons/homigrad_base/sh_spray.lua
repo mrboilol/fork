@@ -136,7 +136,7 @@ function SWEP:PrimarySpread()
 			if support.oneHanded and not self.IgnoreOneArmPenalties then injuryPain = injuryPain + math.max((recoilForce or 0) - 25, 0) * 0.035 end
 			if support.wantsTwoHands and not self.IgnoreOneArmPenalties then
 				local braceArm = firingArm == "larm" and "rarm" or "larm"
-				if (org[braceArm] or 0) >= 1 then injuryPain = injuryPain + 0.9 end
+				if (org[braceArm] or 0) >= 1 and not (braceArm == "larm" and org.larmamputated) then injuryPain = injuryPain + 0.9 end
 			end
 			org.painadd = (org.painadd or 0) + injuryPain
 			if support.oneHanded and not self.IgnoreOneArmPenalties and owner:IsPlayer() then
@@ -158,9 +158,17 @@ function SWEP:PrimarySpread()
 		self.shotRecoveryScale = math.Clamp(0.75 + recoilImpulse * (longGun and not cantedHold and 0.375 or 0.25), 0.8, 2.5)
 		local lateralImpulse = recoilImpulse * math.Clamp(self.addSprayMul or 1, 0.08, 2.5)
 		self.recoilShotIndex = (self.recoilShotIndex or 0) + 1
-		local seed = self.recoilShotIndex * 43
-		local side = util.SharedRandom("hg_recoil_impulse_side", -1, 1, seed)
+		if sprayI <= 1 or not self.recoilBurstSalt then
+			self.recoilBurstSalt = math.floor(CurTime() * 997) % 65536 + self:EntIndex() * 131
+			self.recoilWalk = util.SharedRandom("hg_recoil_walk_start", -0.6, 0.6, self.recoilBurstSalt)
+		end
+		local seed = self.recoilShotIndex * 43 + self.recoilBurstSalt
 		local roll = util.SharedRandom("hg_recoil_impulse_roll", -1, 1, seed + 991)
+		local walkStep = util.SharedRandom("hg_recoil_walk", -1, 1, seed + 313)
+		self.recoilWalk = math.Clamp((self.recoilWalk or 0) * 0.7 + walkStep * 0.55, -1, 1)
+		local side = math.Clamp(self.recoilWalk + util.SharedRandom("hg_recoil_impulse_side", -0.45, 0.45, seed), -1.3, 1.3)
+		local climb = util.SharedRandom("hg_recoil_impulse_climb", 0.75, 1.2, seed + 577)
+		local kick = util.SharedRandom("hg_recoil_impulse_kick", 0.8, 1.35, seed + 211)
 		local wobbleVelocity = self.ShotMuzzleWobbleVelocity or Angle(0, 0, 0)
 		local offsetVelocity = self.ShotMuzzleOffsetVelocity or Vector(0, 0, 0)
 
@@ -172,12 +180,12 @@ function SWEP:PrimarySpread()
 			offsetVelocity[2] = offsetVelocity[2] + recoilImpulse * 4
 			offsetVelocity[3] = offsetVelocity[3] + lateralImpulse * 6 * cantedDirection
 		else
-			wobbleVelocity[1] = wobbleVelocity[1] - recoilImpulse * ((longGun and 90 or 37) + math.abs(side) * 4)
-			wobbleVelocity[2] = wobbleVelocity[2] + side * lateralImpulse * 11
-			wobbleVelocity[3] = wobbleVelocity[3] + roll * lateralImpulse * 3.5
-			offsetVelocity[1] = offsetVelocity[1] - recoilImpulse * 14
-			offsetVelocity[2] = offsetVelocity[2] + side * lateralImpulse * 3.5
-			offsetVelocity[3] = offsetVelocity[3] + recoilImpulse * 7
+			wobbleVelocity[1] = wobbleVelocity[1] - recoilImpulse * (longGun and 78 or 32) * climb
+			wobbleVelocity[2] = wobbleVelocity[2] + side * lateralImpulse * 19
+			wobbleVelocity[3] = wobbleVelocity[3] + (roll * 0.6 + side * 0.4) * lateralImpulse * 5
+			offsetVelocity[1] = offsetVelocity[1] - recoilImpulse * (longGun and 26 or 20) * kick
+			offsetVelocity[2] = offsetVelocity[2] + side * lateralImpulse * 4
+			offsetVelocity[3] = offsetVelocity[3] + recoilImpulse * 5 * climb
 		end
 
 		self.ShotMuzzleWobbleVelocity = wobbleVelocity

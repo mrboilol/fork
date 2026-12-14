@@ -25,7 +25,7 @@ C.sv = {
 if CLIENT then
 	C.cl = {
 		enabled     = CreateClientConVar("abl_cl_enabled", "1", true, false, "Client-side AdvancedBlood simulation/rendering.", 0, 1),
-		superCheap  = ConVarExists("hg_supercheapblood") and GetConVar("hg_supercheapblood") or CreateClientConVar("hg_supercheapblood", "0", true, false, "0 = advanced blood, 1 = cheapest old Z-City blood, 2 = ZCici blood (1 and 2 turn AdvancedBlood off)", 0, 2),
+		superCheap  = ConVarExists("hg_supercheapblood") and GetConVar("hg_supercheapblood") or CreateClientConVar("hg_supercheapblood", "0", true, true, "0 = advanced blood, 1 = cheapest old Z-City blood, 2 = ZCici blood (1 and 2 turn AdvancedBlood off, its wound marks stay)", 0, 2),
 		quality     = CreateClientConVar("abl_quality", "3", true, false, "0 = low, 1 = medium, 2 = high, 3 = ultra, 4 = extreme.", 0, 4),
 		budget      = CreateClientConVar("abl_budget_ms", "2.5", true, false, "Target CPU milliseconds per frame for the blood simulation.", 0.3, 20),
 		gpu         = CreateClientConVar("abl_gpu", "0", true, false, "Simulate floor/wall pools and relief-following trickles on the GPU with ABL's own shaders (0 = CPU pool and runoff simulation).", 0, 1),
@@ -433,7 +433,7 @@ C.Runoff = {
 C.Pool = {
 	minVolume   = 2.0,     -- ml collected in one 8-unit cell (decaying) before it becomes a pool
 	minVolumeRunoff = 0.2, -- the same for blood that a stream brings (the pool begins where the stream arrives)
-	minStains   = 25,      -- ground stains within minStainsR before dripped blood may become a pool
+	minStains   = 40,      -- ground stains within minStainsR before dripped blood may become a pool
 	minStainsR  = 5,
 	minStainVolume = 0.5,
 	stainFill   = 1.0,
@@ -603,8 +603,9 @@ C.Ground = {
 	cellCap  = 6,                -- stains per 2.5-unit spot before new blood adds to the newest one
 	rate     = 160,              -- max new ground stains per second
 	tinyD    = 0.3,              -- stain diameter (units) below which a drop leaves a tiny spot
-	maxHalf  = 7,                -- largest quad half-size (units)
-	mergeGrow = 1.3,
+	maxHalf  = 8,                -- largest quad half-size (units)
+	mergeGrow = 1.8,
+	stackScan = 160,
 	maxDry   = 400,              -- seconds after which a chunk's colours stop being refreshed
 	drawDist = 2200,
 	sheen    = 0.5,              -- what a wet stain mirrors of the light around it, times Fresnel: half of what a
@@ -685,4 +686,9 @@ C.WoundFX = {
 	spreadMin    = 0.6,
 	spreadMax    = 2.6,
 	spreadHalf   = 7,
+	healWhiten   = 12,     -- s: a healed wound's blood and crust go, its mark turns pale
+	healFade     = 360,     -- s: then the pale mark fades away
+	washWater    = 0.1,     -- share of blood washed off per second while in water
+	washTopical  = 0.3,     -- same, for the few seconds after alcohol or another topical is used
+	washTopicalTime = 5,
 }

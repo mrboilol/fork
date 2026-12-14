@@ -376,7 +376,7 @@ local function startStep(state, index, duration, allowOverlap, gait)
 	foot.swinging = true
 	foot.t, foot.t0 = 0, 0
 	foot.gait, foot.phaseFrom = gait, state.phase
-	foot.duration = duration
+	foot.duration = duration * (1 + (state.sluggish or 0) * 0.3)
 	foot.start = Vector(foot.planted)
 	foot.startNormal = foot.normal
 	foot.startYaw = foot.toeYaw
@@ -498,7 +498,7 @@ local function updateSwing(ply, state, ctx, index, dt)
 		foot.tracedPos, foot.targetNormal, foot.targetEnt = treadPlacement(state, ctx, foot, desired, traceSupport(state, ctx.origin, desired))
 		foot.tracedAt = desired
 	end
-	foot.target = foot.target and LerpVector(math_min(dt * TARGET_SMOOTH, 1), foot.target, foot.tracedPos) or Vector(foot.tracedPos)
+	foot.target = foot.target and LerpVector(math_min(dt * TARGET_SMOOTH * (1 - (state.sluggish or 0) * 0.5), 1), foot.target, foot.tracedPos) or Vector(foot.tracedPos)
 
 	if foot.t >= 1 then
 		plantFoot(state, foot, foot.tracedPos, foot.targetNormal, foot.targetEnt, ctx.bodyYaw)
@@ -1315,6 +1315,8 @@ local function footIK(ent, ply)
 
 	local anim = readAnim(ent, ply, bones)
 	if not anim then return end
+	local org = ply.organism
+	state.sluggish = org and math_max(math_Clamp(((tonumber(org.depression) or 0) - 0.1) / 0.5, 0, 1), math_Clamp(tonumber(org.despairShake) or 0, 0, 1)) or 0
 	local ctx = buildContext(ply, state, anim, dt)
 	state.ctx = ctx
 	local rise = absorbOriginJump(ply, state, ctx)

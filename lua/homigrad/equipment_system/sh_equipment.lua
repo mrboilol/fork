@@ -352,6 +352,13 @@ function hg.GetZCityArmorImpactMitigation(org, placement, dmgInfo, rawDamage)
 	if not dmgInfo:IsDamageType(DMG_CLUB + DMG_CRUSH) then return end
 	local armor = owner:GetEquipmentBySlot(slot)
 	if not IsValid(armor) or not string.StartWith(armor:GetClass(), "ent_new_armor_") then return end
+	if SERVER and slot == ZC_ARMOR_SLOT_HEAD and hg.TryKnockOffZCityHelmet
+		and hg.TryKnockOffZCityHelmet(org, armor, dmgInfo, rawDamage or dmgInfo:GetDamage(),
+			dmgInfo:GetDamageForce(), dmgInfo:GetDamagePosition(), {}) then
+		dmgInfo:ScaleDamage(0)
+		dmgInfo:SetDamageForce(vector_origin)
+		return 0, false, true
+	end
 	local character = hg.GetCurrentCharacter(owner)
 	if not IsValid(character) then return end
 	local organs = hg.organism.GetHitBoxOrgans(character:GetModel(), character)
@@ -384,6 +391,16 @@ function hg.GetZCityArmorPlateKey(armor, plateName)
 	return "zcplate:" .. armor:EntIndex() .. ":" .. tostring(plateName)
 end
 
+local function tryHelmetFlyoff(org, armor, placement, dmgInfo, hit, dir, ctx)
+	if not SERVER or not hg.TryKnockOffZCityHelmet or not (armor.SlotOccupation and armor.SlotOccupation[ZC_ARMOR_SLOT_HEAD]) then return false end
+	local flew = hg.TryKnockOffZCityHelmet(org, armor, dmgInfo, ctx.rawDamage or dmgInfo:GetDamage(),
+		dir, isvector(hit) and hit or dmgInfo:GetDamagePosition(), ctx)
+	if not flew then return false end
+	dmgInfo:ScaleDamage(0)
+	dmgInfo:SetDamageForce(vector_origin)
+	return true
+end
+
 local function protec(org, bone, dmg, dmgInfo, placement, boneindex, dir, hit, ricochet, impact, hitbox)
     local armor = org.owner:GetEquipmentBySlot(placement)
 	if !IsValid(armor) then return end
@@ -400,6 +417,9 @@ local function protec(org, bone, dmg, dmgInfo, placement, boneindex, dir, hit, r
 	end
     local plateKey = plate
 	if not isBullet and plate.BluntDamageMul and dmgInfo:IsDamageType(DMG_CLUB + DMG_CRUSH) and not dmgInfo:IsDamageType(DMG_SLASH) then
+		if armor.HGBluntDamageInfo ~= dmgInfo and tryHelmetFlyoff(org, armor, placement, dmgInfo, hit, dmgInfo:GetDamageForce(), {}) then
+			return 1
+		end
 		if armor.HGBluntDamageInfo ~= dmgInfo then meleeArmorEffect(placement, plate, dmgInfo, org, hit) end
 		local scale = hg.AbsorbZCityBluntImpact(armor, plate, dmgInfo)
 		if placement == ZC_ARMOR_SLOT_HEAD then org.lastHelmetImpactScale = scale end
@@ -407,6 +427,9 @@ local function protec(org, bone, dmg, dmgInfo, placement, boneindex, dir, hit, r
 		return
 	end
 	if not isBullet and plate.SlashDamageMul and dmgInfo:IsDamageType(DMG_SLASH) then
+		if armor.HGBluntDamageInfo ~= dmgInfo and tryHelmetFlyoff(org, armor, placement, dmgInfo, hit, dmgInfo:GetDamageForce(), {}) then
+			return 1
+		end
 		if armor.HGBluntDamageInfo ~= dmgInfo then meleeArmorEffect(placement, plate, dmgInfo, org, hit) end
 		local scale = hg.AbsorbZCitySlashImpact(armor, plate, dmgInfo)
 		if placement == ZC_ARMOR_SLOT_HEAD then org.lastHelmetImpactScale = scale end
@@ -472,6 +495,21 @@ local function protec(org, bone, dmg, dmgInfo, placement, boneindex, dir, hit, r
 		plate.Durability = math.max(plate.Durability - wear * (plate.BalisticMaterial or 1), 0)
 		hg.SyncZCityArmorCondition(armor)
     end
+
+	local plateBroken = oldDurability > 0 and plate.Durability <= 0
+	if isBullet and (penetration <= resistance or plateBroken) and tryHelmetFlyoff(org, armor, placement, dmgInfo, hit, dir, {
+		rawDamage = dmgInfo:GetDamage(),
+		modelHit = impact and impact.zcityModelHit,
+		plateBroken = plateBroken,
+		isBullet = true,
+		diameter = bullet and bullet.Diameter,
+		ballistic = impact,
+	}) then
+		if impact and impact.ballisticVersion then
+			return {penetrationCost = impact.penetrationBefore, energyCost = impact.energyBefore, stopped = true, armorStopped = true}
+		end
+		return 1
+	end
 
     if developer:GetBool() and SERVER then
         local attacker = dmgInfo:GetAttacker()
@@ -540,6 +578,76 @@ local function protec(org, bone, dmg, dmgInfo, placement, boneindex, dir, hit, r
 end
 
 if SERVER then
+	local HELMET_FLYOFF_MIN_DAMAGE = 4
+	local HELMET_FLYOFF_RANDOM_CHANCE = 0.03
+	local HELMET_FLYOFF_HEAVY_DAMAGE = 20
+	local HELMET_FLYOFF_BREAK_CHANCE = 0.7
+	local HELMET_FLYOFF_MODEL_MUL = 1.35
+	local HELMET_FLYOFF_MAX_CHANCE = 0.8
+
+	function hg.TryKnockOffZCityHelmet(org, armor, dmgInfo, rawDamage, dir, hitPos, ctx)
+		local wearer = org and org.owner
+		local holder = IsValid(armor) and armor.WearOwner
+		if not IsValid(wearer) or not IsValid(holder) or armor.NoKnockOff then return false end
+		if not armor.SlotOccupation or not armor.SlotOccupation[ZC_ARMOR_SLOT_HEAD] or not armor:GetEquiped() then return false end
+		if armor.HGKnockOffRoll == dmgInfo then return false end
+		armor.HGKnockOffRoll = dmgInfo
+
+		rawDamage = math.max(tonumber(rawDamage) or 0, 0)
+		if rawDamage < HELMET_FLYOFF_MIN_DAMAGE and not ctx.plateBroken then return false end
+
+		local mass = math.Clamp(tonumber(armor.CarryMass) or 3, 0.5, 12)
+		local severity = math.Clamp((rawDamage - HELMET_FLYOFF_HEAVY_DAMAGE) / 90, 0, 1.5)
+		local chance = (HELMET_FLYOFF_RANDOM_CHANCE + severity * 0.4) / math.Clamp(mass / 3, 0.8, 2)
+		if ctx.modelHit then chance = chance * HELMET_FLYOFF_MODEL_MUL end
+		if ctx.plateBroken then chance = math.max(chance, HELMET_FLYOFF_BREAK_CHANCE) end
+		if math.Rand(0, 1) > math.Clamp(chance, 0, HELMET_FLYOFF_MAX_CHANCE) then return false end
+
+		local launchDir = isvector(dir) and dir:GetNormalized() or vector_origin
+		if launchDir:LengthSqr() < 0.5 then launchDir = dmgInfo:GetDamageForce():GetNormalized() end
+		if launchDir:LengthSqr() < 0.5 then launchDir = VectorRand():GetNormalized() end
+
+		local caliberSpeed = ctx.isBullet and math.Clamp(math.max(tonumber(ctx.diameter) or 0, 0) * 18, 0, 260) or 0
+		local speed = math.Clamp((135 + caliberSpeed + rawDamage * 1.7) * math.Clamp(3 / mass, 0.7, 1.4), 120, 650)
+
+		local character = hg.GetCurrentCharacter(wearer)
+		local headPos = isvector(hitPos) and hitPos or wearer:GetPos()
+		if IsValid(character) then
+			local bone = character:LookupBone("ValveBiped.Bip01_Head1")
+			local matrix = bone and character:GetBoneMatrix(bone)
+			if matrix then headPos = matrix:GetTranslation() end
+		end
+
+		local inherited = wearer.GetVelocity and wearer:GetVelocity() or vector_origin
+		local velocity = inherited + launchDir * speed + vector_up * math.Clamp(45 + caliberSpeed * 0.2, 45, 100)
+		local startPos = headPos + launchDir * 6
+
+		armor:Unwear(holder)
+		timer.Simple(0.02, function()
+			if not IsValid(armor) or armor:GetEquiped() then return end
+			armor:SetPos(startPos)
+			local phys = armor:GetPhysicsObject()
+			if not IsValid(phys) then return end
+			phys:Wake()
+			phys:SetVelocity(velocity)
+			phys:AddAngleVelocity(VectorRand() * speed * 0.6)
+		end)
+
+		local sparks = EffectData()
+		sparks:SetOrigin(headPos)
+		sparks:SetNormal(-launchDir)
+		sparks:SetMagnitude(2)
+		sparks:SetScale(1)
+		sparks:SetRadius(6)
+		util.Effect("Sparks", sparks, true, true)
+
+		if hg.ApplyHelmetFlyoffWhip then
+			hg.ApplyHelmetFlyoffWhip(wearer, dmgInfo, ctx.ballistic, rawDamage, speed, headPos, launchDir)
+		end
+
+		return true, speed
+	end
+
 	function hg.ProcessZCityArmorModelHit(hit, damage, forceAmount, direction, shot)
 		local armor, wearer, organ = hit.zcityArmor, hit.wearer, hit.organ
 		if not IsValid(armor) or not IsValid(wearer) or not organ then return end
@@ -548,7 +656,8 @@ if SERVER then
 		if not org.owner then org.owner = wearer end
 		if istable(shot) and istable(shot.EquipmentHits) then shot.EquipmentHits[hit.armorKey] = true end
 		local damageType = shot and shot.DamageType or DMG_BULLET
-		if bit.band(damageType, DMG_BULLET + DMG_BUCKSHOT) == 0 then return end
+		local isBulletType = bit.band(damageType, DMG_BULLET + DMG_BUCKSHOT) ~= 0
+		if not isBulletType and not (armor.SlotOccupation and armor.SlotOccupation[ZC_ARMOR_SLOT_HEAD]) then return end
 
 		local dir = isvector(direction) and direction:GetNormalized() or vector_origin
 		local energy = math.max(tonumber(damage) or 0, 0.01)
@@ -565,7 +674,13 @@ if SERVER then
 		dmgInfo:SetDamagePosition(hit.position)
 		dmgInfo:SetDamageForce(isvector(forceAmount) and forceAmount or dir * math.max(tonumber(forceAmount) or energy, 0.01))
 
+		if not isBulletType then
+			if not tryHelmetFlyoff(org, armor, hit.placement, dmgInfo, hit.position, dir, {rawDamage = energy, modelHit = true}) then return end
+			return {scale = 0, penetration = 0, stopped = true, material = MAT_METAL}
+		end
+
 		local impact = {
+			zcityModelHit = true,
 			ballisticVersion = 1,
 			pierceSoftArmor = hg.BulletPiercesSoftArmor and hg.BulletPiercesSoftArmor(nil, shot) or nil,
 			entity = hit.body,

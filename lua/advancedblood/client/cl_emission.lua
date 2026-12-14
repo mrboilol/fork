@@ -851,6 +851,7 @@ function E.OnHit(ev)
 		ph[#ph + 1] = { t = now, boneName = boneName, lx = le.x, ly = le.y, lz = le.z, energy = energy, mark = exitMark or mark, rec = rec, role = "exit" }
 	end
 	LinkWaiting(src, now)
+	if not ABL.Enabled() then return end
 
 	local _, near = ABL.LOD.PointImportance(entry.x, entry.y, entry.z)
 	if near > C.cl.drawDist:GetFloat() then return end
@@ -874,6 +875,9 @@ function E.OnHit(ev)
 	end
 	local released = 0
 
+	local impacts = hg and hg.BloodImpactsEnabled and hg.BloodImpactsEnabled() or false
+	local extra = impacts and (rng:Next() < 0.5 and 1 or 2) or 0
+
 	if bullet then
 		if rec.pen == WD.PEN_ARMOR then return end -- stopped by armour: no opening in the skin
 		local pellet = cls == N.DMG_BUCKSHOT
@@ -886,69 +890,50 @@ function E.OnHit(ev)
 
 		if rec.graze then
 			-- a graze: the projectile ploughs along the skin and casts a few drops on ahead of it
-			local n = math.floor(2 + rng:Next() * 3 + 2 * cav)
+			local n = 1 + (rng:Next() < 0.4 and 1 or 0) + extra
 			for _ = 1, n do
-				local vol, s = Spatter(rng, 0.002, 0.02)
+				local vol, s = Spatter(rng, 0.012, 0.035)
 				local cx, cy, cz = Cone(rng, dx, dy, dz, 0.35 * (1.3 - 0.5 * s))
 				local sp = rng:Range(40, 150) * eK * (1.1 - 0.3 * s)
 				Drops.Spawn(ex0 + dx, ey0 + dy, ez0 + dz, bv.x + cx * sp, bv.y + cy * sp, bv.z + cz * sp, vol, src, 1, 2)
 				released = released + vol
 			end
 		else
-			-- back spatter: fine, few, against the bullet
 			local contact = rec.range == WD.RANGE_CONTACT
-			local back = (1.5 + 3.5 * cav + rng:Next() * 2.5) * (pellet and 0.5 or 1) * C.Wound.backSpray
-			if contact then back = back * 2.2 elseif rec.range == WD.RANGE_NEAR then back = back * 1.3 end
-			if skull then back = back * 1.5 end
-			local nBack = math.floor(back)
+			local nBack = 1 + (rng:Next() < 0.5 and 1 or 0) + extra
 			for _ = 1, nBack do
-				local vol, s = Spatter(rng, 0.0015, contact and 0.02 or 0.012)
-				local cx, cy, cz = Cone(rng, -dx, -dy, -dz, 0.75 * (1.25 - 0.5 * s))
-				local sp = rng:Range(45, 150) * eK * (1.1 - 0.25 * s)
-				Drops.Spawn(ex0 - dx, ey0 - dy, ez0 - dz, bv.x + cx * sp, bv.y + cy * sp, bv.z + cz * sp, vol, src, 1, 2)
-				released = released + vol
-			end
-			-- mist only where there is the energy (or the gas, or the pressure of a skull) for it
-			local mistBack = math.max(math.floor((cav * 4 + (rec.range == WD.RANGE_CONTACT and 2 or 0)) * (skull and 1.4 or 1)), skull and 3 or (pellet and 1 or 2))
-			Drops.Mist(Vector(ex0 - dx * 2, ey0 - dy * 2, ez0 - dz * 2), -ev.dir * 40 + bv, mistBack, (skull and 10 or 8) + cav * 8)
-
-			-- forward spatter: out of the exit, with the projectile. More, larger and faster than
-			-- back spatter, in a narrower cone; bone on the way adds to it
-			local out = exitMark and exitMark.hitPos or (rec.pen == WD.PEN_THROUGH and exitPos) or nil
-			local gush = (C.Wound.gushDrops + 10 * cav) * (skull and 1.5 or 1) * (contact and 1.5 or 1) * (pellet and 0.4 or 1)
-			for _ = 1, math.floor(gush * (out and 0.35 or 0.6)) do
-				local vol = Spatter(rng, 0.01, 0.06)
-				local cx, cy, cz = Cone(rng, -dx, -dy, -dz, 0.55)
-				local sp = rng:Range(25, 90) * eK
+				local vol = Spatter(rng, 0.015, contact and 0.05 or 0.04)
+				local cx, cy, cz = Cone(rng, -dx, -dy, -dz, 0.6)
+				local sp = rng:Range(45, 130) * eK
 				Drops.Spawn(ex0 - dx, ey0 - dy, ez0 - dz, bv.x + cx * sp, bv.y + cy * sp, bv.z + cz * sp, vol, src, 1, 0)
 				released = released + vol
 			end
+			if impacts or skull then
+				local mistBack = math.max(math.floor((cav * 4 + (contact and 2 or 0)) * (skull and 1.4 or 1)), skull and 3 or (pellet and 1 or 2))
+				Drops.Mist(Vector(ex0 - dx * 2, ey0 - dy * 2, ez0 - dz * 2), -ev.dir * 40 + bv, mistBack, (skull and 10 or 8) + cav * 8)
+			end
+
+			local out = exitMark and exitMark.hitPos or (rec.pen == WD.PEN_THROUGH and exitPos) or nil
 			if out then
-				for _ = 1, math.floor(gush) do
-					local vol = Spatter(rng, 0.02, skull and 0.15 or 0.1)
+				local nOut = (pellet and 1 or 2) + (rng:Next() < 0.5 + cav and 1 or 0) + (skull and 1 or 0) + extra
+				for _ = 1, nOut do
+					local vol = Spatter(rng, 0.03, skull and 0.15 or 0.1)
 					local cx, cy, cz = Cone(rng, dx, dy, dz, 0.3)
-					local sp = rng:Range(35, 140) * eK
+					local sp = rng:Range(90, 220) * eK
 					Drops.Spawn(out.x + dx, out.y + dy, out.z + dz, bv.x + cx * sp, bv.y + cy * sp, bv.z + cz * sp, vol, src, 1, 0)
 					released = released + vol
 				end
-				local fwd = (3 + 11 * cav + rng:Next() * 6) * (pellet and 0.5 or 1) * (rec.boneHit and 1.3 or 1) * (skull and 1.3 or 1) * C.Wound.fwdSpray * (contact and 1.4 or 1)
-				local nFwd = math.floor(fwd)
-				for _ = 1, nFwd do
-					local vol, s = Spatter(rng, 0.004, skull and 0.06 or 0.05)
-					local cx, cy, cz = Cone(rng, dx, dy, dz, 0.42 * (1.3 - 0.6 * s))
-					local sp = rng:Range(100, 300) * eK * (1.1 - 0.2 * s)
-					Drops.Spawn(out.x + dx, out.y + dy, out.z + dz, bv.x + cx * sp, bv.y + cy * sp, bv.z + cz * sp, vol, src, 1, 2)
-					released = released + vol
+				if impacts or skull then
+					local mistFwd = math.max(math.floor((1 + cav * 7) * (skull and 1.4 or 1)), skull and 3 or 2)
+					Drops.Mist(out + ev.dir * 3, ev.dir * 90 + bv, mistFwd, (skull and 12 or 9) + cav * 8)
 				end
-				local mistFwd = math.max(math.floor((1 + cav * 7) * (skull and 1.4 or 1)), skull and 3 or 2)
-				Drops.Mist(out + ev.dir * 3, ev.dir * 90 + bv, mistFwd, (skull and 12 or 9) + cav * 8)
 			end
 		end
 	elseif cls == N.DMG_SLASH then
 		-- cast-off along the cut, perpendicular-ish to the blade direction
-		local n = math.floor(5 + energy * 5)
+		local n = ev.damage >= 40 and (2 + (rng:Next() < 0.5 and 1 or 0) + extra) or 0
 		for _ = 1, n do
-			local vol, s = Spatter(rng, 0.01, 0.06)
+			local vol, s = Spatter(rng, 0.02, 0.06)
 			local cx, cy, cz = Cone(rng, dx, dy, dz, 0.6 * (1.25 - 0.5 * s))
 			local sp = rng:Range(40, 160) * (1.1 - 0.2 * s)
 			Drops.Spawn(entry.x, entry.y, entry.z, bv.x + cx * sp, bv.y + cy * sp, bv.z + cz * sp + 20, vol, src, 1, 0)
@@ -965,9 +950,9 @@ function E.OnHit(ev)
 		end
 		Drops.Mist(entry, bv, 8, 16)
 	else
-		local n = math.floor(2 + energy * 3)
+		local n = energy >= 1 and (1 + (rng:Next() < 0.4 and 1 or 0) + extra) or 0
 		for _ = 1, n do
-			local vol, s = Spatter(rng, 0.005, 0.03)
+			local vol, s = Spatter(rng, 0.015, 0.04)
 			local cx, cy, cz = Cone(rng, -dx, -dy, -dz, 0.9 * (1.2 - 0.4 * s))
 			local sp = rng:Range(20, 80)
 			Drops.Spawn(entry.x, entry.y, entry.z, bv.x + cx * sp, bv.y + cy * sp, bv.z + cz * sp, vol, src, 1, 0)

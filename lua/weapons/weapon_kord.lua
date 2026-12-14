@@ -1,9 +1,9 @@
 SWEP.Base = "homigrad_base"
 SWEP.Spawnable = true
 SWEP.AdminOnly = false
-SWEP.PrintName = "Kord 6P50"
+SWEP.PrintName = "pord 6P50"
 SWEP.Author = "Degtyarev plant"
-SWEP.Instructions = "Heavy machine gun chambered in 12.7x108 mm\n\nRate of fire 650 rounds per minute"
+SWEP.Instructions = "when its lowk pord so its raining 12.7x108 mm outside\n\nRate of fire 650 rounds per minute"
 SWEP.Category = "Weapons - Machineguns"
 SWEP.holsteredBone = "ValveBiped.Bip01_Spine2"
 SWEP.holsteredPos = Vector(4, 6, -6)

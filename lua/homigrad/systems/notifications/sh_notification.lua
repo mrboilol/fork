@@ -93,6 +93,7 @@ end
 
 if CLIENT then
 	local hg_omori = CreateClientConVar("hg_omori", "1", true, false, "Thought sounds: 0 - old, 1 - new", 0, 1)
+	local hg_thoughtsounds = CreateClientConVar("hg_thoughtsounds", "0", true, false, "Play sounds while thoughts type out", 0, 1)
 	local hg_old_notificate = ConVarExists("hg_old_notificate") and GetConVar("hg_old_notificate") or CreateConVar("hg_old_notificate",0,{FCVAR_USERINFO,FCVAR_ARCHIVE},"Toggle old notifications (chatprints)",0,1)
 	local hg_newthoughts = ConVarExists("hg_newthoughts") and GetConVar("hg_newthoughts") or CreateClientConVar("hg_newthoughts", "0", true, true, "Toggle new stacked injury thoughts", 0, 1)
 
@@ -662,7 +663,7 @@ if CLIENT then
 					tbl[2] = tbl[2] + FrameTime() / 1.5
 				end
 
-				if click != oldclick and not last_message then
+				if hg_thoughtsounds:GetBool() and click != oldclick and not last_message then
 					local isThoughtStart = oldclick == 0
 					local soundIndex = isThoughtStart and 1 or click == utf8.len(msg) and 15 or math.random(2, 14)
 					local snd = hg_omori:GetBool() and "newspeech/speak" .. soundIndex .. ".mp3" or "speak" .. math.random(1, 2) .. ".ogg"

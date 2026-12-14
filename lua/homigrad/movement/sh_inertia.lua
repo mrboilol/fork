@@ -736,6 +736,9 @@ hook.Add("PlayerSpawn", "HG/Movement/SurfaceTraction", resetSurfaceFriction)
 
 			ply.CurrentFrictionMul = 0.5 / hg_inertiamul:GetFloat()
 			ply.InertiaBlend = ply.InertiaBlend * ply.CurrentFrictionMul
+			ply.hg_sluggish = math_max(math_Clamp(((tonumber(org.depression) or 0) - 0.1) / 0.5, 0, 1), math_Clamp(tonumber(org.despairShake) or 0, 0, 1))
+			ply.hg_sluggishDrag = Lerp(ply.hg_sluggish, 1, 0.45)
+			ply.InertiaBlend = ply.InertiaBlend * ply.hg_sluggishDrag
 
 			-- local new_inertia = LerpVector(0.5^(delta_time * ply.InertiaBlend), ply.MovementInertia, inertia_to)
 			-- local new_inertia = LerpVector(1 - 0.5^(delta_time * ply.InertiaBlend), ply.MovementInertia, inertia_to)
@@ -758,7 +761,7 @@ hook.Add("PlayerSpawn", "HG/Movement/SurfaceTraction", resetSurfaceFriction)
 					local dir = inertia_to / target_len
 					local terrain_mul, slope_accel = gaitTerrainPush(ply, dir)
 					local strength = hg.GaitPushStrength(ply, org, ply.hg_GaitPhase or 0) * terrain_mul * math_max(1 - slope_accel, PUSH_UPHILL_MIN)
-					local drag = PUSH_DRAG * math_min(ply.InertiaBlend / (PUSH_DRAG * target_len), 1)
+					local drag = PUSH_DRAG * ply.hg_sluggishDrag * math_min(ply.InertiaBlend / (PUSH_DRAG * target_len), 1)
 					local push_accel = drag * target_len * push_shape * strength
 					local decay = in_flight and 1 or math.exp(-drag * delta_time)
 					new_inertia = ply.MovementInertia * decay + dir * (push_accel * delta_time)
@@ -767,7 +770,7 @@ hook.Add("PlayerSpawn", "HG/Movement/SurfaceTraction", resetSurfaceFriction)
 					local max_len = target_len * PUSH_OVERSHOOT
 					if new_len > max_len then new_inertia:Mul(max_len / new_len) end
 				elseif not has_intent and hg_footstep_push:GetBool() then
-					new_inertia = ply.MovementInertia * math.exp(-PUSH_BRAKE_DRAG * delta_time)
+					new_inertia = ply.MovementInertia * math.exp(-PUSH_BRAKE_DRAG * Lerp(ply.hg_sluggish, 1, 0.6) * delta_time)
 					new_inertia.z = 0
 				end
 			end
@@ -813,11 +816,16 @@ hook.Add("PlayerSpawn", "HG/Movement/SurfaceTraction", resetSurfaceFriction)
 		local combat = hg.GetCombatCondition and hg.GetCombatCondition(ply) or nil
 		k = k * (combat and combat.move or 1)
 		local limbDebuff = hg.GetLimbDebuffMultiplier and hg.GetLimbDebuffMultiplier(org) or 1
+		local tissueLegMul = 1
 		local function legMoveMultiplier(limb)
 			local damage = tonumber(org[limb]) or 0
 			local base = damage >= 0.5 and math.max(1 - damage, LIMP_LEG_SPEED_MIN) or 1
 			if org[limb .. "dislocation"] then base = base * 0.75 end
-			if hg.SoftTissue then base = base * hg.SoftTissue.GetLegSpeedMul(org, limb) end
+			if hg.SoftTissue then
+				local tissue = hg.SoftTissue.GetLegSpeedMul(org, limb)
+				base = base * tissue
+				tissueLegMul = tissueLegMul * math.max(1 - (1 - tissue) * limbDebuff, 0.05)
+			end
 			return 1 - (1 - base) * limbDebuff
 		end
 		k = k * legMoveMultiplier("lleg") * legMoveMultiplier("rleg")
@@ -850,7 +858,7 @@ hook.Add("PlayerSpawn", "HG/Movement/SurfaceTraction", resetSurfaceFriction)
 			k = k * math_Clamp((250 - slwdwn) / 250, 0.75, 1)
 		end
 
-		if SERVER then ply.hg_OrganismMovementMul = math_max(k, 0) end
+		if SERVER then ply.hg_OrganismMovementMul = math_max(k / tissueLegMul, 0) end
 		k = math_max(k, 20 / 200)
 
 		if vomitingEnd > (curTime - 3) then

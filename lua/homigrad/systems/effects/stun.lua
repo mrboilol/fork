@@ -1,12 +1,17 @@
 function hg.StunPlayer(ply, time)
 	if !IsValid(ply) or !ply:IsPlayer() then return end
-	if !IsValid(ply.FakeRagdoll) then hg.Fake(ply) end
+	if SERVER and hg.LightHitShrugs and hg.LightHitShrugs(ply) then return end
+	if !IsValid(ply.FakeRagdoll) then
+		if SERVER and hg.ChatLog and hg.ChatLog.FallCause then hg.ChatLog.FallCause(ply, "stun") end
+		hg.Fake(ply)
+	end
 
 	ply.organism.stun = CurTime() + (time or 1)
 end
 
 function hg.LightStunPlayer(ply, time)
 	if !IsValid(ply) or !ply:IsPlayer() then return end
+	if SERVER and hg.LightHitShrugs and hg.LightHitShrugs(ply) then return end
 	if !IsValid(ply.FakeRagdoll) then hg.Fake(ply, nil, true) end
 
 	ply.organism.lightstun = CurTime() + (time or 1)

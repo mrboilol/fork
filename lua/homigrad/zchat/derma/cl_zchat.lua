@@ -84,7 +84,7 @@ local CHAT_STYLES = {
 		thickness = 1.5,
 		cookiePrefix = "zchat_bounds_v2_",
 		minWidth = 180,
-		maxEntries = 150,
+		maxEntries = 1000,
 		persistent = true,
 		width = 1 / 6,
 		height = 0.5,
@@ -1422,8 +1422,7 @@ function PANEL:AddLine(elements, streaming, noPopup, italic)
 end
 
 local popups = {}
-local POPUP_HOLD, POPUP_FADE, POPUP_MAX, POPUP_RISE = 1.8, 3.2, 8, 40
-local POPUP_LIFE = POPUP_HOLD + POPUP_FADE
+local POPUP_HOLD, POPUP_FADE, POPUP_MAX, POPUP_RISE, POPUP_HOLD_PER_LINE = 1.8, 3.2, 400, 40, 0.15
 
 local function PushPopup(elements, italic)
 	local segments, color = {}, color_white
@@ -1440,7 +1439,7 @@ local function PushPopup(elements, italic)
 	end
 	if #segments == 0 then return end
 
-	popups[#popups + 1] = {segments = segments, born = CurTime(), font = italic and "zChatFontItalic" or "zChatFont"}
+	popups[#popups + 1] = {segments = segments, font = italic and "zChatFontItalic" or "zChatFont"}
 	while #popups > POPUP_MAX do table.remove(popups, 1) end
 end
 
@@ -1530,15 +1529,20 @@ local function DrawPopups(deathAlpha)
 
 	local pushed = hg.SplitChatEnabled() and hg.HudEdit and hg.HudEdit.PushScale("popups", right, baseY)
 
-	for i = #popups, 1, -1 do
+	local capacity = math.max(1, math.floor((baseY - ScrH() * 0.04) / (lineHeight * (pushed and PopupScale() or 1))))
+	local shown = math.min(#popups, capacity)
+
+	for i = shown, 1, -1 do
 		local popup = popups[i]
+		popup.born = popup.born or now
+		popup.hold = popup.hold or (POPUP_HOLD + POPUP_HOLD_PER_LINE * math.min(#popups, 40))
 		local age = now - popup.born
-		if age > POPUP_LIFE then
+		if age > popup.hold + POPUP_FADE then
 			table.remove(popups, i)
 		else
-			local progress = math.max(age - POPUP_HOLD, 0) / POPUP_FADE
+			local progress = math.max(age - popup.hold, 0) / POPUP_FADE
 			local alpha = (1 - progress) * 255 * deathAlpha
-			local y = baseY - lineHeight * 0.5 - (#popups - i) * lineHeight - progress * POPUP_RISE * scale
+			local y = baseY - lineHeight * 0.5 - (shown - i) * lineHeight - progress * POPUP_RISE * scale
 
 			local total = 0
 			surface.SetFont(popup.font)

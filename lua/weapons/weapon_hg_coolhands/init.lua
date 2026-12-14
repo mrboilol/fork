@@ -12,6 +12,19 @@ util.AddNetworkString("hg_coolhands_hit_stop")
 local math = math -- owo
 local math_random, math_Clamp, CurTime, Color = math.random, math.Clamp, CurTime, Color
 
+local COLOR_CHECK_BAD = Color(255, 90, 90)
+
+local function NotePrint(ply, text)
+	if ply.zChatPrint then ply:zChatPrint(color_white, text) else ply:ChatPrint(text) end
+end
+
+local function BadPrint(ply, text)
+	if ply.zChatPrint then ply:zChatPrint(COLOR_CHECK_BAD, text) else ply:ChatPrint(text) end
+end
+
+hg.CheckNotePrint = NotePrint
+hg.CheckBadPrint = BadPrint
+
 local function PrintPerfusionDiagnosis(ply, org)
 	if not IsValid(ply) or not org then return end
 
@@ -24,21 +37,21 @@ local function PrintPerfusionDiagnosis(ply, org)
 	local pulse = tonumber(org.pulse) or 0
 
 	if pulse >= 105 and (hypotension > 0.5 or perfusion < 0.5 or (org.shock or 0) > 20) then
-		ply:ChatPrint("Pulse is fast and weak.")
+		BadPrint(ply, "Pulse is fast and weak.")
 	elseif pulse > 0 and pulse <= 45 and hypotension > 0.42 then
-		ply:ChatPrint("Pulse is slow and weak.")
+		BadPrint(ply, "Pulse is slow and weak.")
 	elseif pulse > 0 and hypotension > 0.74 then
-		ply:ChatPrint("Pulse is weak.")
+		BadPrint(ply, "Pulse is weak.")
 	end
-	if peripheral < 0.45 or (org.blood or 5000) < 3500 then ply:ChatPrint("Skin is pale and cold.") end
-	if (org.shock or 0) > 35 or perfusion < 0.35 or hypotension > 0.78 then ply:ChatPrint("They are in shock.") end
-	if peripheral < 0.24 and hypotension < 0.99 and pulse > 18 then ply:ChatPrint("No radial pulse, but carotid pulse is present.") end
-	if hypotension > 0.92 or perfusion < 0.22 or arterial > 3 or venous > 12 then ply:ChatPrint("Circulation is crashing.") end
-	if arterial > 0.5 then ply:ChatPrint("Active arterial bleeding needs immediate control.") elseif venous > 4 then ply:ChatPrint("They have significant venous bleeding.") end
-	if org.throatcut then ply:ChatPrint("Their throat is cut; control the neck bleeding and airway.") end
-	if (tonumber(org.cardiacTamponade) or 0) > 0.1 then ply:ChatPrint("Their heart sounds muffled.") end
-	if (org.intracranialPressure or 0) >= 0.72 then ply:ChatPrint("Signs suggest critically raised pressure inside the skull.") end
-	if (org.cerebralPerfusion or perfusion) < 0.35 or brainoxygen < 0.35 then ply:ChatPrint("Their brain is being poorly oxygenated and perfused.") end
+	if peripheral < 0.45 or (org.blood or 5000) < 3500 then BadPrint(ply, "Skin is pale and cold.") end
+	if (org.shock or 0) > 35 or perfusion < 0.35 or hypotension > 0.78 then BadPrint(ply, "They are in shock.") end
+	if peripheral < 0.24 and hypotension < 0.99 and pulse > 18 then BadPrint(ply, "No radial pulse, but carotid pulse is present.") end
+	if hypotension > 0.92 or perfusion < 0.22 or arterial > 3 or venous > 12 then BadPrint(ply, "Circulation is crashing.") end
+	if arterial > 0.5 then BadPrint(ply, "Active arterial bleeding needs immediate control.") elseif venous > 4 then BadPrint(ply, "They have significant venous bleeding.") end
+	if org.throatcut then BadPrint(ply, "Their throat is cut; control the neck bleeding and airway.") end
+	if (tonumber(org.cardiacTamponade) or 0) > 0.1 then BadPrint(ply, "Their heart sounds muffled.") end
+	if (org.intracranialPressure or 0) >= 0.72 then BadPrint(ply, "Signs suggest critically raised pressure inside the skull.") end
+	if (org.cerebralPerfusion or perfusion) < 0.35 or brainoxygen < 0.35 then BadPrint(ply, "Their brain is being poorly oxygenated and perfused.") end
 end
 
 local function PrintReactionCheck(ply, org, head)
@@ -47,44 +60,85 @@ local function PrintReactionCheck(ply, org, head)
 	local brain = tonumber(org.brain) or 0
 	local brainIgnored = hg.organism.IsBrainDamageIgnored and hg.organism.IsBrainDamageIgnored(org)
 	if not brainIgnored and (brain >= 0.85 or (brain >= 0.55 and org.otrub)) then
-		ply:ChatPrint("No response to anything.")
-		if head then ply:ChatPrint("Pupils are fixed and dilated.") end
+		BadPrint(ply, "No response to anything.")
+		if head then BadPrint(ply, "Pupils are fixed and dilated.") end
 		return
 	end
 
 	local pain = tonumber(org.pain) or 0
 	if org.otrub then
-		ply:ChatPrint("No reaction.")
-		ply:ChatPrint(pain > 30 and "They groan when you pinch them." or "They do not react to pain.")
+		BadPrint(ply, "No reaction.")
+		BadPrint(ply, pain > 30 and "They groan when you pinch them." or "They do not react to pain.")
 	else
-		ply:ChatPrint("Reaction present.")
+		NotePrint(ply, "Reaction present.")
 		if pain > 70 then
-			ply:ChatPrint("They are in agony.")
+			BadPrint(ply, "They are in agony.")
 		elseif pain > 30 then
-			ply:ChatPrint("They wince in pain.")
+			BadPrint(ply, "They wince in pain.")
 		end
-		if (tonumber(org.disorientation) or 0) > 1 then ply:ChatPrint("They seem confused.") end
-		if (tonumber(org.consciousness) or 1) < 0.6 then ply:ChatPrint("They are drowsy and slow to respond.") end
-		if (tonumber(org.o2 and org.o2[1]) or 30) < 15 then ply:ChatPrint("They are gasping for air.") end
-		if org.critical or org.incapacitated then ply:ChatPrint("They are barely hanging on.") end
+		if (tonumber(org.disorientation) or 0) > 1 then BadPrint(ply, "They seem confused.") end
+		if (tonumber(org.consciousness) or 1) < 0.6 then BadPrint(ply, "They are drowsy and slow to respond.") end
+		if (tonumber(org.o2 and org.o2[1]) or 30) < 15 then BadPrint(ply, "They are gasping for air.") end
+		if org.critical or org.incapacitated then BadPrint(ply, "They are barely hanging on.") end
 	end
 
 	if not head then return end
 
 	local opioids = (tonumber(org.analgesia) or 0) > 1 or (tonumber(org.painkiller) or 0) > 1 or (tonumber(org.zerlkersOverdose) or 0) > 0.1
 	if opioids then
-		ply:ChatPrint("Pupils are pinpoint.")
+		BadPrint(ply, "Pupils are pinpoint.")
 	elseif (tonumber(org.adrenaline) or 0) >= 1.5 then
-		ply:ChatPrint("Pupils are dilated.")
+		NotePrint(ply, "Pupils are dilated.")
 	else
-		ply:ChatPrint("Pupils react normally.")
+		NotePrint(ply, "Pupils react normally.")
 	end
 
-	ply:ChatPrint(((org.o2 and org.o2.curregen == 0) or org.holdingbreath or org.respiratoryArrest) and "Not breathing." or "Breathing.")
+	local notBreathing = (org.o2 and org.o2.curregen == 0) or org.holdingbreath or org.respiratoryArrest
+	if notBreathing then
+		BadPrint(ply, "Not breathing.")
+	else
+		NotePrint(ply, "Breathing.")
+	end
+end
+
+local function PrintBodyCheck(ply, org, head)
+	if not IsValid(ply) or not org then return end
+
+	local blood = tonumber(org.blood) or 5000
+	if blood < 2500 then
+		BadPrint(ply, "The skin looks almost white.")
+	elseif blood < 3500 then
+		BadPrint(ply, "The skin is pale.")
+	end
+
+	local bleed = tonumber(org.bleed) or 0
+	if bleed > 0 then
+		BadPrint(ply, "The body is bleeding " .. ((bleed > 10 and "profusely.") or (bleed > 5 and "moderately.") or "slightly."))
+	end
+
+	PrintPerfusionDiagnosis(ply, org)
+	if hg.ChatLog and hg.ChatLog.InspectInjuries then hg.ChatLog.InspectInjuries(ply, org) end
+
+	local wounds = {
+		{"bulletwounds", "Bullet wounds on this body: %d."},
+		{"stabwounds", "Stab wounds on this body: %d."},
+		{"slashwounds", "Slash wounds on this body: %d."},
+		{"bruises", "Bruises on this body: %d."},
+	}
+	for _, wound in ipairs(wounds) do
+		local count = tonumber(org[wound[1]]) or 0
+		if count > 0 then BadPrint(ply, string.format(wound[2], count)) end
+	end
+
+	if (tonumber(org.burns) or 0) > 0 then BadPrint(ply, "The body was burned.") end
+	if (tonumber(org.explosionwounds) or 0) > 0 then BadPrint(ply, "The body appears to have blast trauma.") end
+
+	PrintReactionCheck(ply, org, head)
 end
 
 hg.PrintPerfusionDiagnosis = PrintPerfusionDiagnosis
 hg.PrintReactionCheck = PrintReactionCheck
+hg.PrintBodyCheck = PrintBodyCheck
 
 local chokeMinStrength = 0.15
 local chokeStunTime = 3
@@ -605,57 +659,12 @@ function SWEP:ApplyForce()
 						end
 
 						if (org.last_heartbeat + 60) > CurTime() then
-							ply:ChatPrint("The body is still warm.")
+							NotePrint(ply, "The body is still warm.")
 						else
-							ply:ChatPrint((org.last_heartbeat + 180) < CurTime() and "The body has been here for awhile." or "The body is slightly warm")
+							if (org.last_heartbeat + 180) < CurTime() then BadPrint(ply, "The body has been here for awhile.") else NotePrint(ply, "The body is slightly warm") end
 						end
 
-						if org.blood < 3500 then
-							if org.blood < 2500 then
-								ply:ChatPrint("The skin looks almost white.")
-							else
-								ply:ChatPrint("The skin is pale.")
-							end
-						end
-
-						if org.bleed > 0 then
-							ply:ChatPrint("The body is bleeding "..((org.bleed > 10 and "profusely.") or (org.bleed > 5 and "moderately.") or "slightly."))
-						end
-						PrintPerfusionDiagnosis(ply, org)
-						if hg.ChatLog and hg.ChatLog.InspectInjuries then hg.ChatLog.InspectInjuries(ply, org) end
-
-						//org.bulletwounds = 0
-						//org.stabwounds = 0
-						//org.slashwounds = 0
-						//org.bruises = 0
-						//org.burns = 0
-						//org.explosionwounds = 0
-
-						if org.bulletwounds > 0 then
-							ply:ChatPrint("Bullet wounds on this body: "..org.bulletwounds..".")
-						end
-
-						if org.stabwounds > 0 then
-							ply:ChatPrint("Stab wounds on this body: "..org.stabwounds..".")//28 STAB WOUNDS. YOU WOULDNT LEAVE HIM A CHANCE, HUH?
-						end
-
-						if org.slashwounds > 0 then
-							ply:ChatPrint("Slash wounds on this body: "..org.slashwounds..".")
-						end
-
-						if org.bruises > 0 then
-							ply:ChatPrint("Bruises on this body: "..org.bruises..".")
-						end
-
-						if org.burns > 0 then
-							ply:ChatPrint("The body was burned.")
-						end
-
-						if org.explosionwounds > 0 then
-							ply:ChatPrint("The body appears to have blast trauma.")
-						end
-
-						PrintReactionCheck(ply, org, bone == "ValveBiped.Bip01_Head1")
+						PrintBodyCheck(ply, org, bone == "ValveBiped.Bip01_Head1")
 						if hg.ChatLog and hg.ChatLog.SendCheck then hg.ChatLog.SendCheck(ply, self.CarryEnt, true, true, bone == "ValveBiped.Bip01_Head1") end
 
 						if (bone == "ValveBiped.Bip01_Head1") then
@@ -1292,6 +1301,10 @@ function SWEP:ShoveFront(sprintShove)
                 if not ragdolled and math_random(shoveStumbleChance) == 1 then
                         hg.TriggerSprintCollisionStumble(target, pushVel, sprintShove and 0.9 or 0.65)
                 end
+        elseif hg.IsStaggerTarget and hg.IsStaggerTarget(ent) then
+                local strengthMul = math.max(tonumber(owner.strengthMul) or tonumber(owner.MeleeDamageMul) or 1, 0)
+                local floorChance = math.Clamp((1 / (sprintShove and math.max(math.floor(shoveRagdollChance * 0.5), 1) or shoveRagdollChance)) * math.sqrt(strengthMul), 0, 1)
+                hg.StaggerNPC(ent, pushVel * 1.2, sprintShove and 1.3 or 0.9, floorChance)
         elseif IsValid(ent) then
                 local phys = ent:GetPhysicsObject()
                 if IsValid(phys) then
@@ -1460,7 +1473,12 @@ function SWEP:AttackFront(special_attack, rand)
                 Dam:SetDamagePosition(HitPos)
 				local isClub = special_attack and Dam:GetDamageType() == DMG_CLUB
 				if hg.SetMeleeDamageContact then hg.SetMeleeDamageContact(self, Ent, RefineFistTrace(owner, Ent, trace, pos)) end
-				Ent:TakeDamageInfo(Dam)
+				local lightPunch = not special_attack and not isfur and not owner.organism.superfighter and not owner:IsBerserk()
+				if self.MeleeDamageContact then
+					self.MeleeDamageContact.light = lightPunch
+					self.MeleeDamageContact.heavy = not lightPunch
+				end
+				if lightPunch and hg.TakeLightHit then hg.TakeLightHit(Ent, Dam) else Ent:TakeDamageInfo(Dam) end
 				if hg.ClearMeleeDamageContact then hg.ClearMeleeDamageContact(self) end
 				SendCoolHandsHitStop(self, trace.HitNormal, special_attack)
 
@@ -1493,9 +1511,9 @@ function SWEP:AttackFront(special_attack, rand)
         if SERVER then
 				local combat = hg.GetCombatCondition and hg.GetCombatCondition(owner) or nil
 				local org = owner.organism
-				local cost = (special_attack and owner:KeyDown(IN_SPEED) and 13 or 4) * (combat and combat.exertion or 1)
+				local cost = (special_attack and owner:KeyDown(IN_SPEED) and 18 or 5) * (combat and combat.exertion or 1) * hg.GetArmEffortMul(org, {hg.UsesLeftHand(owner) and "larm" or "rarm"})
 				org.stamina.subadd = org.stamina.subadd + cost
-				hg.organism.ConsumeStamina(org, cost * 0.6 / (org.superfighter and 4 or 1))
+				hg.organism.ConsumeStamina(org, cost * 0.6 / (org.superfighter and 4 or 1), true)
 				hg.organism.RecordMeleeExertion(org, cost)
 				hg.organism.ConsumeLimbStamina(org, "arms", cost)
         end

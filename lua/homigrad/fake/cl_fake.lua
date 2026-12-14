@@ -361,7 +361,7 @@ CalcView = function(ply, origin, angles, fov, znear, zfar)
 
 	hg.cam_things(ply, view, angleZero)
 	
-	if hg_thirdperson:GetBool() or hg.RagdollCombatInUse(ply) or (fakeTimer and fakeTimer > CurTime()) then
+	if hg.ThirdPersonActive() or hg.RagdollCombatInUse(ply) or (fakeTimer and fakeTimer > CurTime()) then
 		if hg_firstperson_death:GetBool() then
 			deathlerp = LerpFT(0.05,deathlerp,1)
 			local angdeath = LerpAngle(deathlerp,deathLocalAng,att_Ang)
@@ -369,14 +369,20 @@ CalcView = function(ply, origin, angles, fov, znear, zfar)
 			view.origin = pos
 			view.angles = att_Ang
 		else
-			lerpasad = Lerp(0.1, lerpasad, (IsAimingNoScope(ply) and 0 or 1))
+			local thirdPerson = hg.ThirdPersonActive()
 
-			local ang = ply:EyeAngles()
-			
-			if !hg_firstperson_ragdoll:GetBool() then
+			if thirdPerson then
+				lerpasad = 1
+			else
+				lerpasad = Lerp(0.1, lerpasad, (IsAimingNoScope(ply) and 0 or 1))
+			end
+
+			local ang = thirdPerson and view.angles or ply:EyeAngles()
+
+			if thirdPerson or !hg_firstperson_ragdoll:GetBool() then
 				local tr = {}
 				tr.start = pos
-				tr.endpos = pos - ang:Forward() * 60 * lerpasad + ang:Right() * 15 * lerpasad
+				tr.endpos = pos - ang:Forward() * (thirdPerson and 50 or 60) * lerpasad + ang:Right() * (thirdPerson and 18 or 15) * lerpasad
 				tr.filter = {ply, follow}
 				tr.mask = MASK_SOLID
 
@@ -437,6 +443,14 @@ CalcView = function(ply, origin, angles, fov, znear, zfar)
 
 	if hg_gopro:GetBool() and ply:Alive() then
 		return GoProCam(ply, origin, angles, fov, znear, zfar) or view
+	end
+
+	if hg_thirdperson:GetBool() and ply:Alive() then
+		local armed = IsValid(wep) and (wep.ishgwep or wep.ismelee)
+		if hg.ThirdPersonActive() and armed and not (ply.organism and ply.organism.otrub) then
+			hg.TPAimView(ply, view)
+		end
+		hg.TPSmooth(hg.ThirdPersonActive() and "ragdoll" or "fp", view)
 	end
 
 	hook.Run("PostHGCalcView", ply, view)

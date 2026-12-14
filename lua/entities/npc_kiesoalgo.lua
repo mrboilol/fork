@@ -135,6 +135,19 @@ if SERVER then
 
 	local HIT_COOLDOWN = 1.8
 
+	local PARRY_WINDOW = 0.43
+	local PARRY_STAGGER = 1.6
+	local PARRY_LOCKOUT = 1.2
+	local PARRY_PUSH = 260
+	local PARRY_STAMINA_REWARD = 4
+	local PARRY_RIPOSTE = 0.6
+	local BLOCK_STAGGER = 0.45
+	local BLOCK_PUSH = 140
+	local BLOCK_STAMINA_MUL = 0.5
+	local BLOCK_FRONT_DOT = 0.05
+	local STAGGER_MIN = 0.2
+	local STAGGER_DECAY = 0.88
+
 	local LIMB_RIP_DAMAGE = 45
 	local LIMB_RIP_CHANCE = 0.35
 
@@ -425,9 +438,86 @@ if SERVER then
 		return best
 	end
 
+	function ENT:HGStagger(dir, vel, stun)
+		local now = CurTime()
+
+		self.StaggerVel = Vector(vel.x, vel.y, 0)
+		self.StaggerUntil = math.max(self.StaggerUntil or 0, now + math.max(stun or 0, STAGGER_MIN))
+		self.NextAttack = math.max(self.NextAttack or 0, self.StaggerUntil)
+		self.loco:SetVelocity(Vector(vel.x, vel.y, self.loco:GetVelocity().z))
+	end
+
+	function ENT:IsStaggered()
+		return CurTime() < (self.StaggerUntil or 0)
+	end
+
+	function ENT:StaggerStep()
+		local vel = self.StaggerVel
+		if not vel then return end
+
+		vel = vel * STAGGER_DECAY
+		self.StaggerVel = vel:Length2DSqr() > 25 and vel or nil
+
+		self.loco:SetVelocity(Vector(vel.x, vel.y, self.loco:GetVelocity().z))
+	end
+
+	local function GetDefence(target, kies)
+		if not target:IsPlayer() or IsValid(target.FakeRagdoll) then return end
+
+		local wep = target:GetActiveWeapon()
+		if not (IsValid(wep) and wep.GetBlocking and wep:GetBlocking() and wep.GetStartedBlocking) then return end
+
+		local eye, aim = hg.eye(target)
+		if not eye or not aim then return end
+
+		local toKies = kies:GetPos() - eye
+		toKies.z = 0
+		if toKies:LengthSqr() <= 0.001 then return end
+		toKies:Normalize()
+
+		aim = Vector(aim.x, aim.y, 0)
+		if aim:LengthSqr() <= 0.001 then return end
+		aim:Normalize()
+
+		if aim:Dot(toKies) < (wep.BlockDirectionalFrontDot or BLOCK_FRONT_DOT) then return end
+
+		local window = wep.GetBlockParryWindow and wep:GetBlockParryWindow() or PARRY_WINDOW
+		local state = CurTime() - wep:GetStartedBlocking() < window and "parry" or "block"
+
+		return state, wep
+	end
+
+	function ENT:ResolveDefence(target, body, dir, state, wep)
+		local org = target.organism
+		local away = Vector(-dir.x, -dir.y, 0)
+		local pos = body:WorldSpaceCenter()
+
+		if state == "parry" then
+			if org and org.stamina then
+				org.stamina[1] = math.min(org.stamina.max or org.stamina[1], org.stamina[1] + PARRY_STAMINA_REWARD)
+			end
+
+			wep.RiposteUntil = CurTime() + PARRY_RIPOSTE
+			self:HGStagger(away, away * PARRY_PUSH, PARRY_STAGGER)
+			self.NextAttack = CurTime() + PARRY_LOCKOUT + PARRY_STAGGER
+			sound.Play("clash/rem_clashblunt.wav", pos, 82, math.random(130, 150))
+			target:ViewPunch(Angle(-2, math.Rand(-1.5, 1.5), 0))
+			return
+		end
+
+		if hg.organism and hg.organism.ConsumeStamina and org then
+			hg.organism.ConsumeStamina(org, cv_damage:GetFloat() * BLOCK_STAMINA_MUL)
+		end
+
+		self:HGStagger(away, away * BLOCK_PUSH, BLOCK_STAGGER)
+		sound.Play("physics/metal/metal_solid_impact_hard" .. math.random(1, 5) .. ".wav", pos, 74, math.random(95, 110))
+		target:ViewPunch(Angle(-3, math.Rand(-2, 2), 0))
+		target:SetVelocity(dir * 80)
+	end
+
 	function ENT:TryAttack(target)
 		if AIOff() then return end
-		if CurTime() < self.NextAttack then return end
+		if CurTime() < self.NextAttack or self:IsStaggered() then return end
 
 		local from = self:GetPos() + Vector(0, 0, SPRITE_H * 0.5)
 		local body = GetTargetBody(target)
@@ -438,6 +528,13 @@ if SERVER then
 		self.NextAttack = CurTime() + math.max(cv_delay:GetFloat(), HIT_COOLDOWN)
 
 		local dir = (to - from):GetNormalized()
+
+		local state, wep = GetDefence(target, self)
+		if state then
+			self:ResolveDefence(target, body, dir, state, wep)
+			return
+		end
+
 		local zone = PickSlashZone(target.organism or body.organism)
 		local trace = BuildSlashTrace(body, zone, from)
 
@@ -460,7 +557,7 @@ if SERVER then
 		self.SlashZone = nil
 
 		target:SetVelocity(dir * 250 + Vector(0, 0, 120))
-		target:EmitSound("blood" .. (self.HitSoundLevel or 1) .. ".ogg", 75, 100)
+		if self.HitSoundLevel then target:EmitSound("blood" .. self.HitSoundLevel .. ".ogg", 75, 100) end
 	end
 
 	function ENT:HandleStuck()
@@ -494,6 +591,12 @@ if SERVER then
 
 		while IsValidTarget(target) do
 			if AIOff() then return end
+
+			if self:IsStaggered() then
+				self:StaggerStep()
+				coroutine.yield()
+				continue
+			end
 
 			local now = CurTime()
 			local tpos = target:GetPos()
@@ -566,6 +669,12 @@ if SERVER then
 
 		while path:IsValid() and CurTime() < giveUp do
 			if AIOff() then return end
+
+			if self:IsStaggered() then
+				self:StaggerStep()
+				coroutine.yield()
+				continue
+			end
 
 			path:Update(self)
 

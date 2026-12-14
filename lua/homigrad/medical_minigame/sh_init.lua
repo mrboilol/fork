@@ -93,7 +93,10 @@ function hg.MedicalMinigame.GetArmSpeedMultiplier(ply)
         speed = Lerp(best / 0.15, 0.25, speed)
     end
 
-    return math.Clamp(speed, 0.25, 1)
+    local combat = hg.GetCombatCondition and hg.GetCombatCondition(ply) or nil
+    speed = speed * Lerp(combat and combat.sluggish or 0, 1, 0.65)
+
+    return math.Clamp(speed, 0.2, 1)
 end
 
 function hg.MedicalMinigame.GetBandageEaseMultiplier(ply)

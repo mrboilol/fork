@@ -88,9 +88,9 @@ local function impact(ply, wallPos, norm, scale)
 	end
 
 	if not org.otrub then
-		org.adrenaline = math.min((org.adrenaline or 0) + WB.AdrenalinePerHit * mul * hg.organism.GetAdrenalineGainMul(org), WB.AdrenalineMax)
-		org._adrenalineHoldUntil = math.max(org._adrenalineHoldUntil or 0, CurTime() + 8)
-		org.nextAdrenalineRegen = math.max(org.nextAdrenalineRegen or 0, CurTime() + 30)
+		if hg.organism.SpendAdrenaline(org, WB.AdrenalinePerHit * mul * hg.organism.GetAdrenalineGainMul(org), WB.AdrenalineMax) > 0 then
+			org._adrenalineHoldUntil = math.max(org._adrenalineHoldUntil or 0, CurTime() + 8)
+		end
 	end
 
 	if hg.organism.AddInstantPain then
@@ -126,6 +126,78 @@ local function impact(ply, wallPos, norm, scale)
 end
 
 WB.HeadImpact = impact
+
+WB.HeadbuttGlassScale = 0.2
+WB.GlassCutMin = 30
+WB.GlassCutMax = 45
+WB.GlassShardClass = "weapon_hg_glassshard"
+WB.GlassShardMaxLodged = 8
+
+local function isBreakableGlass(ent)
+	if not IsValid(ent) or not string.find(ent:GetClass(), "break", 1, true) then return false end
+	if ent:GetClass() == "func_breakable_surf" then return true end
+	local surfaces = ent:GetBrushSurfaces()
+	local surface = surfaces and surfaces[1]
+	return surface ~= nil and string.find(surface:GetMaterial():GetName(), "glass", 1, true) ~= nil
+end
+
+local function breakGlass(ent, ply, pos)
+	if ent:GetClass() == "func_breakable_surf" then
+		local dmg = DamageInfo()
+		dmg:SetDamage(500)
+		dmg:SetDamageType(DMG_CRUSH)
+		dmg:SetAttacker(ply)
+		dmg:SetInflictor(ply)
+		dmg:SetDamagePosition(pos)
+		ent:TakeDamageInfo(dmg)
+		return
+	end
+	ent:Fire("Break")
+end
+
+local function glassForeheadWound(ply, norm)
+	local org = ply.organism
+	if not org or not hg.organism or not hg.organism.AddWoundManual or (ply.armors and ply.armors["head"]) then return end
+
+	local bone = ply:LookupBone("ValveBiped.Bip01_Head1")
+	local matrix = bone and ply:GetBoneMatrix(bone)
+	if not matrix then return end
+
+	local origin, boneAng = matrix:GetTranslation(), matrix:GetAngles()
+	local world = origin - norm * 5 + vecUp * 4
+	local localPos = WorldToLocal(world, angle_zero, origin, boneAng)
+	hg.organism.AddWoundManual(ply, math.Rand(WB.GlassCutMin, WB.GlassCutMax), localPos, angle_zero, "ValveBiped.Bip01_Head1", CurTime())
+
+	org.LodgedEntities = org.LodgedEntities or {}
+	if #org.LodgedEntities >= WB.GlassShardMaxLodged then return end
+
+	local stored = weapons.GetStored(WB.GlassShardClass)
+	local model = stored and (stored.WorldModelExchange or stored.WorldModel)
+	if not isstring(model) or model == "" then return end
+
+	local shardAng = (norm + VectorRand() * 0.2):GetNormalized():Angle()
+	shardAng.r = math.Rand(0, 360)
+	local offsetPos, offsetAng = WorldToLocal(world, shardAng, origin, boneAng)
+	org.LodgedEntities[#org.LodgedEntities + 1] = {
+		PhysBoneID = math.max(ply:TranslateBoneToPhysBone(bone) or 0, 0),
+		BoneName = "ValveBiped.Bip01_Head1",
+		OffsetPos = offsetPos,
+		OffsetAng = offsetAng,
+		model = model,
+		modelscale = stored.modelscale or 1,
+		takeent = WB.GlassShardClass,
+		FitModel = true,
+		LodgeDepth = 3,
+	}
+
+	net.Start("organism_send")
+	net.WriteTable({LodgedEntities = org.LodgedEntities, owner = org.owner})
+	net.WriteBool(true)
+	net.WriteBool(false)
+	net.WriteBool(false)
+	net.WriteBool(true)
+	net.Broadcast()
+end
 
 WB.HeadbuttReach = 25
 WB.HeadbuttTilt = 20
@@ -209,8 +281,14 @@ function WB.Headbutt(ply, swingSpeed)
 	end
 
 	if tr.Hit and (tr.HitWorld or (IsValid(target) and not (target:IsPlayer() or target:IsNPC() or target:IsRagdoll()))) then
-		impact(ply, tr.HitPos, tr.HitNormal, WB.HeadbuttWallScale)
-		ply:SetVelocity(-aim * WB.HeadbuttSelfVelocityMul)
+		local glass = isBreakableGlass(target)
+		impact(ply, tr.HitPos, tr.HitNormal, glass and WB.HeadbuttGlassScale or WB.HeadbuttWallScale)
+		if glass then
+			breakGlass(target, ply, tr.HitPos)
+			glassForeheadWound(ply, tr.HitNormal)
+		else
+			ply:SetVelocity(-aim * WB.HeadbuttSelfVelocityMul)
+		end
 		ply.headbuttNext = now + WB.HeadbuttCooldown
 		return true
 	end

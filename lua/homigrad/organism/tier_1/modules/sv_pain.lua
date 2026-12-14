@@ -26,7 +26,8 @@ local otrub_pain_tolerance = 90
 local pain_fake_threshold = 0.9
 local pain_drain_base = 8
 local pain_drain_otrub_mul = 4.5
-local pain_shock_gain = 0.9
+local pain_shock_gain = 0.7
+local pain_shock_analgesia_resist = 1.2
 local otrub_wake_threshold_delay = 0
 local otrub_wake_threshold_ramp_time = 50
 local otrub_wake_shock_max = 50
@@ -146,6 +147,11 @@ function hg.organism.UpdatePainShock(org, limit, timeValue)
 
 	local chance = Lerp(Clamp((org.pain - limit) / shock.fullOver, 0, 1), shock.minChance, shock.maxChance)
 	if math.random() < chance * timeValue then org.painCollapsed = true end
+end
+
+function hg.organism.GetPainShockMul(org)
+	local analgesia = Clamp((org.analgesia or 0) + (org.painkiller or 0) * 0.3, 0, 1)
+	return 1 / (1 + analgesia * pain_shock_analgesia_resist)
 end
 
 function hg.organism.GetAdrenalinePainPacing(adrenaline)
@@ -359,7 +365,7 @@ module[2] = function(owner, org, timeValue)
 
 		org.disorientation = math.max(org.pain / 50, org.disorientation)//org.disorientation + add
 
-		org.shock = min(org.shock + timeValue * (org.pain - painConfig.stages[3]) * pain_shock_gain / (1 + max(painAdrenaline, 0) * 0.2), 95)
+		org.shock = min(org.shock + timeValue * (org.pain - painConfig.stages[3]) * pain_shock_gain * hg.organism.GetPainShockMul(org) / (1 + max(painAdrenaline, 0) * 0.2), 95)
 
 		org.fearadd = 1
 
@@ -575,10 +581,11 @@ module[2] = function(owner, org, timeValue)
 		local critical = (org.hemorrhagicCollapseExposure or 0) > 0.8 or (org.brain and org.brain > 1.5)
 		local reserveK = math.Clamp(((org.adrenalineStorage or 0) / 5) * 0.75 + 0.25, 0.25, 1)
 
-		if critical then
-			org.adrenaline = Approach(org.adrenaline, 2, timeValue / 5 * reserveK)
+		local target = critical and 2 or 4
+		if org.adrenaline < target then
+			hg.organism.SpendAdrenaline(org, timeValue / 5 * reserveK, target)
 		else
-			org.adrenaline = Approach(org.adrenaline, 4, timeValue / 5 * reserveK)
+			org.adrenaline = Approach(org.adrenaline, target, timeValue / 5 * reserveK)
 		end
 
 	end
@@ -588,8 +595,6 @@ module[2] = function(owner, org, timeValue)
 	org.adrenalineAdd = Approach(org.adrenalineAdd, 0, org.adrenalineAdd < 0 and timeValue / 30 or timeValue / 5)
 
 
-
-	-- Faster adrenaline decay when coming off berserk or noradrenaline
 
 	local fastAdrenalineDecay = false
 
@@ -609,7 +614,7 @@ module[2] = function(owner, org, timeValue)
 
 	if fastAdrenalineDecay then
 
-		adrenalineDecayRate = timeValue / 8 -- Faster than normal, but still a gradual comedown
+		adrenalineDecayRate = timeValue / 8
 
 	end
 	if org.adrenalinePainBreakthrough then
@@ -625,7 +630,12 @@ module[2] = function(owner, org, timeValue)
 
 
 	if (org.adrenalineAdd > 0 or CurTime() < (org._adrenalineHoldUntil or 0)) and not org.adrenalinePainBreakthrough and org.pain <= 20 then
-		adrenalineDecayRate = 0
+		local upkeep = math.max(math.min(adrenalineDecayRate, org.adrenaline, org.adrenalineStorage or 0), 0)
+		if upkeep > 0 then
+			org.adrenalineStorage = org.adrenalineStorage - upkeep
+			org.nextAdrenalineRegen = CurTime() + 30
+		end
+		adrenalineDecayRate = adrenalineDecayRate - upkeep
 	end
 
 
@@ -638,7 +648,8 @@ module[2] = function(owner, org, timeValue)
 
 	for _, limb in ipairs({"lleg", "rleg", "rarm", "larm"}) do
 		local splinted = hg.IsLimbSplinted and IsValid(org.owner) and hg.IsLimbSplinted(org.owner, limb)
-		hg.organism.HealLimbSegments(org, limb, timeValue / 240 * recoveryMul * (hg.GetBandageRegenMultiplier and hg.GetBandageRegenMultiplier(org.owner, limb) or 1), splinted)
+		local bandageMul = hg.GetBandageRegenMultiplier and hg.GetBandageRegenMultiplier(org.owner, limb) or 1
+		hg.organism.HealLimbSegments(org, limb, timeValue / 240 * recoveryMul * bandageMul * (splinted and hg.GetSplintHealMul and hg.GetSplintHealMul(org.owner, limb) or 1), splinted, splinted or bandageMul > 1)
 	end
 
 	if org.chest < 1 then

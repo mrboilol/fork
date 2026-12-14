@@ -32,6 +32,8 @@ local ARMOR_WEAR_STAGES = 3
 
 local ARMOR_DAMAGE_TAKEN_MUL = 0.5
 local MIN_KNOCKOFF_DAMAGE = 25
+local MIN_RANDOM_KNOCKOFF_DAMAGE = 4
+local HELMET_RANDOM_KNOCKOFF_CHANCE = 0.03
 
 local function IsDurabilityArmor(placement, armorData)
 	if armorData and armorData.durabilityArmor ~= nil then return armorData.durabilityArmor end
@@ -374,6 +376,38 @@ local function ApplyHelmetKnockoffTrauma(owner, dmgInfo, ballistic, rawDamage, t
 	end
 
 	if IsValid(org.owner) then org.owner.fullsend = true end
+end
+
+local HELMET_FLYOFF_REF_SPEED = 400
+local HELMET_FLYOFF_NECK_INPUT = 0.0126
+
+function hg.ApplyHelmetFlyoffWhip(owner, dmgInfo, ballistic, rawDamage, speed, pos, dir)
+	if not IsValid(owner) then return end
+
+	local whip = math.Clamp((tonumber(speed) or 0) / HELMET_FLYOFF_REF_SPEED, 0.1, 1.6)
+	ApplyHelmetKnockoffTrauma(owner, dmgInfo, ballistic, rawDamage, math.min(whip, 1.2))
+
+	local target = owner:IsPlayer() and owner or hg.RagdollOwner and hg.RagdollOwner(owner)
+	local org = IsValid(target) and target.organism or owner.organism
+	if not org or org.godmode or org.alive == false then return end
+
+	local damage = math.Clamp(tonumber(rawDamage) or 0, 0, 120) * whip
+	org.painadd = (org.painadd or 0) + damage * 0.25
+	org.hurt = (org.hurt or 0) + damage * 0.006
+	if IsValid(org.owner) then org.owner.fullsend = true end
+
+	local neck = hg.organism and hg.organism.input_list and hg.organism.input_list.spine3
+	if not neck then return end
+	local attacker = dmgInfo and dmgInfo:GetAttacker()
+	local source = IsValid(attacker) and attacker or game.GetWorld()
+	local info = DamageInfo()
+	info:SetAttacker(source)
+	info:SetInflictor(source)
+	info:SetDamage(damage)
+	info:SetDamageType(DMG_CLUB)
+	info:SetDamagePosition(isvector(pos) and pos or owner:GetPos())
+	info:SetDamageForce(isvector(dir) and dir * damage or vector_origin)
+	neck(org, 0, damage * HELMET_FLYOFF_NECK_INPUT, info)
 end
 
 function hg.BreakArmor(ent, equipment, pos, dmgInfo)
@@ -1235,7 +1269,8 @@ function hg.TryKnockOffArmor(owner, placement, armor, armorData, dmgInfo, hitPos
 	if IsArmorBreakProtected(owner, armor) or not owner.armors or owner.armors[placement] ~= armor then return false end
 
 	local rawDamage = math.max(dmgInfo and dmgInfo:GetDamage() or 0, 0)
-	if rawDamage < MIN_KNOCKOFF_DAMAGE then return false end
+	local randomChance = placement == "head" and HELMET_RANDOM_KNOCKOFF_CHANCE or 0
+	if rawDamage < (randomChance > 0 and MIN_RANDOM_KNOCKOFF_DAMAGE or MIN_KNOCKOFF_DAMAGE) then return false end
 	local isBullet = dmgInfo and dmgInfo:IsDamageType(DMG_BULLET + DMG_BUCKSHOT)
 	local bullet = ballistic and ballistic.bullet or nil
 	local inflictor = dmgInfo and dmgInfo:GetInflictor()
@@ -1258,7 +1293,7 @@ function hg.TryKnockOffArmor(owner, placement, armor, armorData, dmgInfo, hitPos
 	local massScale = placement == "head" and 3 or 8
 	chance = chance / math.Clamp((tonumber(armorData.mass) or 2) / massScale, 0.8, 2)
 	if modelHit then chance = chance * 1.35 end
-	chance = math.Clamp(chance, 0, 0.72)
+	chance = math.Clamp(math.max(chance, randomChance), 0, 0.72)
 	if math.Rand(0, 1) > chance then return false end
 
 	local launchDir = isvector(direction) and direction:GetNormalized()
@@ -1292,14 +1327,17 @@ function hg.TryKnockOffArmor(owner, placement, armor, armorData, dmgInfo, hitPos
 		return false
 	end
 
-	local target = owner:IsPlayer() and owner or hg.RagdollOwner and hg.RagdollOwner(owner)
-	local org = IsValid(target) and target.organism or owner.organism
-	if org and not org.godmode and org.alive ~= false then
-		org.painadd = (org.painadd or 0) + rawDamage * 0.12
-		org.hurt = (org.hurt or 0) + rawDamage * 0.003
-		if IsValid(org.owner) then org.owner.fullsend = true end
+	if placement == "head" then
+		hg.ApplyHelmetFlyoffWhip(owner, dmgInfo, ballistic, rawDamage, speed, hitPos, launchDir)
+	else
+		local target = owner:IsPlayer() and owner or hg.RagdollOwner and hg.RagdollOwner(owner)
+		local org = IsValid(target) and target.organism or owner.organism
+		if org and not org.godmode and org.alive ~= false then
+			org.painadd = (org.painadd or 0) + rawDamage * 0.12
+			org.hurt = (org.hurt or 0) + rawDamage * 0.003
+			if IsValid(org.owner) then org.owner.fullsend = true end
+		end
 	end
-	if placement == "head" then ApplyHelmetKnockoffTrauma(owner, dmgInfo, ballistic, rawDamage, 0.25) end
 	local knockPos = hitPos or dropped:GetPos()
 	local knockDir = -dmgInfo:GetDamageForce()
 	knockDir:Normalize()

@@ -102,7 +102,7 @@ local function BuildLayers(mk, r, rng)
 			Layer(layers, Pick(rng, "crust"), PASS_COLOUR, K_CRUST, hy * 0.8, st * 0.8, rot, 0, 0, 0.9, true)
 			local f = Pick(rng, "furrow")
 			Layer(layers, f, PASS_COLOUR, K_FIXED, hy, st, rot)
-			Layer(layers, f .. "_g", PASS_GLOSS, K_GLOSS, hy, st, rot)
+			Layer(layers, f .. "_g", PASS_GLOSS, K_GLOSS, hy, st, rot).scar = true
 		else
 			-- cloth torn open along the path, the furrow showing through it
 			Layer(layers, Pick(rng, "soak"), PASS_FILTER, K_SOAK, hy * 1.7, st * 0.8, rng:Range(-3, 3), 0, 0, absorb)
@@ -126,7 +126,7 @@ local function BuildLayers(mk, r, rng)
 			Layer(layers, Pick(rng, "crust"), PASS_COLOUR, K_CRUST, hb * 0.8, 1, down, 0, 0, 0.95, true)
 			Layer(layers, tear, PASS_COLOUR, K_FIXED, half, 1, rot)
 			Layer(layers, b .. "_g", PASS_GLOSS, K_GLOSS, hb, 1, down, 0, 0, 0.7)
-			Layer(layers, tear .. "_g", PASS_GLOSS, K_GLOSS, half, 1, rot)
+			Layer(layers, tear .. "_g", PASS_GLOSS, K_GLOSS, half, 1, rot).scar = true
 		else
 			local half = Clamp(ro / 0.3, 0.8, 3.2)
 			local rot = rng:Range(-3.14, 3.14)
@@ -177,7 +177,7 @@ local function BuildLayers(mk, r, rng)
 			local st = r.stellate > 0 and 1 or obl
 			Layer(layers, hole, PASS_COLOUR, K_FIXED, half, st, rot)
 			Layer(layers, b .. "_g", PASS_GLOSS, K_GLOSS, hb, 1, down, 0, 0, 0.7)
-			Layer(layers, hole .. "_g", PASS_GLOSS, K_GLOSS, half, st, rot)
+			Layer(layers, hole .. "_g", PASS_GLOSS, K_GLOSS, half, st, rot).scar = true
 		else
 			-- through cloth: the hole in the weave (its dark rim is the bullet wipe), blood coming
 			-- up into the cloth around it
@@ -525,6 +525,16 @@ local function FreeMark(mk)
 end
 W.FreeMark = FreeMark
 
+function W.Drop(src, mk)
+	mk.gone = true
+	FreeMark(mk)
+	local marks = src and src.marks
+	if not marks then return end
+	for i = #marks, 1, -1 do
+		if marks[i] == mk then table.remove(marks, i) break end
+	end
+end
+
 local OFFSET = 0.06
 -- Rigid skin: from the bind pose, once. Bending skin: from the current pose, and again whenever
 -- the skin has moved under it (W.Draw checks a few of its corners).
@@ -667,6 +677,16 @@ function W.Draw(src, pose, off)
 							-- (a soak-only mark dries once no blood has come for a while)
 							if r.soakOnly then r.dry = Clamp((now - (r.fedT or now) - 30) / 120, 0, 1) end
 							local wet, clot, dry, bruise = r.wet, r.clot, r.dry, r.bruise
+							-- washed (a wound that still bleeds is wet again) and healed (skin only: the
+							-- blood goes, the mark turns pale, then fades; a hole in cloth stays)
+							local bw = 1 - (r.wash or 0) * (1 - wet)
+							local hw, hf = 0, 1
+							if r.healT and mk.skin then
+								local ht = now - r.healT
+								hw = Clamp(ht / WC.healWhiten, 0, 1)
+								hf = 1 - Clamp((ht - WC.healWhiten) / WC.healFade, 0, 1)
+							end
+							local bl = bw * (1 - hw)
 							-- blood around the wound darkens as it sets and dries
 							local dk = 1 - 0.22 * clot - 0.28 * dry
 							local cosT = (vx * anx + vy * any + vz * anz) / max(d, 1)
@@ -691,13 +711,17 @@ function W.Draw(src, pose, off)
 								if l.detail and not detailOK then
 									a = 0
 								elseif kind == K_BRUISE then
-									a = a * bruise
+									a = a * bruise * hf * (1 - 0.6 * hw)
 								elseif kind == K_BLOOD then
-									a = a * film
+									a = a * film * bl
 								elseif kind == K_GLOSS then
-									a = (d < 600) and a * gk or 0
+									if l.scar and hw > 0 then
+										a = (d < 600) and a * (gk * (1 - hw) + 0.9 * hw * hf) or 0
+									else
+										a = (d < 600) and a * gk * bl or 0
+									end
 								elseif kind == K_CRUST then
-									a = a * crust
+									a = a * crust * bl
 								elseif kind == K_SOAK or kind == K_SOAKB then
 									if r.soakOnly then
 										-- (from nothing: it starts as a spot at the opening)
@@ -706,6 +730,9 @@ function W.Draw(src, pose, off)
 									else
 										a = a * (0.45 + 0.55 * soak)
 									end
+									a = a * bw
+								elseif hw > 0 then
+									a = a * hf * (1 - 0.65 * hw)
 								end
 								if a > 0.02 then
 									local mat = l.mat

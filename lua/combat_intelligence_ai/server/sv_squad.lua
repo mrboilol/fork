@@ -4,6 +4,11 @@ local SQ = CAI.Squad
 SQ.Squads = SQ.Squads or {}
 local nextID = 1
 
+local function planPending(data, reason)
+    data.planPending = reason
+    data.plan.expiresAt = CurTime()
+end
+
 local GROUP_RADIUS = 900
 
 function SQ.Create(faction)
@@ -91,7 +96,10 @@ function SQ.AssignRoles(squad)
     end
     squad.leader = leader
     local ld = CAI.Manager.Get(leader)
-    if ld then ld.role = CAI.ROLE.LEADER end
+    if ld then
+        if ld.role ~= CAI.ROLE.LEADER then ld.suppressUntil = nil end
+        ld.role = CAI.ROLE.LEADER
+    end
 
     local pool = { CAI.ROLE.SUPPRESSOR, CAI.ROLE.FLANKER, CAI.ROLE.SUPPORT,
                    CAI.ROLE.BREACHER, CAI.ROLE.REAR, CAI.ROLE.GRENADIER }
@@ -101,6 +109,7 @@ function SQ.AssignRoles(squad)
             local d = CAI.Manager.Get(m)
             if d then
                 local st = d.personality.stats
+                local prevRole = d.role
                 if (st.aggression or 0) > 0.2 and not squad._hasFlanker then
                     d.role, squad._hasFlanker = CAI.ROLE.FLANKER, true
                 elseif (st.patience or 0) > 0.2 and not squad._hasSupp then
@@ -109,6 +118,7 @@ function SQ.AssignRoles(squad)
                     d.role = pool[math.min(idx, #pool)]
                     idx = idx + 1
                 end
+                if d.role ~= prevRole then d.suppressUntil = nil end
             end
         end
     end
@@ -127,120 +137,123 @@ end
 
 function SQ.OnComm(data, event, sender, payload)
     if event == "enemy_spotted" and payload then
+        if payload.enemy and payload.enemy:GetClass() == "npc_bullseye" then return end
         CAI.Memory.HearEnemy(data, payload.enemy, payload.pos)
-        if data.state == CAI.STATE.IDLE or data.state == CAI.STATE.PATROL then
-            CAI.Brain.SetState(data, CAI.STATE.COVER)
+        if CAI.PhaseIs(data, CAI.PHASE.PRE_CONTACT, "idle") or CAI.PhaseIs(data, CAI.PHASE.PRE_CONTACT, "patrol") then
+            planPending(data, "squad_cover")
         end
     elseif event == "taking_fire" or event == "need_backup" then
 
-        if IsValid(sender) and (data.state == CAI.STATE.IDLE or data.state == CAI.STATE.PATROL) then
+        if IsValid(sender) and (CAI.PhaseIs(data, CAI.PHASE.PRE_CONTACT, "idle") or CAI.PhaseIs(data, CAI.PHASE.PRE_CONTACT, "patrol")) then
             CAI.Nav.MoveTo(data, sender:GetPos(), "run")
-            CAI.Brain.SetState(data, CAI.STATE.REGROUP)
+            planPending(data, "squad_regroup")
         end
     elseif event == "grenade" or event == "rocket_spotted" then
         data.forceRecover = true
     elseif event == "reloading" then
 
-        if data.role == CAI.ROLE.SUPPRESSOR then data.suppressUntil = CurTime() + 2 end
+        if data.role == CAI.ROLE.SUPPRESSOR then
+            data.suppressUntil = math.max(data.suppressUntil or 0, CurTime() + 2)
+        elseif data.role == CAI.ROLE.SUPPORT or data.role == CAI.ROLE.LEADER then
+            data.suppressUntil = math.max(data.suppressUntil or 0, CurTime() + 1)
+        end
     elseif event == "enemy_lost" and payload then
         data.investigatePos = payload.pos
     elseif event == "retreating" then
         CAI.Morale.Add(data, -4, "ally_retreating")
+    elseif event == "need_help" and payload then
+        local canAnswer = CAI.PhaseIs(data, CAI.PHASE.PRE_CONTACT, "idle")
+            or CAI.PhaseIs(data, CAI.PHASE.PRE_CONTACT, "patrol")
+            or CAI.PhaseIs(data, CAI.PHASE.PRE_CONTACT, "search")
+            or CAI.PhaseIs(data, CAI.PHASE.WITHDRAW, "regroup")
+        if canAnswer and not data.flank
+           and CurTime() - (data.helpRespondAt or 0) > 8 then
+            data.helpRespondAt = CurTime()
+            data.reinforceTarget = payload.pos
+            planPending(data, "squad_help")
+        end
+    elseif event == "suppression_active" and payload then
+        if data.role == CAI.ROLE.SUPPRESSOR and CAI.PhaseIs(data, CAI.PHASE.ENGAGE, "suppress") then
+            data.suppressUntil = math.max(data.suppressUntil or 0, CurTime() + 2)
+        end
+    elseif event == "flanking" and payload then
+        if data.role == CAI.ROLE.SUPPRESSOR or data.role == CAI.ROLE.SUPPORT then
+            data.suppressUntil = math.max(data.suppressUntil or 0, CurTime() + 3)
+        end
+    elseif event == "line_of_fire_blocked" and payload then
+        if payload.blocker == data.ent and sender ~= data.ent then
+            local npc = data.ent
+            local dir = payload.direction
+            local perp = Vector(-dir.y, dir.x, 0)
+            if CAI.PhaseIs(data, CAI.PHASE.PRE_CONTACT, "patrol") or CAI.PhaseIs(data, CAI.PHASE.PRE_CONTACT, "idle") then
+                local side = math.random() < 0.5 and 1 or -1
+                local dest = CAI.Nav.SafeOffset(npc:GetPos(), perp * side, 120)
+                if dest then CAI.Nav.MoveTo(data, dest, "walk") end
+            elseif CAI.PhaseIs(data, CAI.PHASE.ENGAGE) or CAI.PhaseIs(data, CAI.PHASE.ENGAGE, "suppress") then
+                local enemy = payload.enemy
+                if IsValid(enemy) and CAI.Util.CanSee(npc, enemy) then
+                    local myDir = (enemy:GetPos() - npc:GetPos()):GetNormalized()
+                    local dot = myDir:Dot(dir)
+                    if dot > 0.8 then
+                        data.fireAngleOffset = (data.fireAngleOffset or 0) + 15
+                    end
+                end
+            end
+        end
     end
+end
+
+function SQ.AnyoneEngaging(squad, self)
+    if not squad then return false end
+    for _, m in ipairs(squad.members) do
+        if IsValid(m) and m ~= self then
+            local d = CAI.Manager.Get(m)
+            if d and (CAI.PhaseIs(d, CAI.PHASE.ENGAGE) or CAI.PhaseIs(d, CAI.PHASE.ENGAGE, "suppress") or CAI.PhaseIs(d, CAI.PHASE.MANEUVER, "bound")) then
+                if CAI.PhaseIs(d, CAI.PHASE.MANEUVER, "bound") then return true end
+                if IsValid(m:GetEnemy()) and CAI.Util.Sees(m, m:GetEnemy()) then return true end
+            end
+        end
+    end
+    return false
+end
+
+function SQ.Suppressing(squad, self)
+    if not squad then return false end
+    for _, m in ipairs(squad.members) do
+        if IsValid(m) and m ~= self then
+            local d = CAI.Manager.Get(m)
+            if d and CAI.PhaseIs(d, CAI.PHASE.ENGAGE, "suppress")
+               and (d.suppressUntil or 0) > CurTime() then
+                return true
+            end
+        end
+    end
+    return false
 end
 
 function SQ.FormationSlot(squad, index)
-    local leader = squad.leader
-    if not IsValid(leader) then return nil end
-    local offsets = CAI.Config.Formations[squad.formation] or CAI.Config.Formations.WEDGE
-    local o = offsets[math.min(index, #offsets)]
-    if not o then return nil end
-    local fwd = leader:GetForward(); fwd.z = 0; fwd:Normalize()
-    local right = leader:GetRight(); right.z = 0; right:Normalize()
-    return leader:GetPos() + fwd * o[1] + right * o[2]
+    return CAI.SquadFunc.FormationSlot(squad, index)
 end
 
 function SQ.UpdateFormation(squad, inCombat, indoors)
-    if not CAI.CVBool("cai_formations") then return end
-    if inCombat then
-        squad.formation = "LINE"
-    elseif indoors then
-        squad.formation = math.random() < 0.5 and "FILE" or "STACK"
-    elseif #squad.members >= 5 then
-        squad.formation = "DIAMOND"
-    else
-        squad.formation = "WEDGE"
-    end
-end
-
-function SQ.Plan(squad)
-    local now = CurTime()
-    if now - squad.lastPlan < CAI.Config.Plan.Interval then return end
-    squad.lastPlan = now
-
-    CAI.Battlefield.Prune(squad)
-    SQ.AssignRoles(squad)
-    if #squad.members == 0 then return end
-
-    local enemies, moraleSum, ammoLow, injured, withLOS = 0, 0, 0, 0, 0
-    for _ in pairs(squad.blackboard.enemies) do enemies = enemies + 1 end
-    for _, m in ipairs(squad.members) do
-        local d = CAI.Manager.Get(m)
-        if d then
-            moraleSum = moraleSum + d.morale
-            if m:Health() < m:GetMaxHealth() * 0.4 then injured = injured + 1 end
-            local wep = m.GetActiveWeapon and m:GetActiveWeapon()
-            if CAI.WeaponIntel.NeedsReload(wep) then ammoLow = ammoLow + 1 end
-            local enemy = m.GetEnemy and m:GetEnemy()
-            if IsValid(enemy) and CAI.Util.CanSee(m, enemy) then withLOS = withLOS + 1 end
-        end
-    end
-    local avgMorale = moraleSum / #squad.members
-    local inCombat = enemies > 0
-
-    if enemies > 0 and enemies >= #squad.members * 2 then
-        for _, m in ipairs(squad.members) do
-            local d = CAI.Manager.Get(m)
-            if d then CAI.Morale.Add(d, CAI.Config.Morale.Outnumbered, "outnumbered") end
-        end
-    end
-
-    SQ.UpdateFormation(squad, inCombat, false)
-
-    local cfg = CAI.Config.Plan
-    if inCombat and avgMorale < cfg.RetreatMoraleAvg then
-        squad.plan = "retreat"
-    elseif inCombat and #squad.members >= enemies * cfg.PushAdvantage and withLOS > 0 then
-        squad.plan = "push"
-    elseif inCombat and #squad.members >= cfg.FlankMinMembers and CAI.CVBool("cai_flanking") then
-        squad.plan = "flank"
-    elseif inCombat then
-        squad.plan = "hold"
-    else
-        squad.plan = "regroup"
-    end
-
-    for _, m in ipairs(squad.members) do
-        local d = CAI.Manager.Get(m)
-        if d then
-            d.squadPlan = squad.plan
-            if d.role == CAI.ROLE.SUPPRESSOR and (squad.plan == "push" or squad.plan == "flank" or squad.plan == "hold") then
-                d.suppressUntil = now + cfg.Interval * 2
-            elseif squad.plan == "flank" and d.role == CAI.ROLE.FLANKER then
-                d.wantFlank = true
-            elseif squad.plan == "push" and d.role == CAI.ROLE.FLANKER then
-                d.wantFlank = true
-            end
-            if d.role == CAI.ROLE.GRENADIER or d.role == CAI.ROLE.LEADER then
-                pcall(function() d.ent:SetSaveValue("m_iNumGrenades", 3) end)
-            end
-        end
-    end
+    CAI.SquadFunc.UpdateFormation(squad, inCombat, indoors)
 end
 
 timer.Create("CAI_SquadPlans", 0.5, 0, function()
     if not CAI.Enabled() then return end
     for _, squad in pairs(SQ.Squads) do
-        SQ.Plan(squad)
+        CAI.SquadFunc.Plan(squad)
     end
 end)
+
+timer.Create("CAI_SquadPatrol", 0.5, 0, function()
+    if not CAI.Enabled() then return end
+    for _, squad in pairs(SQ.Squads) do
+        if IsValid(squad.leader) and #squad.members > 1 then
+            CAI.SquadFunc.PlanPatrol(squad)
+        end
+    end
+end)
+
+CAI.Prof.WrapFn(SQ, "Broadcast", "squad_broadcast")
+CAI.Prof.WrapFn(SQ, "OnComm", "squad_oncomm")

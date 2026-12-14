@@ -145,10 +145,13 @@ local function ForgetOne(npc, data, victim)
 	-- why the test above cannot see it and why this is a state check.
 	local brain = CAI.Brain
 
-	if data.state == CAI.STATE.SUPPRESS or data.state == CAI.STATE.SEARCH then
+	local phases = CAI.PHASE
+	local phaseIs = CAI.PhaseIs
+	if istable(phases) and isfunction(phaseIs)
+		and (phaseIs(data, phases.ENGAGE, "suppress") or phaseIs(data, phases.PRE_CONTACT, "search")) then
 		if isfunction(brain and brain.StopSuppressing) then brain.StopSuppressing(data) end
-		if isfunction(brain and brain.SetState) then
-			brain.SetState(data, CAI.STATE.COVER, "zcnpc_target_down")
+		if isfunction(brain and brain.SetPhase) then
+			brain.SetPhase(data, phases.COVER, "hold", "zcnpc_target_down", true)
 		end
 	end
 

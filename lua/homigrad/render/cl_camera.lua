@@ -430,6 +430,138 @@ function GoProCam(ply, vec, ang, fov, znear, zfar)
 end
 
 local hg_coolcamera = ConVarExists("hg_coolcamera") and GetConVar("hg_coolcamera") or CreateConVar("hg_coolcamera", 0, FCVAR_ARCHIVE + FCVAR_REPLICATED, "Cool camera movement", 0, 5)
+
+local tpMode, tpTime, tpStart, tpFading = nil, 0, 0, false
+local tpOrigin, tpAngles, tpFov = Vector(), Angle(), 90
+local tpOffOrigin, tpOffAngles, tpOffFov = Vector(), Angle(), 0
+local TP_FADE_TIME = 0.6
+local TP_FADE_TIME_AIM = 0.25
+local tpFadeTime = TP_FADE_TIME
+local tpForceFirst = false
+
+function hg.ThirdPersonActive()
+	return hg_thirdperson:GetBool() and not tpForceFirst
+end
+
+local function updateForceFirst(ply)
+	local wep = IsValid(ply) and ply:GetActiveWeapon()
+	tpForceFirst = hg_thirdperson:GetBool()
+		and IsValid(wep) and ishgweapon(wep) and wep.GetTrace ~= nil
+		and input.IsMouseDown(MOUSE_MIDDLE)
+		and not vgui.CursorVisible() and not gui.IsGameUIVisible()
+end
+
+hook.Add("CreateMove", "hg_tp_forceaim", function(cmd)
+	if tpForceFirst then
+		cmd:SetButtons(bit.bor(cmd:GetButtons(), IN_ATTACK2))
+	end
+end)
+
+hook.Add("HUDPaint", "hg_tp_aimcircle", function()
+	if not hg.ThirdPersonActive() then return end
+
+	local lply = LocalPlayer()
+	if not IsValid(lply) or not lply:Alive() then return end
+
+	local wep = lply:GetActiveWeapon()
+	if not IsValid(wep) or not ishgweapon(wep) or not wep.GetTrace then return end
+	if not IsAimingNoScope(lply) then return end
+
+	local tr = wep:GetTrace(true)
+	if not tr or not tr.HitPos then return end
+
+	local p = tr.HitPos:ToScreen()
+	if not p.visible then return end
+
+	surface.DrawCircle(p.x, p.y, 7, 0, 0, 0, 200)
+	surface.DrawCircle(p.x, p.y, 6, 255, 255, 255, 255)
+end)
+
+local TP_AIM_RANGE = 8000
+local TP_AIM_MAX_ANGLE = 30
+local TP_AIM_SPEED = 14
+local tpAimPitch, tpAimYaw = 0, 0
+
+local function getTPAimPoint(ply)
+	local wep = ply:GetActiveWeapon()
+	local char = hg.GetCurrentCharacter(ply)
+	local start, dir, filter
+
+	if IsValid(wep) and wep.ishgwep and wep.GetTrace and not wep.ismelee and not (wep.IsSprinting and wep:IsSprinting()) then
+		local pos, ang = wep:GetTrace(true, nil, nil, true)
+		if isvector(pos) and isangle(ang) then
+			if wep.GetShotAng then ang = wep:GetShotAng(ang) or ang end
+			start, dir = pos, ang:Forward()
+			filter = wep.GetTraceFilter and wep:GetTraceFilter(ply, wep:GetWeaponEntity()) or {wep, ply}
+		end
+	end
+
+	if not start then
+		start = hg.eye(ply, 10, char)
+		if not isvector(start) then start = ply:EyePos() end
+		dir = ply:GetAimVector()
+		filter = {ply, char, ply.OldRagdoll}
+	end
+
+	return util.TraceLine({start = start, endpos = start + dir * TP_AIM_RANGE, filter = filter}).HitPos
+end
+
+function hg.TPAimView(ply, view)
+	local rel = WorldToLocal(getTPAimPoint(ply), angle_zero, view.origin, view.angles)
+	local yaw = math.deg(math.atan2(rel.y, rel.x))
+	local pitch = math.deg(math.atan2(rel.z, math.sqrt(rel.x * rel.x + rel.y * rel.y)))
+	local frac = 1 - math.exp(-TP_AIM_SPEED * FrameTime())
+
+	tpAimYaw = Lerp(frac, tpAimYaw, math.Clamp(yaw, -TP_AIM_MAX_ANGLE, TP_AIM_MAX_ANGLE))
+	tpAimPitch = Lerp(frac, tpAimPitch, math.Clamp(pitch, -TP_AIM_MAX_ANGLE, TP_AIM_MAX_ANGLE))
+
+	local angles = Angle(view.angles.p, view.angles.y, view.angles.r)
+	angles:RotateAroundAxis(angles:Up(), tpAimYaw)
+	angles:RotateAroundAxis(angles:Right(), tpAimPitch)
+	view.angles = angles
+end
+
+function hg.TPSmooth(mode, view)
+	local now = RealTime()
+
+	if tpMode ~= mode and now - tpTime < 0.25 then
+		tpFadeTime = (mode == "fp" or tpMode == "fp") and TP_FADE_TIME_AIM or TP_FADE_TIME
+		tpOffOrigin:Set(tpOrigin)
+		tpOffOrigin:Sub(view.origin)
+		tpOffAngles.p = math.AngleDifference(tpAngles.p, view.angles.p)
+		tpOffAngles.y = math.AngleDifference(tpAngles.y, view.angles.y)
+		tpOffAngles.r = math.AngleDifference(tpAngles.r, view.angles.r)
+		tpOffFov = tpFov - view.fov
+		tpStart = now
+		tpFading = true
+	end
+
+	tpMode = mode
+	tpTime = now
+
+	if tpFading then
+		local frac = math.Clamp((now - tpStart) / tpFadeTime, 0, 1)
+
+		if frac >= 1 then
+			tpFading = false
+		else
+			local w = 1 - frac * frac * (3 - 2 * frac)
+			view.origin = view.origin + tpOffOrigin * w
+			view.angles = Angle(
+				view.angles.p + tpOffAngles.p * w,
+				view.angles.y + tpOffAngles.y * w,
+				view.angles.r + tpOffAngles.r * w
+			)
+			view.fov = view.fov + tpOffFov * w
+		end
+	end
+
+	tpOrigin:Set(view.origin)
+	tpAngles:Set(view.angles)
+	tpFov = view.fov
+
+	return view
+end
 -- Сделайте чтобы локальный игрок рендерился всегда, у меня не вышло
 CalcView = function(ply, origin, angles, fov, znear, zfar)
 	hg.cameraAtHead = false
@@ -454,6 +586,7 @@ CalcView = function(ply, origin, angles, fov, znear, zfar)
 	fov = hg_fov:GetInt()
 	
 	if not IsValid(ply) then return end
+	updateForceFirst(ply)
 	//do return end
 
 	--print(ply, ply.FakeRagdoll, ply:GetNWEntity("FakeRagdoll"))
@@ -502,7 +635,7 @@ CalcView = function(ply, origin, angles, fov, znear, zfar)
 	if not ply.GetAimVector then return end
 
 	local firstPerson = GetViewEntity() == lply
-	local hideLocalHead = firstPerson and ply == lply and ply:Alive() and (not hg_thirdperson:GetBool() or hg_legacycam:GetBool() or lerpaim < 0.3)
+	local hideLocalHead = firstPerson and ply == lply and ply:Alive() and (not hg.ThirdPersonActive() or hg_legacycam:GetBool())
 	SetLocalFirstPersonHeadHidden(lply, hideLocalHead)
 
 	local fova = {0}
@@ -599,12 +732,12 @@ CalcView = function(ply, origin, angles, fov, znear, zfar)
 	--local angle = tr.Normal:Angle()
 	--angle[3] = angles[3]
 
-	if hg_thirdperson:GetBool() then
+	if hg.ThirdPersonActive() then
 		if not ply.lean then ply.lean = 0 end
-		lerpaim = LerpFT(0.1, lerpaim, (not IsAimingNoScope(ply)) and 1 or (hg_legacycam:GetBool() and 1 or 0))
+		lerpaim = 1
 		leanmul1 = ((ply.lean < 0 and ply.lean * 2.2 or 0) + 1)
 		leanmul2 = ((ply.lean > 0 and ply.lean * 1.2 or 0) + 1)
-		origin = origin + ((angles:Forward() * -50 + angles:Right() * 18 * (leanmul1) * leanmul2))
+		origin = origin + (angles:Forward() * -50 + angles:Right() * 18 * leanmul1 * leanmul2 + angles:Up() * 4) * ply:GetModelScale()
 		view = hook.Run("Camera", ply, view.origin, view.angles, view, vector_origin) or view
 		lerpasad = Lerp(0.1, lerpasad, ((IsAimingNoScope(ply) or hg_legacycam:GetBool()) and 0.001 or 1))
 
@@ -624,7 +757,8 @@ CalcView = function(ply, origin, angles, fov, znear, zfar)
 		view.drawviewer = true
 		view.fov = 50 + lerpfovadd + lerpfovadd2 + (lerpaim * 30)
 		view.znear = 0.7
-		return view
+		if ply == lply and ply:Alive() and not ply:InVehicle() then hg.TPAimView(ply, view) end
+		return hg.TPSmooth("stand", view)
 	end
 
 	view.znear = 1
@@ -684,6 +818,7 @@ CalcView = function(ply, origin, angles, fov, znear, zfar)
 		
 		view.angles:Add(-vpang)
 		view.angles[3] = view.angles[3] + GetViewPunchAngles4()[3]
+		if hg_thirdperson:GetBool() then hg.TPSmooth("fp", view) end
 		hook_Run("PostHGCalcView", ply, view)
 		return view
 	end
@@ -695,6 +830,8 @@ CalcView = function(ply, origin, angles, fov, znear, zfar)
 
 	view.angles:Add(-vpang)
 	view.angles[3] = view.angles[3] + GetViewPunchAngles4()[3]
+
+	if hg_thirdperson:GetBool() then hg.TPSmooth("fp", view) end
 
 	wep = ply:GetActiveWeapon()
 	if IsValid(wep) and whitelist[wep:GetClass()] then return end
@@ -879,8 +1016,10 @@ local function renderscene(pos, angle, fov)
 	local scrw, scrh = ScrW(), ScrH()
 	renderView.w = scrw
 	renderView.h = scrh
-	renderView.fov = math.Clamp(tonumber(view.fov) or tonumber(fov) or 90, 40, 120)
-	renderView.aspectratio = scrh > 0 and (scrw / scrh) or 1
+	local aspect = scrh > 0 and (scrw / scrh) or 1
+	local viewFov = math.Clamp(tonumber(view.fov) or tonumber(fov) or 90, 20, 150)
+	renderView.fov = math.Clamp(math.deg(2 * math.atan(math.tan(math.rad(viewFov) * 0.5) * aspect * 0.75)), 20, 150)
+	renderView.aspectratio = aspect
 	renderView.origin = view.origin
 	renderView.angles = view.angles
 	if isvector(renderView.origin) and isangle(renderView.angles) then

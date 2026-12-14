@@ -69,6 +69,7 @@ local armorBoxes, armorBoxCount = {}, 0
 
 local circles, circleOrder = {}, {}
 local circleCount = 0
+local coarse = {detailed = true}
 local function getBodyEntity(ply)
 	if not IsValid(ply) then return end
 
@@ -633,14 +634,40 @@ local function clearMedicalState()
 		partial[region] = false
 		splint[region] = nil
 		tissue[region] = nil
+		coarse[region] = 0
 	end
 	for _, limb in ipairs(K.LIMBS) do
 		dislocated[limb.dislocKeys.up], dislocated[limb.dislocKeys.down] = false, false
 	end
 end
 
+function coarse.Tier(region)
+	local soft, bone = tissue[region] or 0, severity[region] or 0
+	if broken[region] and not partial[region] or soft >= K.COARSE.BLACK then return 3 end
+	if partial[region] or bone >= K.COARSE.RED or soft >= K.COARSE.RED then return 2 end
+	if bone >= K.COARSE.YELLOW or soft >= K.COARSE.YELLOW then return 1 end
+
+	return 0
+end
+
+function coarse.Update()
+	for _, region in ipairs(K.REGIONS) do
+		coarse[region] = coarse.Tier(region)
+	end
+	for _, limb in ipairs(K.LIMBS) do
+		local upper, lower = limb.upper, limb.lower
+		local upDisl, downDisl = dislocated[limb.dislocKeys.up], dislocated[limb.dislocKeys.down]
+		if upDisl then coarse[upper] = math.max(coarse[upper], 2) end
+		if downDisl then coarse[lower] = math.max(coarse[lower], 2) end
+		if upDisl and downDisl then coarse[upper], coarse[lower] = 3, 3 end
+		if limb.hand then coarse[limb.hand] = coarse[lower] end
+	end
+end
+
 local function updateMedicalState(ply, body)
 	clearMedicalState()
+	local localPly = LocalPlayer()
+	coarse.detailed = not IsValid(localPly) or localPly:GetNWBool("hg_chipped")
 
 	local org = ply.new_organism or ply.organism
 	if not istable(org) and IsValid(body) and body ~= ply then org = body.new_organism or body.organism end
@@ -658,6 +685,7 @@ local function updateMedicalState(ply, body)
 		local damage = combine(hg.SoftTissue.GetLimb(org, limb) / K.SHAPE.TISSUE_FULL, hg.SoftTissue.GetMuscle(org, limb))
 		tissue[region] = damage > 0 and damage or nil
 	end
+	if not coarse.detailed then coarse.Update() end
 
 	pulseHz = math_Clamp((tonumber(org.pulse) or K.DEFAULT_PULSE) / K.SECONDS_PER_MINUTE, 0.5, 3)
 end
@@ -904,13 +932,33 @@ local function drawSplitTissue(shape, x, y, inner)
 	end
 end
 
+function coarse.SetColor(region)
+	local color = K.COARSE.COLORS[coarse[region] or 0]
+	if not color then return false end
+
+	setDrawColor(color[1], color[2], color[3], 255)
+
+	return true
+end
+
+function coarse.Draw(shape, ax, ay, bx, by, inner)
+	if not shape.splitRegion then
+		if coarse.SetColor(shape.region) then polyCapsule(ax, ay, bx, by, inner) end
+		return
+	end
+
+	local angle = splitAngle(shape, ax, ay)
+	if coarse.SetColor(shape.region) then polyHalfCircle(ax, ay, inner, angle + math.pi * 0.5) end
+	if coarse.SetColor(shape.splitRegion) then polyHalfCircle(ax, ay, inner, angle - math.pi * 0.5) end
+end
+
 local function drawSplit(shape, x, y, outer, inner)
 	local angle = splitAngle(shape, x, y)
-	if broken[shape.region] then
+	if coarse.detailed and broken[shape.region] then
 		setDrawColor(healthColor(shape.region))
 		polyHalfCircle(x, y, boneRod(shape.region, inner), angle + math.pi * 0.5)
 	end
-	if broken[shape.splitRegion] then
+	if coarse.detailed and broken[shape.splitRegion] then
 		setDrawColor(healthColor(shape.splitRegion))
 		polyHalfCircle(x, y, boneRod(shape.splitRegion, inner), angle - math.pi * 0.5)
 	end
@@ -964,6 +1012,10 @@ local function drawShapeTissue(shape)
 	placeShape(shape)
 	local ax, ay, bx, by = shape.px, shape.py, shape.qx, shape.qy
 	local inner = math.max(shape.pr - outlineWidth, 1)
+	if not coarse.detailed then
+		coarse.Draw(shape, ax, ay, bx, by, inner)
+		return
+	end
 	if shape.splitRegion then
 		drawSplitTissue(shape, ax, ay, inner)
 		return
@@ -982,7 +1034,7 @@ local function drawShapeBone(shape)
 	if shape.splitRegion then
 		drawSplit(shape, ax, ay, r, inner)
 	else
-		if broken[shape.region] then
+		if coarse.detailed and broken[shape.region] then
 			setDrawColor(healthColor(shape.region))
 			polyCapsule(ax, ay, bx, by, tissue[shape.region] and boneRod(shape.region, inner) or inner)
 		end

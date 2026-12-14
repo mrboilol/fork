@@ -21,7 +21,7 @@ if SERVER then
 		if not org or not self.modeValues or not self.modeValues[1] then return end
 
 		local owner = self:GetOwner()
-		if ent == hg.GetCurrentCharacter(owner) and not GetConVar("hg_healanims"):GetBool() then
+		if ent == hg.GetCurrentCharacter(owner) then
 			self:SetHolding(math.min(self:GetHolding() + 4, 100))
 			if self:GetHolding() < 100 then return end
 		end

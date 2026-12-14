@@ -433,16 +433,6 @@ local tr = {
 	filter = {}
 }
 
-local controlInputKeys = {IN_FORWARD, IN_BACK, IN_MOVELEFT, IN_MOVERIGHT, IN_ATTACK, IN_ATTACK2, IN_USE, IN_JUMP, IN_SPEED, IN_WALK, IN_DUCK, IN_ALT1, IN_ALT2, IN_RELOAD}
-
-local function hasControlInput(ply)
-	for i = 1, #controlInputKeys do
-		if ply:KeyDown(controlInputKeys[i]) then return true end
-	end
-
-	return false
-end
-
 local function grabHeld(ply, ragdoll, key, side)
 	if ply:KeyDown(key) then return true end
 	local reflex = ragdoll.hgReflexGrab
@@ -558,10 +548,10 @@ local function traceFakeLegSegment(ply, ragdoll, startPos, endPos, size)
 	})
 end
 
-local function getFakeLegKickTrace(ply, ragdoll, dir)
-	local thigh = ragdoll:GetPhysicsObjectNum(realPhysNum(ragdoll, 8))
-	local calf = ragdoll:GetPhysicsObjectNum(realPhysNum(ragdoll, 9))
-	local foot = ragdoll:GetPhysicsObjectNum(realPhysNum(ragdoll, 14))
+local function getFakeLegKickTrace(ply, ragdoll, dir, left, ignoreWorld)
+	local thigh = ragdoll:GetPhysicsObjectNum(realPhysNum(ragdoll, left and 11 or 8))
+	local calf = ragdoll:GetPhysicsObjectNum(realPhysNum(ragdoll, left and 12 or 9))
+	local foot = ragdoll:GetPhysicsObjectNum(realPhysNum(ragdoll, left and 13 or 14))
 	if not IsValid(thigh) or not IsValid(calf) or not IsValid(foot) then return end
 
 	local thighPos = thigh:GetPos()
@@ -575,27 +565,35 @@ local function getFakeLegKickTrace(ply, ragdoll, dir)
 
 	for i = 1, #traces do
 		local tr = traces[i]
-		if tr.Hit and IsValid(tr.Entity) then return tr, footPos end
+		if tr.Hit and IsValid(tr.Entity) and not (ignoreWorld and tr.HitWorld) then return tr, footPos end
 	end
 
 	return traces[#traces], footPos
+end
+
+local function fakeLegKickHasContact(ply, ragdoll, leg)
+	local ang = ply:EyeAngles()
+	ang[1] = 0
+
+	local tr = getFakeLegKickTrace(ply, ragdoll, ang:Forward(), leg == "lleg", true)
+	return tr and tr.Hit and not tr.HitWorld and IsValid(tr.Entity) or false
 end
 
 local function fakeLegKickHit(ply, ragdoll, state)
 	local org = ply.organism
 	if not org then return end
 
-	local tr = getFakeLegKickTrace(ply, ragdoll, state.dir)
+	local tr = getFakeLegKickTrace(ply, ragdoll, state.dir, state.leg == "lleg")
 	if not tr then return end
 
-	if hg.IsLimbFractured(org, "rleg") or org.rlegdislocation then
+	if hg.IsLimbFractured(org, state.leg) or org[state.leg .. "dislocation"] then
 		org.painadd = org.painadd + 20
 	end
 
 	ply:EmitSound("player/shove_0" .. math.random(1,5) .. ".wav", 65)
 
 	if tr.Hit then
-		if hg.IsLimbFractured(org, "rleg") or org.rlegdislocation then
+		if hg.IsLimbFractured(org, state.leg) or org[state.leg .. "dislocation"] then
 			org.painadd = org.painadd + 20
 		end
 
@@ -620,6 +618,9 @@ local function fakeLegKickHit(ply, ragdoll, state)
 	MaxPenLenGlobal = 1
 	if hg.AddForceRag then hg.AddForceRag(ent, tr.PhysicsBone or 0, state.dir * state.dmg * K.FAKE_LEG_KICK.RAG_FORCE_MUL, 0.25) end
 	ent:TakeDamageInfo(dmginfo)
+	if hg.StartRagdollKickCooldown and (ent:IsPlayer() or ent:IsNPC() or ent:IsRagdoll()) then
+		hg.StartRagdollKickCooldown(ply, ent, math.max(state.finish - CurTime(), 0.5))
+	end
 
 	if IsValid(phys) then
 		phys:ApplyForceOffset(state.dir * state.dmg * K.FAKE_LEG_KICK.PROP_FORCE_MUL, tr.HitPos)
@@ -656,57 +657,49 @@ function hg.TriggerFakeLegKickExtension(ply, ragdoll, impactSpeed, dmg)
 	local state = ragdoll.fakeLegKick
 	if not state or state.hit then return false end
 
-	state.extended = true
-	state.extendTime = CurTime()
 	state.hitTime = math.min(state.hitTime, CurTime())
 	state.impactSpeed = math.max(impactSpeed or 0, state.launchSpeed or 0)
 	if dmg then state.extendPower = math.max(state.extendPower, hg.FakeLegKickPower(dmg)) end
 	return true
 end
 
-function hg.PoseFakeLegKick(ragdoll, angles, extend, power)
-	local kick = K.FAKE_LEG_KICK
-	local shadowAng = Lerp(power, kick.SHADOW_ANG, kick.EXTEND_SHADOW_ANG)
-	local shadowDamp = Lerp(power, kick.SHADOW_DAMP, kick.EXTEND_SHADOW_DAMP)
-	local angle = -(-angles)
-	angle:RotateAroundAxis(angle:Forward(), kick.CHARGE_FORWARD_OFFSET)
+function hg.PoseFakeLegKick(ragdoll, angles, left)
+	local legAng = -(-angles)
+	legAng:RotateAroundAxis(angles:Right(), 75)
+	legAng:RotateAroundAxis(angles:Forward(), -100)
+	legAng:RotateAroundAxis(angles:Up(), -70)
 
-	if extend then
-		angle:RotateAroundAxis(angle:Up(), kick.EXTEND_THIGH_UP_OFFSET)
-	end
+	local calfAng = -(-legAng)
+	calfAng:RotateAroundAxis(angles:Right(), 20)
 
-	angle:RotateAroundAxis(angle:Right(), kick.CHARGE_THIGH_RIGHT_OFFSET)
-	shadowControl(ragdoll, 8, kick.SHADOW_TIME, angle, shadowAng, shadowDamp)
+	local footAng = -(-calfAng)
+	footAng:RotateAroundAxis(angles:Right(), 90)
 
-	if extend then
-		angle:RotateAroundAxis(angle:Up(), -kick.EXTEND_THIGH_UP_OFFSET)
-	end
-
-	angle:RotateAroundAxis(angle:Right(), kick.CHARGE_CALF_RIGHT_OFFSET)
-	if not extend then
-		angle:RotateAroundAxis(angle:Up(), kick.CHARGE_CALF_UP_OFFSET)
-	end
-	shadowControl(ragdoll, 9, kick.SHADOW_TIME, angle, shadowAng, shadowDamp)
+	shadowControl(ragdoll, left and 11 or 8, 0.001, legAng, 750, 240)
+	shadowControl(ragdoll, left and 12 or 9, 0.001, calfAng, 750, 240)
+	shadowControl(ragdoll, left and 13 or 14, 0.001, footAng, 750, 240)
 end
 
 function hg.ThrustFakeLegKick(ragdoll, org, state)
 	local applied = state.extendApplied or 0
 	if state.extendPower <= applied then return end
 
-	local speed = (state.extendPower - applied) * K.FAKE_LEG_KICK.EXTEND_SPEED * hg.GetLimbEffectiveness(org, "rleg")
+	local speed = (state.extendPower - applied) * K.FAKE_LEG_KICK.EXTEND_SPEED * hg.GetLimbEffectiveness(org, state.leg)
 	state.extendApplied = state.extendPower
 
-	local calf = ragdoll:GetPhysicsObjectNum(realPhysNum(ragdoll, 9))
-	local foot = ragdoll:GetPhysicsObjectNum(realPhysNum(ragdoll, 14))
+	local left = state.leg == "lleg"
+	local calf = ragdoll:GetPhysicsObjectNum(realPhysNum(ragdoll, left and 12 or 9))
+	local foot = ragdoll:GetPhysicsObjectNum(realPhysNum(ragdoll, left and 13 or 14))
 	if IsValid(calf) then calf:AddVelocity(state.dir * speed) end
 	if IsValid(foot) then foot:AddVelocity(state.dir * speed) end
 end
 
-function hg.CanFakeLegAttack(ply)
+function hg.CanFakeLegAttack(ply, leg)
+	leg = leg or "rleg"
 	local ragdoll = ply.FakeRagdoll
 	local org = ply.organism
 	if not ply:Alive() or not IsValid(ragdoll) or not org or not org.canmove then return false end
-	if org.rlegamputated or org.rlegupamputated or hg.IsLimbIncapacitated(org, "rleg") then return false end
+	if org[leg .. "amputated"] or org[leg .. "upamputated"] or hg.IsLimbIncapacitated(org, leg) then return false end
 	if ply.InLegKick and ply.InLegKick > CurTime() then return false end
 	if ply:GetNWFloat("InLegKick", 0) > CurTime() then return false end
 	if hook.Run("PlayerCanLegAttack", ply) == false then return false end
@@ -714,8 +707,46 @@ function hg.CanFakeLegAttack(ply)
 	return true
 end
 
-function hg.FakeLegAttack(ply, charge)
-	if not hg.CanFakeLegAttack(ply) then return end
+local function fakeLegKickStats(ply, org, charge, leg)
+	local kick = K.FAKE_LEG_KICK
+	local speedmul = (2 - (org.stamina[1] / org.stamina.max))
+	local speed = 1.5 * speedmul
+	local animstopAdjust = 0.3 * speedmul
+	local duration = (speed - animstopAdjust) * Lerp(charge, 1, kick.CHARGE_DURATION_MUL)
+	local dmg = 10 * (2 - speedmul)
+	dmg = dmg * (ply:IsBerserk() and org.berserk * 5 or 1)
+	dmg = dmg * hg.GetLegEffectiveness(ply, leg)
+	dmg = dmg * kick.DAMAGE_MUL
+	dmg = dmg * Lerp(charge, 1, kick.CHARGE_DAMAGE_MUL)
+	dmg = dmg * Lerp(hg.GetLimbFatigue(org, "legs"), 1, kick.FATIGUE_DAMAGE_MUL)
+
+	return duration, dmg
+end
+
+function hg.FakeLegContactKick(ply, leg)
+	leg = leg or "rleg"
+	if not hg.CanFakeLegAttack(ply, leg) then return end
+
+	local org = ply.organism
+	local kick = K.FAKE_LEG_KICK
+	if (org.stamina.legs or hg.LIMB_STAMINA_MAX) < kick.MIN_LEG_STAMINA then return end
+
+	local duration, dmg = fakeLegKickStats(ply, org, 0, leg)
+
+	ply:EmitSound("player/clothes_generic_foley_0" .. math.random(1,5) .. ".wav", 65)
+	org.stamina.subadd = org.stamina.subadd + 20 / (org.superfighter and 2 or 1)
+	hg.organism.ConsumeLimbStamina(org, "legs", kick.LEG_COST)
+
+	hook.Run("HomigradLegKick", ply)
+	ply.InLegKick = CurTime() + duration
+	ply:SetNWFloat("InLegKick", CurTime() + duration)
+
+	return dmg
+end
+
+function hg.FakeLegAttack(ply, charge, leg)
+	leg = leg or "rleg"
+	if not hg.CanFakeLegAttack(ply, leg) then return end
 
 	local ragdoll = ply.FakeRagdoll
 	local org = ply.organism
@@ -725,31 +756,21 @@ function hg.FakeLegAttack(ply, charge)
 	ply:EmitSound("player/clothes_generic_foley_0" .. math.random(1,5) .. ".wav", 65)
 	org.stamina.subadd = org.stamina.subadd + 20 / (org.superfighter and 2 or 1)
 
-	local speedmul = (2 - (org.stamina[1] / org.stamina.max))
-	local speed = 1.5 * speedmul
-	local animstopAdjust = 0.3 * speedmul
-	local duration = (speed - animstopAdjust) * Lerp(charge, 1, kick.CHARGE_DURATION_MUL)
-	local dmg = 10 * (2 - speedmul)
-	dmg = dmg * (ply:IsBerserk() and org.berserk * 5 or 1)
-	dmg = dmg * hg.GetLegEffectiveness(ply, "rleg")
-	dmg = dmg * kick.DAMAGE_MUL
-	dmg = dmg * Lerp(charge, 1, kick.CHARGE_DAMAGE_MUL)
-	dmg = dmg * Lerp(hg.GetLimbFatigue(org, "legs"), 1, kick.FATIGUE_DAMAGE_MUL)
+	local duration, dmg = fakeLegKickStats(ply, org, charge, leg)
 
 	hg.organism.ConsumeLimbStamina(org, "legs", Lerp(charge, kick.LEG_COST, kick.LEG_COST_CHARGED))
 
 	local ang = ply:EyeAngles()
 	ang[1] = 0
 
-	local released = charge >= kick.CHARGE_INSTANT_FRACTION
 	hook.Run("HomigradLegKick", ply)
 	ply.InLegKick = CurTime() + duration
 	ply:SetNWFloat("InLegKick", CurTime() + duration)
 	ragdoll.fakeLegKick = {
 		start = CurTime(),
 		finish = CurTime() + duration,
-		hitTime = CurTime() + (released and kick.RELEASE_HIT_DELAY or duration * 0.55),
-		extended = released or nil,
+		hitTime = CurTime() + kick.RELEASE_HIT_DELAY,
+		leg = leg,
 		extendPower = hg.FakeLegKickPower(dmg),
 		charge = charge,
 		dmg = dmg,
@@ -777,6 +798,15 @@ function hg.FakeLegKickChargeRelease(ply)
 	local charge = math.Clamp((CurTime() - ragdoll.fakeKickCharge) / K.FAKE_LEG_KICK.CHARGE_TIME, 0, 1)
 	ragdoll.fakeKickCharge = nil
 	hg.FakeLegAttack(ply, charge)
+end
+
+function hg.StartExtensionKick(ply, ragdoll, leg)
+	if ragdoll.fakeLegKick or ragdoll.fakeKickCharge then return end
+	if ragdoll:GetVelocity():Length() >= K.FAKE_LEG_KICK.DROPKICK_SPEED then return end
+	if (ply.organism.stamina.legs or hg.LIMB_STAMINA_MAX) < K.FAKE_LEG_KICK.MIN_LEG_STAMINA then return end
+	if not fakeLegKickHasContact(ply, ragdoll, leg) then return end
+
+	hg.FakeLegAttack(ply, 0, leg)
 end
 
 concommand.Add("+hg_fakekick", function(ply)
@@ -1016,7 +1046,7 @@ hook.Add("Think", "Fake", function()
 		end
 
 		local fakeKick = ragdoll.fakeLegKick
-		local fakeKickActive = (fakeKick and CurTime() < fakeKick.finish or ragdoll.fakeKickCharge) and org.canmove
+		local fakeKickActive = (fakeKick and CurTime() < fakeKick.finish or ragdoll.fakeKickCharge or ragdoll.isDropkicking) and org.canmove
 
 		if (!ply:InVehicle() && (ply:KeyDown(IN_USE) || ((ishgweapon(wep)) && (ply:KeyDown(IN_ATTACK2) || (wep.IsResting and wep:IsResting()))) || (wep.ismelee && (ply:KeyDown(IN_ATTACK2) || ply:KeyDown(IN_ATTACK))))) || (ply:InVehicle() && not ply:KeyDown(IN_USE)) or ragdollcombat then
 			if org.canmove and (!((ply:KeyDown(IN_MOVELEFT) or ply:KeyDown(IN_MOVERIGHT)) and ragdoll:IsOnFire()) or ply:InVehicle()) then
@@ -1152,7 +1182,6 @@ hook.Add("Think", "Fake", function()
 				ragdoll.fakeKickCharge = nil
 			else
 				inmove = true
-				hg.PoseFakeLegKick(ragdoll, angles2, false, 0)
 				if hg_fake_stamina:GetBool() then
 					hg.organism.ConsumeLimbStamina(org, "legs", K.FAKE_LEG_KICK.CHARGE_LEG_DRAIN * ragdoll.dtime)
 				end
@@ -1170,18 +1199,8 @@ hook.Add("Think", "Fake", function()
 				fakeKickActive = true
 				inmove = true
 
-				local duration = fakeKick.finish - fakeKick.start
-				local phase = math.Clamp((time - fakeKick.start) / duration, 0, 1)
-				if not fakeKick.extended and phase < K.FAKE_LEG_KICK.EXTEND_TIME then
-					local contact = getFakeLegKickTrace(ply, ragdoll, fakeKick.dir)
-					if contact and contact.Hit and IsValid(contact.Entity) then
-						hg.TriggerFakeLegKickExtension(ply, ragdoll, ragdoll:GetVelocity():Length())
-					end
-				end
-
-				local kickExtend = fakeKick.extended or phase >= K.FAKE_LEG_KICK.EXTEND_TIME
-				hg.PoseFakeLegKick(ragdoll, angles2, kickExtend, kickExtend and fakeKick.extendPower or 0)
-				if kickExtend then hg.ThrustFakeLegKick(ragdoll, org, fakeKick) end
+				hg.PoseFakeLegKick(ragdoll, angles, fakeKick.leg == "lleg")
+				hg.ThrustFakeLegKick(ragdoll, org, fakeKick)
 
 				if not fakeKick.hit and time >= fakeKick.hitTime then
 					fakeKick.hit = true
@@ -1600,30 +1619,21 @@ hook.Add("Think", "Fake", function()
 
 		local keyLeft = false
 		local keyRight = false
-		local isNeckSlitRolling = false
 		local isRolling = false
 		local burning = ragdoll:IsOnFire() or ply:IsOnFire()
 		if not burning then ragdoll.hgFireRollAngle = nil end
 
-		if org.neckslit and not org.otrub and ply:Alive() and not ply:InVehicle()
-			and ((org.neckslitStunUntil or 0) > CurTime() or not hasControlInput(ply)) then
-			local phase = (CurTime() * 1.5) % 4
-			keyLeft = phase < 2
-			keyRight = not keyLeft
-			isNeckSlitRolling = true
-		else
-			keyLeft = ply:KeyDown(IN_ALT1)
-			keyRight = ply:KeyDown(IN_ALT2)
-		end
+		keyLeft = ply:KeyDown(IN_ALT1)
+		keyRight = ply:KeyDown(IN_ALT2)
 
 	ply.lean = ply:KeyDown(IN_ALT1) and 1 or ply:KeyDown(IN_ALT2) and -1 or 0
 
-		if keyLeft and IsValid(spine) and (isNeckSlitRolling or not inmove) and !ply:InVehicle() and (isNeckSlitRolling or not ply:KeyDown(IN_USE)) then
+		if keyLeft and IsValid(spine) and not inmove and !ply:InVehicle() and not ply:KeyDown(IN_USE) then
 			if org.canmove then
 				local angle = spine:GetAngles()
 				isRolling = true
-				angle[3] = angle[3] - (isNeckSlitRolling and 45 or 20) * (burning and 3 or 1)
-				shadowControl(ragdoll, 1, 0.001, angle, burning and 980 or 490, 90)
+				angle[3] = angle[3] - 20 * (burning and 3 or 1)
+				shadowControl(ragdoll, 1, 0.001, angle, burning and 980 or 640, 90)
 				local headPhysID = isnumber(controlCache.headBone) and controlCache.headBone >= 0 and ragdoll:TranslateBoneToPhysBone(controlCache.headBone) or -1
 				local head = headPhysID >= 0 and ragdoll:GetPhysicsObjectNum(headPhysID)
 
@@ -1634,12 +1644,12 @@ hook.Add("Think", "Fake", function()
 			end
 		end
 
-		if keyRight and IsValid(spine) and (isNeckSlitRolling or not inmove) and !ply:InVehicle() and (isNeckSlitRolling or not ply:KeyDown(IN_USE)) then
+		if keyRight and IsValid(spine) and not inmove and !ply:InVehicle() and not ply:KeyDown(IN_USE) then
 			if org.canmove and not org.otrub then
 				local angle = spine:GetAngles()
 				isRolling = true
-				angle[3] = angle[3] + (isNeckSlitRolling and 45 or 20) * (burning and 3 or 1)
-				shadowControl(ragdoll, 1, 0.001, angle, burning and 980 or 490, 90)
+				angle[3] = angle[3] + 20 * (burning and 3 or 1)
+				shadowControl(ragdoll, 1, 0.001, angle, burning and 980 or 640, 90)
 				local headPhysID = isnumber(controlCache.headBone) and controlCache.headBone >= 0 and ragdoll:TranslateBoneToPhysBone(controlCache.headBone) or -1
 				local head = headPhysID >= 0 and ragdoll:GetPhysicsObjectNum(headPhysID)
 
@@ -1664,10 +1674,12 @@ hook.Add("Think", "Fake", function()
 		}).Hit
 
 		if onground then
+			if math.abs(spine:GetVelocity().z) < 200 then ragdoll.hgRollSafeUntil = CurTime() + 0.4 end
+
 			local dir = rollLeft and -1 or 1
 			local axis = spine:GetAngles():Forward()
-			local rollSpeed = burning and K.BURN_ROLL_SPEED or 6
-			local rollAcceleration = burning and K.BURN_ROLL_ACCELERATION * ragdoll.dtime or 2
+			local rollSpeed = burning and K.BURN_ROLL_SPEED or 8
+			local rollAcceleration = burning and K.BURN_ROLL_ACCELERATION * ragdoll.dtime or 2.6
 			local rolledAngle = math.abs(spine:GetAngleVelocity():Dot(axis)) * ragdoll.dtime
 
 			for _, physNum in ipairs(K.ROLL_PHYS) do
@@ -1719,8 +1731,9 @@ hook.Add("Think", "Fake", function()
 					legAng2:RotateAroundAxis(angles:Forward(), -40)
 					legAng2:RotateAroundAxis(angles:Up(), -70)
 
-					shadowControl(ragdoll, 11, 0.001, legAng1, 500, 150)
-					shadowControl(ragdoll, 8, 0.001, legAng2, 500, 150)
+					local kickingLeg = ragdoll.fakeLegKick and ragdoll.fakeLegKick.leg
+					if kickingLeg ~= "lleg" then shadowControl(ragdoll, 11, 0.001, legAng1, 650, 190) end
+					if kickingLeg ~= "rleg" then shadowControl(ragdoll, 8, 0.001, legAng2, 650, 190) end
 
 					local calfAng1 = Angle(0, 0, 0)
 					local calfAng2 = Angle(0, 0, 0)
@@ -1731,8 +1744,8 @@ hook.Add("Think", "Fake", function()
 					calfAng2:Set(legAng2)
 					calfAng2:RotateAroundAxis(angles:Right(), -90)
 
-					shadowControl(ragdoll, 12, 0.001, calfAng1, 400, 120)
-					shadowControl(ragdoll, 9, 0.001, calfAng2, 400, 120)
+					if kickingLeg ~= "lleg" then shadowControl(ragdoll, 12, 0.001, calfAng1, 520, 155) end
+					if kickingLeg ~= "rleg" then shadowControl(ragdoll, 9, 0.001, calfAng2, 520, 155) end
 
 				local slideMinStartSpeed = 150
 				local slideMinKeepSpeed = 40
@@ -1873,7 +1886,7 @@ hook.Add("Think", "Fake", function()
 						if kickDir:LengthSqr() <= 0.001 then kickDir = angles:Forward() end
 						kickDir:Normalize()
 
-						local kickTr = getFakeLegKickTrace(ply, ragdoll, kickDir)
+						local kickTr = getFakeLegKickTrace(ply, ragdoll, kickDir, not kickRight)
 						if kickTr and kickTr.Hit and IsValid(kickTr.Entity) and hgIsDoor(kickTr.Entity) and not kickTr.Entity:GetNoDraw() then
 							local doorEnt = kickTr.Entity
 							if not (ragdoll._dropkickDoorCd and ragdoll._dropkickDoorCd > CurTime()) then
@@ -1902,41 +1915,14 @@ hook.Add("Think", "Fake", function()
 							hg.organism.ConsumeLimbStamina(org, "legs", K.LEG_CONTROL_DRAIN * ragdoll.dtime)
 						end
 
-						legAng1:Set(angles)
-						legAng1:RotateAroundAxis(angles:Right(), 75)
-						legAng1:RotateAroundAxis(angles:Forward(), -100)
-						legAng1:RotateAroundAxis(angles:Up(), -70)
-
-						legAng2:Set(angles)
-						legAng2:RotateAroundAxis(angles:Right(), 75)
-						legAng2:RotateAroundAxis(angles:Forward(), -100)
-						legAng2:RotateAroundAxis(angles:Up(), -70)
-
-						calfAng1:Set(legAng1)
-						calfAng1:RotateAroundAxis(angles:Right(), 20)
-
-						calfAng2:Set(legAng2)
-						calfAng2:RotateAroundAxis(angles:Right(), 20)
-
-						local foot1 = Angle(0, 0, 0)
-						local foot2 = Angle(0, 0, 0)
-
-						foot1:Set(calfAng1)
-						foot1:RotateAroundAxis(angles:Right(), 90)
-
-						foot2:Set(calfAng2)
-						foot2:RotateAroundAxis(angles:Right(), 90)
-
-						if kickLeft then
-							shadowControl(ragdoll, 11, 0.001, legAng1, 600, 200)
-							shadowControl(ragdoll, 12, 0.001, calfAng1, 600, 200)
-							shadowControl(ragdoll, 13, 0.001, foot1, 600, 200)
+						if kickRight then
+							hg.StartExtensionKick(ply, ragdoll, "rleg")
+							hg.PoseFakeLegKick(ragdoll, angles, false)
 						end
 
-						if kickRight then
-							shadowControl(ragdoll, 8, 0.001, legAng2, 600, 200)
-							shadowControl(ragdoll, 9, 0.001, calfAng2, 600, 200)
-							shadowControl(ragdoll, 14, 0.001, foot2, 600, 200)
+						if kickLeft then
+							hg.StartExtensionKick(ply, ragdoll, "lleg")
+							hg.PoseFakeLegKick(ragdoll, angles, true)
 						end
 					end
 				end
@@ -1977,6 +1963,7 @@ end)
 
 hook.Add("Ragdoll Collide", "SlideDamage", function(ragdoll, data)
 	if not ragdoll.isSliding and not ragdoll.isDropkicking then return end
+	if ragdoll.isDropkicking and not ragdoll.isSliding and ragdoll:GetVelocity():Length() < K.FAKE_LEG_KICK.DROPKICK_SPEED then return end
 
 	local hitEnt = data.HitEntity
 	if not IsValid(hitEnt) or hitEnt == game.GetWorld() then return end

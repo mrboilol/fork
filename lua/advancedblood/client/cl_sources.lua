@@ -367,7 +367,7 @@ local function Discover()
 	-- One nearby player per scan: have the surface model of its body ready before it is hit, so
 	-- that the first wound already knows its geometry (angle of impact, track, where the bullet
 	-- leaves). Built once per model and outfit, in the time-sliced job runner.
-	if #all > 0 then
+	if #all > 0 and ABL.Enabled() then
 		warmIdx = warmIdx % #all + 1
 		local ply = all[warmIdx]
 		if IsValid(ply) and ply:Alive() and not ply:IsDormant() then
@@ -379,7 +379,7 @@ end
 
 hook.Add("OnNetVarSet", "ABL_WoundNetVar", function(index, key, var)
 	if key ~= "wounds" and key ~= "arterialwounds" then return end
-	if not ABL.Enabled() then return end
+	if not ABL.Enabled() and not ABL.WoundsOnly() then return end
 	if not istable(var) or #var == 0 then
 		local src = S.byKey[Entity(index)]
 		if src then src.nextSync = 0 end

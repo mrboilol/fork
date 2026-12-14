@@ -409,6 +409,25 @@ local function MakeRagdollHeadVisible(ent)
     end
 end
 
+local FACE_DEATH_DURATION = 1.5
+local FACE_DEATH_DISTANCE = 22
+
+local function FaceCameraPose(ent, distance, fallbackForward)
+    local headPos = GetRagdollHeadPos(ent)
+    local eyes = IsValid(ent) and ent:GetAttachment(ent:LookupAttachment("eyes"))
+    local forward = eyes and eyes.Ang:Forward() or fallbackForward
+
+    local trace = { start = headPos, endpos = headPos + forward * distance, mask = MASK_SOLID_BRUSHONLY }
+    local tr = util.TraceLine(trace)
+    if tr.Fraction < 0.5 then
+        trace.endpos = headPos + (forward + Vector(0, 0, 1.5)):GetNormalized() * distance
+        tr = util.TraceLine(trace)
+    end
+
+    local origin = tr.HitPos + tr.HitNormal * 2
+    return origin, (headPos - origin):Angle()
+end
+
 local function FindDeathRagdoll(ply)
     if not IsValid(ply) then return nil end
 
@@ -587,7 +606,9 @@ local function CinematicDeathTracker()
         CDeath.compatActive     = false
         CDeath.compatActiveTime = 0
         CDeath.compatTriggered  = false
-        CDeath.deathTime        = CurTime()
+        local faceIntro = hg.ThirdPersonActive and hg.ThirdPersonActive() and not RealishDeathEffect()
+        CDeath.deathTime        = CurTime() + (faceIntro and FACE_DEATH_DURATION or 0)
+        CDeath.faceForward      = ply:EyeAngles():Forward()
         CDeath.nextRagdollSearch = 0
         CDeath.ragdollEnt       = ply:GetRagdollEntity()
         CDeath.prevReloadDown   = false
@@ -599,7 +620,7 @@ local function CinematicDeathTracker()
         CDeath.incapTimerDeath  = CDeath.incapTimerDeath or incapExpiring
         CDeath.silent           = SilentDeathEnabled()
         CDeath.silentUnmuted    = false
-        if CDeath.silent then ply:ConCommand("soundfade 100 99999") end
+        if CDeath.silent and not faceIntro then ply:ConCommand("soundfade 100 99999") end
         CDeath.silentMessage    = SILENT_DEATH_MESSAGES[math.random(#SILENT_DEATH_MESSAGES)]
         MakeRagdollHeadVisible(CDeath.ragdollEnt)
 
@@ -683,7 +704,7 @@ end
 
     if CDeath.isDead and CDeath.silent and not CDeath.compatActive and not CDeath.silentUnmuted then
         if CurTime() - CDeath.deathTime < SILENT_BLACK_DURATION then
-            if CurTime() >= CDeath.nextSoundfade then
+            if CurTime() >= CDeath.deathTime and CurTime() >= CDeath.nextSoundfade then
                 CDeath.nextSoundfade = CurTime() + 0.5
                 ply:ConCommand("soundfade 100 99999")
             end
@@ -694,7 +715,7 @@ end
     end
 
     if CDeath.isDead and CDeath.keepSoundAlive then
-        local t = CurTime() - CDeath.deathTime
+        local t = math.max(CurTime() - CDeath.deathTime, 0)
         local anyPlaying = false
         for _, station in ipairs(CDeath.deathSoundChannels) do
             if IsValid(station) and t < station:GetLength() then
@@ -806,7 +827,11 @@ local function BuildDeathView(fov)
     local elapsed = CurTime() - CDeath.deathTime
     local view = { origin = CDeath.deathCamPos, fov = fov, drawviewer = false }
 
-    if elapsed < STAGE_1_DURATION then
+    if elapsed < 0 then
+        if not IsValid(CDeath.ragdollEnt) then CDeath.ragdollEnt = FindDeathRagdoll(LocalPlayer()) end
+        MakeRagdollHeadVisible(CDeath.ragdollEnt)
+        view.origin, view.angles = FaceCameraPose(CDeath.ragdollEnt, FACE_DEATH_DISTANCE, CDeath.faceForward)
+    elseif elapsed < STAGE_1_DURATION then
         local intensity = (1 - (elapsed / STAGE_1_DURATION)) * 15
         view.angles = CDeath.deathCamAng + Angle(
             math.sin(CurTime() * 30) * intensity,
@@ -855,6 +880,7 @@ hook.Add("HG_CalcView", "CinematicDeathHGOverride", CinematicDeathHGCalcView)
 local function CinematicDeathMute()
 	local ply = LocalPlayer()
 	if not IsValid(ply) or ply:Alive() or not CDeath.isDead or CDeath.inSpectator or CDeath.compatActive then return end
+	if CurTime() < CDeath.deathTime then return end
 	if CDeath.silent then
 		if not CDeath.silentUnmuted then return false end
 	elseif CDeath.stage2Started and not RealishDeathEffect() then
@@ -866,7 +892,8 @@ hook.Add("EntityEmitSound", "CinematicDeathMute", CinematicDeathMute)
 local function CinematicDeathHideRagdoll()
 	if not CDeath.isDead or not IsValid(CDeath.ragdollEnt) or CDeath.compatActive or RealishDeathEffect() then return end
 
-	if (CurTime() - CDeath.deathTime) < STAGE_1_DURATION then
+	local elapsed = CurTime() - CDeath.deathTime
+	if elapsed >= 0 and elapsed < STAGE_1_DURATION then
 		CDeath.ragdollEnt:SetNoDraw(true)
     else
         CDeath.ragdollEnt:SetNoDraw(false)
@@ -1004,3 +1031,75 @@ local function HideDefaultDamage(name)
     if CDeath.isDead and name == "CHudDamageIndicator" then return false end
 end
 hook.Add("HUDShouldDraw", "HideDefaultDamage", HideDefaultDamage)
+
+local BLACKOUT_ZOOM_DURATION = 0.7
+local BLACKOUT_FACE_DISTANCE = 14
+local blackoutStart
+local blackoutZoom = 0
+
+local function BlackoutElapsed()
+    if not blackoutStart then return end
+
+    local ply = LocalPlayer()
+    local elapsed = CurTime() - blackoutStart
+    local blackEnd = blackoutZoom + SILENT_BLACK_DURATION
+    if not IsValid(ply) or not ply:Alive() or elapsed >= blackEnd + SILENT_FADE_OUT_DURATION then
+        blackoutStart = nil
+        return
+    end
+
+    local org = ply.organism
+    if elapsed > 1 and elapsed < blackEnd and org and not org.otrub then
+        blackoutStart = CurTime() - blackEnd
+        return blackEnd
+    end
+
+    return elapsed
+end
+
+local function SuddenBlackoutActive()
+    local elapsed = BlackoutElapsed()
+    return elapsed ~= nil and elapsed < blackoutZoom + SILENT_BLACK_DURATION
+end
+
+hg = hg or {}
+hg.SuddenBlackoutActive = SuddenBlackoutActive
+
+net.Receive("hg_sudden_blackout", function()
+    if not cv_enabled:GetBool() then return end
+
+    blackoutStart = CurTime()
+    blackoutZoom = hg.ThirdPersonActive and hg.ThirdPersonActive() and BLACKOUT_ZOOM_DURATION or 0
+    if hg.StopHeadImpactSounds then hg.StopHeadImpactSounds() end
+end)
+
+hook.Add("PostHGCalcView", "hg/blackout/face-camera", function(ply, view)
+    local elapsed = BlackoutElapsed()
+    if not elapsed or blackoutZoom <= 0 or ply ~= LocalPlayer() then return end
+
+    local ent = IsValid(ply.FakeRagdoll) and ply.FakeRagdoll or ply
+    local origin, angles = FaceCameraPose(ent, BLACKOUT_FACE_DISTANCE, view.angles:Forward())
+    local frac = math.ease.InOutSine(math.Clamp(elapsed / blackoutZoom, 0, 1))
+
+    view.origin = LerpVector(frac, view.origin, origin)
+    view.angles = LerpAngle(frac, view.angles, angles)
+end)
+
+hook.Add("DrawOverlay", "hg/blackout/black-screen", function()
+    local elapsed = BlackoutElapsed()
+    if not elapsed or gui.IsGameUIVisible() then return end
+
+    local alpha = 1
+    if elapsed < blackoutZoom then
+        alpha = (elapsed / blackoutZoom) ^ 2
+    elseif elapsed > blackoutZoom + SILENT_BLACK_DURATION then
+        alpha = 1 - (elapsed - blackoutZoom - SILENT_BLACK_DURATION) / SILENT_FADE_OUT_DURATION
+    end
+
+    surface.SetDrawColor(0, 0, 0, math.Clamp(alpha, 0, 1) * 255)
+    surface.DrawRect(0, 0, ScrW(), ScrH())
+end)
+
+hook.Add("EntityEmitSound", "hg/blackout/mute", function()
+    if SuddenBlackoutActive() then return false end
+end)

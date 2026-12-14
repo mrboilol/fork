@@ -96,9 +96,10 @@ function SWEP:WorldModel_Transform(bNoApply, bNoAdditional)
 
 		if hg.EquipmentImpactPose then newPos, newAng = hg.EquipmentImpactPose(self, newPos, newAng) end
 		if hg.ResolveEquipmentClearance then
-			local clearedPos = hg.ResolveEquipmentClearance(self, owner, model:GetModel(), newPos, newAng, model:GetModelScale(), muzzlePos)
-			desiredPos = desiredPos + (clearedPos - newPos)
-			newPos = clearedPos
+			local clearedPos, clearedAng = hg.ResolveEquipmentClearance(self, owner, model:GetModel(), newPos, newAng, model:GetModelScale(), muzzlePos, desiredPos)
+			local handLocalPos, handLocalAng = WorldToLocal(desiredPos, desiredAng, newPos, newAng)
+			desiredPos, desiredAng = LocalToWorld(handLocalPos, handLocalAng, clearedPos, clearedAng)
+			newPos, newAng = clearedPos, clearedAng
 		end
 
 		self.desiredPos, self.desiredAng = newPos, newAng

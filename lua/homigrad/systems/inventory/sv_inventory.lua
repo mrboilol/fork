@@ -656,6 +656,7 @@ function playerMeta:OpenInventory(ent)
     if not IsValid(ent) then return end
     if ent:IsPlayer() and not IsValid(ent.FakeRagdoll) then return end
     if IsAwakeVictim(self, ent) then return end
+    if hg.IsHandlingBody and not hg.IsHandlingBody(self, ent) then return end
     if ent:IsPlayer() then hg.RenewInv(ent) end
     if self:IsPlayer() then hg.RenewInv(self) end
     self.cooldown_takeitem = CurTime() + 0.3
@@ -770,6 +771,22 @@ local function GetBodyFromEntity(ent)
     if ent:IsRagdoll() and ent.organism then return ent, ent end
 end
 
+function hg.IsHandlingBody(ply, ent)
+    if not IsValid(ply) or not IsValid(ent) or IsSearchableContainer(ent) then return true end
+
+    local owner = hg.RagdollOwner(ent)
+    if not (IsValid(owner) or ent:IsPlayer() or ent:IsRagdoll()) then return true end
+
+    local body = hg.GetCurrentCharacter(IsValid(owner) and owner or ent)
+    if not IsValid(body) then return false end
+
+    if IsValid(ply.FakeRagdoll) then
+        return IsValid(FindFakeHandEntity(ply, 12, function(held) return held == body end))
+    end
+
+    return ply:GetNetVar("carryent") == body or ply:GetNetVar("carryent2") == body
+end
+
 local function TryOpenLoot(ply, ent)
     if IsAwakeVictim(ply, ent) then return false end
     local hookPly, hookEnt, canloot = hook.Run("ZB_CanLootInventory", ply, ent)
@@ -874,6 +891,14 @@ local function HandleLootInput(ply)
     if IsValid(ent) and ent:IsPlayer() and ent ~= ply and ent:Alive() and ent.organism and not ent.organism.otrub then
         if not ply.keypressed then ply:ChatPrint("You cant loot them, they are awake.") end
         ply.keypressed = true
+        return
+    end
+
+    if IsValid(ent) and not hg.IsHandlingBody(ply, ent) then
+        if CurTime() > (ply.lootHoldHint or 0) then
+            ply:ChatPrint("You need to be holding them to loot.")
+            ply.lootHoldHint = CurTime() + 2
+        end
         return
     end
 

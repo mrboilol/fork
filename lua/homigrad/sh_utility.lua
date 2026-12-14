@@ -1343,32 +1343,37 @@ local IsValid = IsValid
 		local bloodLow = math.Clamp((K.bloodTremorStart - (tonumber(org.blood) or 5000)) / (K.bloodTremorStart - K.bloodTremorFull), 0, 1)
 		local despairShake = math.Clamp(tonumber(org.despairShake) or 0, 0, 1)
 		local shivering = math.Clamp(tonumber(org.shivering) or 0, 0, 1)
-		local tremor = (math.min(adrenaline * K.tremorAdrenaline + crash * K.tremorCrash + o2Low * K.tremorO2 + bloodLow * K.tremorBlood + (1 - staminaFraction) * K.tremorStamina, K.tremorCap) + despairShake * K.tremorDesolation + shivering * K.tremorShiver) * Lerp(training, 1, K.trainedShakeMul)
-		local power = math.Clamp(staminaPower * consciousnessPower * reservePower * painPower * shockPower * disorientationPower * ailmentPower, 0.08, 1)
+		local mood = math.max(depression, despairShake)
+		local stimulant = math.Clamp(tonumber(org.stimulant) or 0, 0, 1)
+		local adrenalineShake = adrenaline * K.tremorAdrenaline * (1 + mood * K.tremorAdrenalineMood + panicRaw * K.tremorAdrenalinePanic) + stimulant * K.tremorStimulant
+		local tremor = (math.min(adrenalineShake + panicRaw * K.tremorPanic + crash * K.tremorCrash + o2Low * K.tremorO2 + bloodLow * K.tremorBlood + (1 - staminaFraction) * K.tremorStamina, K.tremorCap) + math.max(despairShake * K.tremorDesolation, depression * K.tremorDepression) + shivering * K.tremorShiver) * Lerp(training, 1, K.trainedShakeMul)
+		local circulation = hg.GetCirculatoryImpairment and hg.GetCirculatoryImpairment(org) or 0
+		local power = math.Clamp(staminaPower * consciousnessPower * reservePower * painPower * shockPower * disorientationPower * ailmentPower * Lerp(circulation, 1, 0.85), 0.08, 1)
 
-		local tempo = math.Clamp(power ^ 0.62 * Lerp(staminaFraction, 0.72, 1), 0.18, 1) * Lerp(armFatigue, 1, 0.7) * Lerp(crash, 1, K.crashTempo) * Lerp(focus, 1, K.focusTempo)
+		local tempo = math.Clamp(power ^ 0.62 * Lerp(staminaFraction, 0.72, 1), 0.18, 1) * Lerp(armFatigue, 1, 0.7) * Lerp(crash, 1, K.crashTempo) * Lerp(focus, 1, K.focusTempo) * Lerp(circulation, 1, 0.75)
 		local instability = math.Clamp(
 			(1 - consciousness) * 0.7 + (1 - reserve) * 0.58 + (1 - staminaFraction) * 0.22
 			+ math.Clamp(disorientation / 4, 0, 1) * 0.95 + pain / 100 * 0.18 + shock / 100 * 0.3
-			+ concussion / 6 * 0.46 + nausea / 6 * 0.14,
+			+ concussion / 6 * 0.46 + nausea / 6 * 0.14 + circulation * 0.2,
 			0, 1
 		)
-		instability = math.Clamp((instability + flight * 0.4 - fight * 0.2 + depression * 0.45 + despairShake * K.desolationInstability + crash * K.crashInstability) * Lerp(focus, 1, K.focusSteady), 0, 1)
+		instability = math.Clamp((instability + flight * 0.4 - fight * 0.2 + depression * 0.15 + despairShake * K.desolationInstability + crash * K.crashInstability) * Lerp(focus, 1, K.focusSteady), 0, 1)
 
 		return {
 			tremor = tremor,
 			panic = panicRaw,
+			sluggish = mood,
 			training = training,
-			power = power * Lerp(flight, 1, 0.75) * Lerp(fight, 1, 1.25) * (1 + adrenaline * 0.1) * Lerp(armFatigue, 1, 0.6) * Lerp(depression, 1, 0.7) * Lerp(crash, 1, K.crashPower) * (1 + hg.GetAngerShield(org) * K.angerPower),
-			tempo = tempo * Lerp(depression, 1, 0.8),
-			speed = tempo * Lerp(flight, 1, 1.4) * Lerp(depression, 1, 0.8),
-			effort = Lerp(flight, 1, 0.8) * Lerp(fight, 1, 1.2) * Lerp(depression, 1, 0.75),
-			exertion = Lerp(flight, 1, 1.4) * Lerp(fight, 1, 0.7) * (1 - adrenaline * 0.15) * Lerp(depression, 1, 1.25) * Lerp(crash, 1, K.crashExertion),
+			power = power * Lerp(flight, 1, 1.15) * Lerp(fight, 1, 1.25) * (1 + adrenaline * 0.1) * Lerp(armFatigue, 1, 0.6) * Lerp(mood, 1, 0.7) * Lerp(crash, 1, K.crashPower) * (1 + hg.GetAngerShield(org) * K.angerPower),
+			tempo = tempo * Lerp(mood, 1, 0.7),
+			speed = tempo * Lerp(flight, 1, 1.4) * Lerp(fight, 1, 1.15) * Lerp(mood, 1, 0.7),
+			effort = Lerp(flight, 1, 1.1) * Lerp(fight, 1, 1.2) * Lerp(mood, 1, 0.75),
+			exertion = Lerp(panic, 1, 1.5) * (1 - adrenaline * 0.15) * Lerp(mood, 1, 1.25) * Lerp(crash, 1, K.crashExertion),
 			recoil = Lerp(flight, 1, 1.35) * Lerp(fight, 1, 0.8),
-			move = Lerp(flight, 1, 1.15) * Lerp(fight, 1, 1.1) * Lerp(legFatigue, 1, 0.65) * Lerp(depression, 1, 0.75) * (1 + adrenaline * K.adrenalineMoveBonus),
-			sprintCost = Lerp(flight, 1, 0.6),
+			move = Lerp(flight, 1, 1.15) * Lerp(fight, 1, 1.1) * Lerp(legFatigue, 1, 0.65) * Lerp(mood, 1, 0.75) * (1 + adrenaline * K.adrenalineMoveBonus),
+			sprintCost = Lerp(panic, 1, 1.5) * Lerp(mood, 1, 1.15),
 			stability = 1 - instability,
-			aim = (1 + instability * 2.5) * Lerp(fight, 1, 0.8) * Lerp(depression, 1, 1.15) * Lerp(focus, 1, K.focusAim) * Lerp(crash, 1, K.crashAim)
+			aim = (1 + instability * 2.5) * Lerp(fight, 1, 0.8) * Lerp(mood, 1, 1.15) * Lerp(focus, 1, K.focusAim) * Lerp(crash, 1, K.crashAim)
 		}
 	end
 

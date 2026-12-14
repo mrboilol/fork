@@ -9,6 +9,27 @@ hg.organism.CPR_MIN_BLOOD = 1750
 hg.organism.MAX_TRANSFUSION_BLOOD = 6500
 hg.organism.BRAIN_COMA = 0.4
 hg.organism.BRAIN_DEATH = 1
+hg.organism.TMP_BRAINLOSS = {
+	stemPartial = 0.85,
+	gaspWindow = 20,
+	gaspGap = {4, 8},
+	gaspGapStretch = 1.5,
+	gaspRateStart = 6,
+	gaspRateEnd = 2,
+	pressureFallTime = 8,
+	pressureFallExp = 1.6,
+	palpableK = 4,
+	peaEndTime = 20,
+	dyingTime = 10,
+	intrinsicRate = 50,
+	dyingJitter = 0.35,
+	stressSpeedMax = 2,
+	heavyBleed = 40,
+	bleedBloodStart = 4500,
+	bleedBloodFull = 2500,
+	lowO2Start = 0.6,
+	lowO2Full = 0.15,
+}
 
 function hg.organism.GetLimitingReserve(...)
 	local reserve = 1

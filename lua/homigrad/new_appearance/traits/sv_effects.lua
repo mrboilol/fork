@@ -98,7 +98,7 @@ hook.Add("Org Think", "HGTraitsPhysiology", function(owner, org, timeValue)
 end)
 
 hook.Add("Fake", "HGTraitsVibramRecovery", function(ply, ragdoll)
-	if not IsValid(ply) or not ply:HasTrait("vibrams") then return end
+	if not IsValid(ply) or not ply:HasTrait("vibrams") or ply:HasTrait("pushover") then return end
 	if not IsValid(ragdoll) or ragdoll.HGFakeReason == "voluntary" then return end
 
 	local recoveryID = (ply.HGVibramRecoveryID or 0) + 1
@@ -126,7 +126,6 @@ end
 hook.Add("EntityTakeDamage", "HGTraitsKnockdown", function(target, dmgInfo)
 	if not IsValid(target) or not target:IsPlayer() or not target.organism then return end
 	if target:HasTrait("wimp") then target.organism.shock = math.min((target.organism.shock or 0) + dmgInfo:GetDamage() * 0.5, 95) end
-	if target:HasTrait("pushover") and dmgInfo:GetDamage() > 1 and math.Rand(0, 1) < math.Clamp(dmgInfo:GetDamage() / 80, 0.04, 0.45) then target.organism.needfake = true end
 	if target:HasTrait("clumsy") and dmgInfo:GetDamage() > 4 and dmgInfo:IsDamageType(DMG_CRUSH + DMG_FALL) and math.Rand(0, 1) < math.Clamp(dmgInfo:GetDamage() / 55, 0.16, 0.6) then target.organism.needfake = true end
 
 	local attacker = dmgInfo:GetAttacker()
@@ -134,6 +133,17 @@ hook.Add("EntityTakeDamage", "HGTraitsKnockdown", function(target, dmgInfo)
 	if dmgInfo:GetDamage() <= 0 or not dmgInfo:IsDamageType(DMG_CLUB + DMG_SLASH) then return end
 	local weapon = attacker:GetActiveWeapon()
 	if IsValid(weapon) and (weapon.ismelee2 or ishgweapon(weapon)) then TryClumsyWeaponDrop(attacker, 0.32) end
+end)
+
+hook.Add("HomigradDamage", "HGTraitsPushover", function(ply, dmgInfo)
+	if not IsValid(ply) or not ply:IsPlayer() or not ply:HasTrait("pushover") then return end
+	local org = ply.organism
+	local damage = dmgInfo:GetDamage()
+	if not org or damage <= 1 or hg.organism.IsHitKnockdownImmune(org) then return end
+
+	local melee = dmgInfo:IsDamageType(DMG_CLUB + DMG_SLASH)
+	local chance = melee and math.Clamp(damage / 22, 0.25, 0.8) or math.Clamp(damage / 80, 0.04, 0.45)
+	if math.Rand(0, 1) < chance * (1 - hg.organism.AdrenalineBrace(org) * 0.5) then org.needfake = true end
 end)
 
 hook.Add("EntityFireBullets", "HGTraitsClumsyGunfire", function(ent, bullet)

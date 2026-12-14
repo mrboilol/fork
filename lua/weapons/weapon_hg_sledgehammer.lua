@@ -148,10 +148,10 @@ function SWEP:CanPrimaryAttack()
     return true
 end
 
+SWEP.DoorDamage = 160
+
 function SWEP:PrimaryAttackAdd(ent)
-    if hgIsDoor(ent) and math.random(7) > 3 then
-        hgBlastThatDoor(ent,self:GetOwner():GetAimVector() * 50 + self:GetOwner():GetVelocity())
-    end
+    self:DamageDoorHit(ent)
 end
 
 function SWEP:CustomBlockAnim(addPosLerp, addAngLerp)

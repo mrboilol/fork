@@ -1,6 +1,4 @@
 local tickRate = 0.05
-local startBleed = 12
-local stopBleed = 6
 local kickDecayTime = 26
 local legL1, legL2 = 18, 18
 local legExtend, legTuck, kneeBend = 10, 100, 165
@@ -175,9 +173,8 @@ local function tick(ply)
 		return
 	end
 
-	local bleed = tonumber(org.arterialBleed) or 0
 	local choking = awakeChoking(ply, org)
-	if not choking and bleed < (st and stopBleed or startBleed) then
+	if not choking then
 		clear(ply)
 		return
 	end
@@ -199,7 +196,7 @@ local function tick(ply)
 	end
 
 	local now = CurTime()
-	local severity = math.Clamp(bleed / 40, choking and chokeSeverity or 0.3, 1)
+	local severity = chokeSeverity
 	local life = math.Clamp(((tonumber(org.blood) or 5000) - 1500) / 2500, 0, 1)
 	local decay = math.Clamp(1 - (now - st.start) / kickDecayTime, 0.16, 1)
 	if st.bicycle then decay = math.max(decay, 0.45) end

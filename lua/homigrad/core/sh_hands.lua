@@ -1,3 +1,5 @@
+hg.GreenstickThreshold = 0.85
+
 function hg.GetLimbSegmentDamage(org, limb)
 	if not org then return 0, 0 end
 	local up, down = tonumber(org[limb .. "_up"]), tonumber(org[limb .. "_down"])
@@ -23,6 +25,7 @@ end
 
 function hg.IsLimbIncapacitated(org, limb)
 	if not org then return false end
+	if hg.GetSplintType and IsValid(org.owner) and hg.GetSplintType(org.owner, limb) == "immob" then return true end
 	local up, down = hg.GetLimbSegmentDamage(org, limb)
 	local upBroken = up >= 0.95
 	local downBroken = down >= 0.95
@@ -52,7 +55,7 @@ function hg.GetLimbDebuffMultiplier(org)
 	return Lerp(analgesia, 1, 0.35)
 end
 
-function hg.GetLimbEffectiveness(org, limb, segment)
+local function baseLimbEffectiveness(org, limb, segment)
 	if not org then return 1 end
 	if hg.IsLimbIncapacitated(org, limb) then return 0 end
 	local leg = limb == "lleg" or limb == "rleg"
@@ -67,7 +70,7 @@ function hg.GetLimbEffectiveness(org, limb, segment)
 
 	local debuff = leg and 1 or hg.GetLimbDebuffMultiplier(org)
 	local function strength(damage, dislocated)
-		local mechanical = 1 - (leg and 0.9 or 0.88) * damage ^ 1.3
+		local mechanical = 1 - (leg and 0.82 or 0.78) * damage ^ 1.3
 		local power = math.min(1 - (1 - mechanical) * debuff, 1 - damage ^ 4 * 0.75)
 		return dislocated and math.min(power, leg and 0.15 or 0.18) or power
 	end
@@ -76,6 +79,14 @@ function hg.GetLimbEffectiveness(org, limb, segment)
 	if segment == "up" then return up * (0.85 + down * 0.15) * tissue end
 	if segment == "down" then return down * up ^ 0.5 * tissue end
 	return up ^ (leg and 0.9 or 0.75) * down ^ (leg and 0.75 or 0.9) * tissue
+end
+
+function hg.GetLimbEffectiveness(org, limb, segment)
+	local value = baseLimbEffectiveness(org, limb, segment)
+	if value > 0 and org and hg.GetSplintType and IsValid(org.owner) and hg.GetSplintType(org.owner, limb) == "mould" then
+		return value * 0.75
+	end
+	return value
 end
 
 local arteryWeakness = {larm = 0.7, rarm = 0.7, lleg = 0.82, rleg = 0.82}
@@ -107,13 +118,55 @@ function hg.GetArmEffectiveness(ply, limb, segment)
 	return math.Clamp(effectiveness, 0, 1)
 end
 
+local SHOCK_IMPAIR_START = 10
+local SHOCK_IMPAIR_FULL = 60
+local SHOCK_HANDLING_LOSS = 0.5
+local PERFUSION_IMPAIR_START = 0.9
+local PERFUSION_IMPAIR_FULL = 0.3
+local MOBILITY_LOSS_MAX = 0.35
+local BROKEN_EFFORT_START = 0.6
+local BROKEN_EFFORT_BONUS = 0.5
+local DISLOCATED_EFFORT_DAMAGE = 0.85
+
+function hg.GetShockImpairment(org)
+	if not istable(org) then return 0 end
+
+	local shock = tonumber(org.shock) or 0
+
+	return math.Clamp((shock - SHOCK_IMPAIR_START) / (SHOCK_IMPAIR_FULL - SHOCK_IMPAIR_START), 0, 1)
+end
+
+function hg.GetCirculatoryImpairment(org)
+	if not istable(org) then return 0 end
+
+	local perfusion = tonumber(org.perfusion) or 1
+	local perfusionLoss = math.Clamp((PERFUSION_IMPAIR_START - perfusion) / (PERFUSION_IMPAIR_START - PERFUSION_IMPAIR_FULL), 0, 1)
+	local mobilityLoss = math.Clamp((1 - (tonumber(org.perfusionMoveMul) or 1)) / MOBILITY_LOSS_MAX, 0, 1)
+
+	return 1 - (1 - perfusionLoss) * (1 - mobilityLoss * 0.8) * (1 - hg.GetShockImpairment(org) * 0.8)
+end
+
+function hg.GetArmEffortMul(org, arms)
+	if not istable(org) then return 1 end
+
+	local worst = 0
+	for _, arm in ipairs(arms) do
+		local up, down = hg.GetLimbSegmentDamage(org, arm)
+		local damage = math.max(up, down)
+		if org[arm .. "dislocation"] or org[arm .. "dislocated"] then damage = math.max(damage, DISLOCATED_EFFORT_DAMAGE) end
+		worst = math.max(worst, damage)
+	end
+
+	return 1 + math.Clamp((worst - BROKEN_EFFORT_START) / (1 - BROKEN_EFFORT_START), 0, 1) * BROKEN_EFFORT_BONUS
+end
+
 function hg.GetPerfusionHandlingLoss(org)
 	if not istable(org) then return 0 end
 
 	local perfusionLoss = 1 - math.Clamp(tonumber(org.perfusion) or 1, 0, 1)
 	local mobilityLoss = 1 - math.Clamp(tonumber(org.perfusionMoveMul) or 1, 0, 1)
 
-	return math.max(perfusionLoss * 0.9, mobilityLoss * 1.2)
+	return math.max(perfusionLoss * 0.9, mobilityLoss * 1.2) + hg.GetShockImpairment(org) * SHOCK_HANDLING_LOSS
 end
 
 function hg.GetPerfusionHandlingMul(org)
@@ -185,6 +238,20 @@ function hg.CanUseRightHand(ply)
 	end
 
 	return true
+end
+
+function hg.NeedsRightHand(ply)
+	local wep = IsValid(ply) and ply:GetActiveWeapon()
+	if not IsValid(wep) or not wep.rhandik or (wep.GetFists and wep:GetFists()) then return false end
+	local fake = IsValid(ply.FakeRagdoll)
+	if fake and ply:GetNWBool("hg_hold_wound_right", false) then return false end
+	local org = (fake and ply.FakeRagdoll.organism) or ply.organism
+	if not org or org.rarmamputated or org.rhandamputated or org.rarmupamputated then return false end
+	return not (hg.UsesLeftHand(ply) and hg.CanUseLeftHand(ply))
+end
+
+function hg.CanGripRightHand(ply)
+	return hg.CanUseRightHand(ply) or hg.NeedsRightHand(ply)
 end
 
 function hg.GetPrioritizedArm(ply)

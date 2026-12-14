@@ -185,6 +185,22 @@ local function die(org, causeKey, cause)
 	organism.SetDeathCause(org, "simplehealth: " .. cause)
 	org.simpleDeathCause = causeKey
 	org.alive = false
+
+	local owner = org.owner
+	if not (IsValid(owner) and (owner:IsNPC() or owner:IsNextBot())) then return end
+
+	timer.Simple(0, function()
+		if not IsValid(owner) or owner:Health() <= 0 then return end
+
+		local fatal = DamageInfo()
+		fatal:SetDamage(math.max(owner:Health(), 1) + 10000)
+		fatal:SetDamageType(DMG_GENERIC)
+		fatal:SetAttacker(owner)
+		fatal:SetInflictor(owner)
+		owner.hgFatalOrganismDamage = true
+		owner:TakeDamageInfo(fatal)
+		owner.hgFatalOrganismDamage = nil
+	end)
 end
 
 module[1] = function(org)
@@ -325,6 +341,7 @@ function SimpleHealth.GetTargetHeartRate(org, state)
 	if state.crit == CRIT_SOFT then rate = rate + heartConfig.softCrit end
 	rate = rate + math.Clamp(tonumber(org.adrenaline) or 0, 0, heartConfig.adrenalineCap) * heartConfig.adrenaline
 	rate = rate + (state.rhythm and CONFIG.rhythm.strain[state.rhythm] or 0) * CONFIG.rhythm.strainRate
+	rate = rate + (tonumber(org.drugHeartRate) or 0)
 
 	local stamina = org.stamina
 	if istable(stamina) and isnumber(stamina[1]) and isnumber(stamina.max) and stamina.max > 0 then
@@ -402,6 +419,12 @@ function SimpleHealth.IsCritImmune(org)
 end
 
 local function tickOxy(owner, org, state, timeValue)
+	if org.incapacitated then
+		state.oxyGain = 0
+
+		return
+	end
+
 	local oxyConfig = CONFIG.oxy
 	local now = CurTime()
 	local crit = state.crit
@@ -561,8 +584,22 @@ local function startFibrillation(owner, org, state)
 	hook.Run("hg/simplehealth/fibrillation-changed", owner, org, true)
 end
 
+local function getFibrillationRateLimit(org)
+	local fibrillationConfig = CONFIG.fibrillation
+	local rateLimit = CONFIG.flatline.certainRate
+	if getAdrenalineTolerance(org) >= fibrillationConfig.adrenalineHold then rateLimit = rateLimit + fibrillationConfig.adrenalineRateMargin end
+
+	return rateLimit
+end
+
+local function isFibrillationCauseActive(org, state)
+	if (tonumber(org.blood) or CONFIG.contamination.normalBlood) <= CONFIG.deathBlood then return true end
+
+	return SimpleHealth.GetTargetHeartRate(org, state) >= getFibrillationRateLimit(org)
+end
+
 local function stopFibrillation(owner, org, state)
-	if not state.fibrillating or (tonumber(org.blood) or 0) <= CONFIG.deathBlood then return false end
+	if not state.fibrillating or isFibrillationCauseActive(org, state) then return false end
 
 	state.fibrillating = nil
 	state.fibrillationStart = nil
@@ -575,10 +612,7 @@ end
 
 local function tickFibrillation(owner, org, state, timeValue)
 	if state.fibrillating or state.flatline then return end
-	local fibrillationConfig = CONFIG.fibrillation
-	local rateLimit = CONFIG.flatline.certainRate
-	if getAdrenalineTolerance(org) >= fibrillationConfig.adrenalineHold then rateLimit = rateLimit + fibrillationConfig.adrenalineRateMargin end
-	if (tonumber(org.blood) or CONFIG.contamination.normalBlood) <= CONFIG.deathBlood or state.heartRate >= rateLimit then startFibrillation(owner, org, state) end
+	if (tonumber(org.blood) or CONFIG.contamination.normalBlood) <= CONFIG.deathBlood or state.heartRate >= getFibrillationRateLimit(org) then startFibrillation(owner, org, state) end
 end
 
 local function setRhythm(owner, org, state, rhythm)
@@ -806,7 +840,7 @@ local function updateCrit(org, state)
 	state.lethalFromHealth = state.lethalCrit and healthCrit ~= CRIT_NONE and not state.fibrillating and (not state.flatline or state.healthFlatline) or nil
 	org.simpleControlMul = state.crit == CRIT_HARD and CONFIG.hardCritControlMul or state.crit == CRIT_SOFT and CONFIG.softCritControlMul or nil
 
-	if state.crit == CRIT_HARD or state.crit == CRIT_SOFT and state.health <= SimpleHealth.GetKnockdownHealth(org) then
+	if state.crit == CRIT_HARD or state.crit == CRIT_SOFT then
 		org.needfake = true
 	end
 	if healthCrit == CRIT_HARD and state.health <= CONFIG.hardCrit.otrubHealth + state.moodShift then
@@ -893,7 +927,12 @@ local function updateCountdown(owner, org, state)
 end
 
 local function syncOldHealth(owner, state)
-	if not IsValid(owner) or not owner:IsPlayer() or not owner:Alive() then return end
+	if not IsValid(owner) then return end
+	if owner:IsPlayer() then
+		if not owner:Alive() then return end
+	elseif not owner:IsNPC() or owner:Health() <= 0 then
+		return
+	end
 
 	local fraction = math.Clamp(state.health / CONFIG.maxHealth, 0, 1)
 	owner:SetHealth(math.max(math.ceil(fraction * owner:GetMaxHealth()), 1))
@@ -1307,6 +1346,10 @@ local function tickToxin(owner, org, state, timeValue)
 		state.contamination = math.max(state.contamination - toxinConfig.thiamineContaminationClear * timeValue, 0)
 	end
 
+	local antibiotic = (tonumber(org.antibiotics) or 0) > 0 and 1 or 0
+	if hg.MedFX and hg.MedFX.GetToxinPotency then antibiotic = math.max(antibiotic, hg.MedFX.GetToxinPotency(org)) end
+	if antibiotic > 0 then SimpleHealth.Heal(org, "toxin", toxinConfig.antibioticHeal * antibiotic * timeValue) end
+
 	SimpleHealth.Heal(org, "toxin", toxinConfig.regen * (state.toxinRegenMul or 1) * timeValue)
 
 	syncSepsis(org, state)
@@ -1335,6 +1378,7 @@ local function tickResuscitation(owner, org, state, timeValue)
 		healFromCPR(org, state)
 
 		if state.flatline and math.Rand(0, 1) < CONFIG.flatline.cprRestartChance then stopFlatline(owner, org, state) end
+		if state.fibrillating and math.Rand(0, 1) < CONFIG.fibrillation.cprConvertChance then stopFibrillation(owner, org, state) end
 	end
 
 	if (org.cprSupportUntil or 0) > now and state.countdownStart and not state.fibrillating then
@@ -1516,11 +1560,10 @@ local function tickOrgans(owner, org, state, timeValue)
 	local flankRegenMul = flankDestroyed and 1 - organConfig.flankDestroyedRegenPenalty or 1
 	state.toxinRegenMul = math.max((1 - liver * organConfig.liverRegenPenalty) * flankRegenMul, 0)
 
-	if not state.thiamineActive then
-		local organToxin = liver * organConfig.liverToxinGain + flank * organConfig.flankToxinGain
-		if flankDestroyed then organToxin = organToxin + organConfig.flankDestroyedToxinGain end
-		SimpleHealth.AddDamage(org, "toxin", organToxin * timeValue)
-	end
+	local organToxin = liver * organConfig.liverToxinGain + flank * organConfig.flankToxinGain
+	if flankDestroyed then organToxin = organToxin + organConfig.flankDestroyedToxinGain end
+	if state.thiamineActive then organToxin = organToxin * CONFIG.toxin.thiamineOrganToxinMul end
+	SimpleHealth.AddDamage(org, "toxin", organToxin * timeValue)
 
 	local lungStart = organConfig.lungGainStart
 	local lungLoad = math.max(lungSeverity(org) - lungStart, 0) / (1 - lungStart)

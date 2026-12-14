@@ -34,6 +34,8 @@ if CLIENT then
 		spawnmenu.AddToolMenuOption("Utilities", "Admin", "hg_safeclear", "Safe Map Clear", "", "", function(panel)
 			panel:Help("Removes dead bodies and blood and puts map props back, a few at a time, without rebuilding the map. Living players, knocked out NPCs and spawned props stay. Doors and windows need a full cleanup.")
 			panel:Button("Safe clear map", "hg_safeclear")
+			panel:Help("Clears every blood decal and pool without touching bodies or props.")
+			panel:Button("Clear blood decals", "hg_clearblooddecals")
 		end)
 	end)
 
@@ -333,6 +335,15 @@ concommand.Add("hg_safeclear", function(ply)
 		net.Broadcast()
 		Tell(ply, string.format("[Safe Clear] Removed %d bodies, reset %d map props, cleared blood.", stats.bodies, stats.props))
 	end)
+end)
+
+concommand.Add("hg_clearblooddecals", function(ply)
+	if IsValid(ply) and not ply:IsAdmin() then return end
+
+	RunCleanupHooks({"ABL_PersistReset"})
+	net.Start("hg_safeclear_fx")
+	net.Broadcast()
+	Tell(ply, "[Safe Clear] Cleared blood decals.")
 end)
 
 local function StagedAdminCleanup(ply, cmd, args, argStr)

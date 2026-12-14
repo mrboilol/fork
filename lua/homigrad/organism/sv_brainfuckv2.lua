@@ -30,6 +30,50 @@ hg.applyCushingToPlayer = nil
 hg.applySeizurePostureToRagdoll = nil
 hg.getRandomSpasm = nil
 hg.applySpasm = nil
+
+local occipitalDiscount = 0.85
+local herniationUpgrade = 0.6
+local midbrainHerniation = 0.3
+local brainstemFailure = 0.85
+local destroyedFadeStart = 0.5
+local destroyedStop = 1
+local terminalChance = 0.4
+local terminalStrength = 0.7
+
+local function lobeSum(org)
+	return (org.brainFrontal or 0) + (org.brainParietal or 0) + (org.brainTemporal or 0) + (org.brainOccipital or 0)
+end
+
+local function getPostureDrive(org)
+	local brain = math.Clamp(org.brain or 0, 0, 1)
+	local occipital = org.brainOccipital or 0
+	if occipital <= 0 then return brain end
+
+	local share = math.Clamp(occipital / math.max(lobeSum(org), brain, 0.01), 0, 1)
+	return brain * (1 - occipitalDiscount * share)
+end
+
+local function getHerniation(org)
+	local mass = (org.brainHemorrhage or 0) * 0.5 + (org.brainSwelling or 0) * 0.5
+	return math.Clamp((org.brainTemporal or 0) * 0.9 + (org.brainParietal or 0) * 0.3 + (org.brainFrontal or 0) * 0.2 + mass, 0, 1)
+end
+
+local function getBrainDestruction(org)
+	return math.Clamp((lobeSum(org) + (org.brainfuckv2Overkill or 0)) / 3, 0, 1)
+end
+
+local function getBrainIntact(org)
+	return 1 - math.Clamp((getBrainDestruction(org) - destroyedFadeStart) / (destroyedStop - destroyedFadeStart), 0, 1)
+end
+
+local function getPostureStrength(org, rag)
+	local intact = getBrainIntact(org)
+	if intact >= 1 or not IsValid(rag) then return intact end
+	if rag.brainfuckv2Terminal == nil then rag.brainfuckv2Terminal = math.Rand(0, 1) < terminalChance end
+
+	return rag.brainfuckv2Terminal and math.max(intact, terminalStrength) or intact
+end
+
 hg.brainfuckv2 = {
 	postures = {
 		decorticate = {
@@ -227,7 +271,7 @@ hg.brainfuckv2 = {
 		brain_damage = {
 			threshold = 0.12,
 			get = function(org)
-				return math.Clamp(org.brain or 0, 0, 1)
+				return getPostureDrive(org)
 			end
 		}
 	}
@@ -267,7 +311,7 @@ local function getRequestedPosture(severity)
 end
 
 local headlessChance = 0.12
-local corpseChance = 0.35
+local corpseChance = 0.85
 local corpses = {}
 
 local function isHeadless(org, rag)
@@ -317,13 +361,16 @@ local function getPostureState(org, rag)
 		end
 	end
 
-	if selected == "decerebrate" then
-		local latched = org.brainfuckv2Severe
-		if latched ~= "decerebrate" and latched ~= "decorticate" then
-			latched = math.Rand(0, 1) < 0.5 and "decorticate" or "decerebrate"
-			org.brainfuckv2Severe = latched
+	if selected == "decorticate" then
+		if getHerniation(org) >= herniationUpgrade then selected = "decerebrate" end
+		org.brainfuckv2Severe = nil
+	elseif selected == "decerebrate" then
+		local midbrain = org.brainfuckv2Severe == "decerebrate" or getHerniation(org) >= midbrainHerniation or (org.brain or 0) >= brainstemFailure
+		if midbrain then
+			org.brainfuckv2Severe = "decerebrate"
+		else
+			selected = "decorticate"
 		end
-		selected = latched
 	else
 		org.brainfuckv2Severe = nil
 	end
@@ -532,12 +579,15 @@ function hg.brainfuckv2.DriveUpper(rag, posture, mul, tremor)
 		if not istable(rag.brainfuckv2Base) then return end
 	end
 
+	local intact = rag.organism and getPostureStrength(rag.organism, rag) or 1
+	if intact <= 0 then return end
+
 	local offsets = getOffsets(data, rag.organism)
 	local female = string.find(string.lower(rag:GetModel() or ""), "female", 1, true) ~= nil
 	local modelOffsets = offsets and (female and offsets.female06 or offsets.male09)
 	if not modelOffsets then return end
 
-	driveStatic(rag, upperSkip, modelOffsets, nil, reference:GetAngles(), mul, 50, nil, 0.05, tremor)
+	driveStatic(rag, upperSkip, modelOffsets, nil, reference:GetAngles(), mul * intact, 50, nil, 0.05, tremor and tremor * intact)
 end
 
 local function applyPosture(rag, posture)
@@ -608,6 +658,14 @@ local function applyPosture(rag, posture)
 		return
 	end
 	if not headless and (rag.brainfuckv2PoseError or 0) > 25 then fade = math.max(fade, 0.4) end
+	if not headless then
+		local intact = getPostureStrength(org, rag)
+		if intact <= 0 then
+			rag.brainfuckv2Spent = true
+			return
+		end
+		fade = fade * intact
+	end
 	if fade <= 0 then return end
 	if hg.StabilizeRagdollReaction then hg.StabilizeRagdollReaction(rag, 35, 180, 200, headless and 1 or 0.8) end
 	local ramp = math.Clamp(elapsed / poseRampTime, 0, 1)
@@ -752,6 +810,7 @@ hook.Add("Org Clear", "BrainfuckV2", function(org)
 	org.brainfuckv2SeizureAt = nil
 	org.brainfuckv2NextSeizure = nil
 	org.brainfuckv2NextRoll = nil
+	org.brainfuckv2Overkill = nil
 end)
 
 hook.Add("Should Fake Up", "BrainfuckV2", function(ply)
@@ -807,8 +866,19 @@ hook.Add("RagdollDeath", "BrainfuckV2", function(ply, rag)
 		if not IsValid(rag) then return end
 		rag.organism = rag.organism or org
 		local deadOrg = rag.organism
+		local carried = deadOrg.brainfuckv2Posture ~= nil
 		local posture, severity = getPostureState(deadOrg, rag)
-		if posture and not isHeadless(deadOrg, rag) and math.Rand(0, 1) >= corpseChance then posture = nil end
+		local planned = rag.hgFadePosture
+		if planned ~= nil then
+			posture = planned or nil
+			if posture then
+				severity = math.max(severity or 0, 1)
+				rag.brainfuckv2Terminal = true
+				resetPose(rag)
+			end
+		elseif posture and not carried and not isHeadless(deadOrg, rag) and math.Rand(0, 1) >= corpseChance then
+			posture = nil
+		end
 		dbgPrint("[BrainfuckV2] death " .. tostring(rag) .. " brain " .. tostring(deadOrg.brain) .. " posture " .. tostring(posture) .. " severity " .. tostring(severity))
 		setPosture(deadOrg, posture, severity, rag)
 		if posture then corpses[rag] = deadOrg end

@@ -92,6 +92,7 @@ SWEP.Primary.Automatic = false
 SWEP.Primary.Ammo = "12/70 gauge"
 SWEP.Primary.Cone = 0
 SWEP.Primary.Spread = Vector(0.03, 0.03, 0.03)
+SWEP.ShotgunSpreadMul = 2
 SWEP.Primary.Sound = {"zcitysnd/sound/weapons/firearms/shtg_remington870/remington_fire_01.wav", 80, 90, 100}
 SWEP.SupressedSound = {"toz_shotgun/toz_suppressed_fp.ogg", 65, 90, 100}
 SWEP.availableAttachments = {

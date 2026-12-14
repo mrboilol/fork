@@ -200,7 +200,25 @@ local function SendThoughtCut(ply)
 	net.Send(ply)
 end
 
-hook.Add("HomigradDamage", "hg/chatlog/hits", function(victimEnt, dmgInfo)
+local HIT_PART_GROUPS = {
+	[HITGROUP_HEAD] = {1, 2},
+	[HITGROUP_CHEST] = {3, 4},
+	[HITGROUP_STOMACH] = {5, 4},
+	[HITGROUP_LEFTARM] = {6},
+	[HITGROUP_RIGHTARM] = {7},
+	[HITGROUP_LEFTLEG] = {8},
+	[HITGROUP_RIGHTLEG] = {9},
+}
+
+local function HitPart(victim, attacker, hitgroup)
+	local parts = HIT_PART_GROUPS[hitgroup or HITGROUP_GENERIC]
+	if not parts then return 0 end
+	if parts[2] and (attacker:GetPos() - victim:GetPos()):Dot(victim:GetForward()) < 0 then return parts[2] end
+
+	return parts[1]
+end
+
+hook.Add("HomigradDamage", "hg/chatlog/hits", function(victimEnt, dmgInfo, hitgroup)
 	local victim = ResolvePlayer(victimEnt)
 	if not victim then return end
 
@@ -210,19 +228,21 @@ hook.Add("HomigradDamage", "hg/chatlog/hits", function(victimEnt, dmgInfo)
 	if not IsValid(attacker) or not attacker:IsPlayer() or attacker == victim then return end
 
 	local key, wep = ClassifyHit(attacker, dmgInfo:GetInflictor(), dmgInfo)
-	if key then ChatLog.Emit(key, attacker, victim, wep) end
+	if key then ChatLog.Emit(key, attacker, victim, wep, key ~= "shoot" and HitPart(victim, attacker, hitgroup) or 0) end
 end)
 
-local CRIT_HEALTH_LOSS = 25
+local CRIT_TISSUE_DELTA = 25
 local CRIT_ORGAN_DELTA = 0.05
-local CRIT_INTERNAL_BLEED_DELTA = 0.5
+local PAIN_EXTRA_DELTA = 10
+local PAIN_HURTING = 60
+local PAIN_CHECK_DELAY = 0.75
 local KNOCKOUT_WINDOW = 1.5
 local CRIT_ORGAN_KEYS = {"heart", "liver", "flank", "gut", "trachea", "brainFrontal", "brainParietal", "brainTemporal", "brainOccipital"}
 local CRIT_LUNG_KEYS = {"lungsL", "lungsR"}
 local CRIT_BONES = {
 	chest = 1, skull = 2, jaw = 3, spine3 = 4, spine1 = 5, spine2 = 5, pelvis = 6,
-	larm_up = 7, larm_down = 7, rarm_up = 8, rarm_down = 8,
-	lleg_up = 9, lleg_down = 9, rleg_up = 10, rleg_down = 10,
+	larm_up = 7, larm_down = 8, rarm_up = 9, rarm_down = 10,
+	lleg_up = 11, lleg_down = 12, rleg_up = 13, rleg_down = 14,
 }
 
 local function CritSnapshot(org)
@@ -240,14 +260,34 @@ local function CritSnapshot(org)
 		bones[key] = tonumber(org[key]) or 0
 	end
 
-	local state = hg.SimpleHealth.GetState and hg.SimpleHealth.GetState(org)
+	local destroyed = {}
+	local values = {}
+	for index, organ in ipairs(ChatLog.CritOrgans) do
+		local value = org[organ.key]
+		if organ.lung then value = istable(value) and value[1] end
+		value = tonumber(value) or 0
+		values[index] = value
+		destroyed[index] = value >= 1
+	end
 
 	return {
 		organs = organs,
+		destroyed = destroyed,
+		values = values,
 		bones = bones,
-		internalBleed = tonumber(org.internalBleed) or 0,
-		health = state and hg.SimpleHealth.GetHealth(state),
+		tissue = hg.SoftTissue.Total(org, "brute") + hg.SoftTissue.Total(org, "burn"),
+		pain = tonumber(org.pain) or 0,
 	}
+end
+
+local function ReportPain(attacker, victim, org, before, hitTime)
+	if not IsValid(attacker) or not IsValid(victim) or not IsAware(victim) or org.otrub then return end
+
+	local pain = tonumber(org.pain) or 0
+	local yelled = (victim.hgPainYellAt or 0) >= hitTime
+	if not yelled and pain < PAIN_HURTING and pain - before.pain < PAIN_EXTRA_DELTA then return end
+
+	ChatLog.Emit("painhit", attacker, victim)
 end
 
 local function ReportCrits(attacker, victim, org, before, shot)
@@ -262,10 +302,34 @@ local function ReportCrits(attacker, victim, org, before, shot)
 		end
 	end
 
-	if after.organs - before.organs >= CRIT_ORGAN_DELTA or after.internalBleed - before.internalBleed >= CRIT_INTERNAL_BLEED_DELTA then
-		ChatLog.Emit("organhit", attacker, victim)
-	elseif before.health and after.health and before.health - after.health >= CRIT_HEALTH_LOSS then
+	local organIndex = 0
+	for index, wasDestroyed in ipairs(before.destroyed) do
+		if not wasDestroyed and after.destroyed[index] then
+			organIndex = index
+
+			break
+		end
+	end
+
+	local hurtIndex = organIndex
+	if hurtIndex == 0 then
+		local worst = 0
+		for index, value in ipairs(after.values) do
+			local delta = value - before.values[index]
+			if delta > worst then
+				worst = delta
+				hurtIndex = index
+			end
+		end
+	end
+
+	if organIndex > 0 or after.organs - before.organs >= CRIT_ORGAN_DELTA then
+		ChatLog.Emit("organhit", attacker, victim, nil, hurtIndex + (organIndex > 0 and ChatLog.ORGAN_DESTROYED_FLAG or 0))
+	elseif after.tissue - before.tissue >= CRIT_TISSUE_DELTA then
 		ChatLog.Emit(shot and "critshot" or "critblow", attacker, victim)
+	else
+		local hitTime = CurTime()
+		timer.Simple(PAIN_CHECK_DELAY, function() ReportPain(attacker, victim, org, before, hitTime) end)
 	end
 end
 
@@ -346,7 +410,10 @@ function ChatLog.InspectInjuries(viewer, org)
 	if not IsValid(viewer) or not org then return end
 
 	for _, injury in ipairs(ChatLog.Injuries) do
-		if injury.check(org) then viewer:ChatPrint("Their " .. injury.text .. ".") end
+		if injury.check(org) then
+			local text = "Their " .. injury.text .. "."
+			if hg.CheckBadPrint then hg.CheckBadPrint(viewer, text) else viewer:ChatPrint(text) end
+		end
 	end
 end
 
@@ -518,6 +585,77 @@ function ChatLog.StandUpBlockReason(ply)
 	if org.nearpainlimit or (org.shock or 0) > 40 then return "standup_pain" end
 	if (org.consciousness or 1) <= 0.4 then return "standup_dazed" end
 end
+
+local FALL_CAUSE_WINDOW = 1.5
+local FALL_COOLDOWN = 2
+local FALL_COLOR = Color(255, 110, 110)
+local FALL_BONE_GROUP = {lleg = "leg", rleg = "leg", pelvis = "pelvis", chest = "chest", larm = "arm", rarm = "arm"}
+local FALL_REASON_CAUSE = {stagger = "stagger", shove = "shove", airborne_impact = "impact"}
+
+local FALL_THOUGHTS = {
+	break_leg = {"Your leg snaps and gives out under you!", "The bone in your leg breaks and you go down!", "Your broken leg won't hold you and you collapse!"},
+	break_pelvis = {"Your pelvis shatters and your legs go out from under you!", "Something gives way in your hips and you crash down!"},
+	break_chest = {"Your ribs break and the pain folds you to the ground!", "Your chest gives way and you fall!"},
+	break_arm = {"Your arm snaps and the pain drops you!", "The break in your arm sends you reeling to the ground!"},
+	leg = {"Your injured leg buckles and you go down!", "Your bad leg gives out and you fall!", "You can't put weight on your leg and fall!"},
+	pain = {"The pain is too much and you collapse!", "Pain drives you to the ground!", "Your body shuts down from the pain and you drop!"},
+	blow = {"The blow knocks you off your feet!", "You are knocked to the ground!", "The hit sends you sprawling!"},
+	weak = {"Your legs give out from blood loss.", "You are too weak to stay on your feet.", "Your knees buckle and you fall."},
+	stun = {"The stun drops you to the ground!", "You are stunned and go down!", "Your legs go dead and you fall!"},
+	stagger = {"You lose your balance and fall!", "Your legs go out from under you!", "You stagger and go down!"},
+	shove = {"You are shoved to the ground!", "You are thrown off your feet!"},
+	trip = {"You trip and fall!", "You catch your foot and go down!", "You stumble and hit the ground!"},
+	impact = {"You crash down hard!", "The impact throws you to the ground!"},
+}
+
+function ChatLog.FallCause(ply, cause)
+	if not IsValid(ply) or not ply:IsPlayer() then return end
+
+	ply.hgFallCause = cause
+	ply.hgFallCauseTime = CurTime()
+end
+
+function ChatLog.FallCauseBone(ply, bone)
+	local group = FALL_BONE_GROUP[bone]
+	if group then ChatLog.FallCause(ply, "break_" .. group) end
+end
+
+local BREAK_HELD_THOUGHTS = {
+	leg = {"Your leg breaks, but somehow it holds you up.", "The bone in your leg snaps, but you stay standing."},
+	pelvis = {"Your pelvis cracks, but you stay on your feet.", "Something breaks in your hips, but you don't fall."},
+	chest = {"Your ribs break, but you stay on your feet.", "Your chest cracks, but you keep standing."},
+	arm = {"Your arm breaks, but you stay on your feet.", "The bone in your arm snaps, but you keep standing."},
+}
+
+function ChatLog.BreakHeld(ply, bone)
+	local lines = BREAK_HELD_THOUGHTS[FALL_BONE_GROUP[bone] or ""]
+	if not lines or not IsValid(ply) or not IsAware(ply) or not NewThoughts(ply) then return end
+
+	ply:Thought(lines[math.random(#lines)], FALL_COOLDOWN, "hgstatus_break_held", 0, FALL_COLOR)
+end
+
+hook.Add("Fake", "hg/chatlog/fallthought", function(ply, ragdoll)
+	if not IsValid(ply) or not ply:IsPlayer() or not IsAware(ply) or not NewThoughts(ply) then return end
+
+	local reason = IsValid(ragdoll) and ragdoll.HGFakeReason or "forced"
+	local cause = ply.hgFallCause
+	if cause and CurTime() - (ply.hgFallCauseTime or 0) > FALL_CAUSE_WINDOW then cause = nil end
+	ply.hgFallCause = nil
+	if reason == "voluntary" or hg.SimpleHealth.GetCrit(ply) >= hg.SimpleHealth.CRIT_SOFT then return end
+
+	if not cause then
+		if (reason == "stagger" or string.StartWith(reason, "trip_")) and BadLeg(ply.organism or {}) then
+			cause = "leg"
+		else
+			cause = FALL_REASON_CAUSE[reason] or string.StartWith(reason, "trip_") and "trip"
+		end
+	end
+
+	local lines = cause and FALL_THOUGHTS[cause]
+	if not lines then return end
+
+	ply:Thought(lines[math.random(#lines)], FALL_COOLDOWN, "hgstatus_fall_" .. cause, 0, FALL_COLOR)
+end)
 
 local function RunBlockReason(org)
 	if BadLeg(org) then return "run_leg" end
@@ -696,6 +834,15 @@ timer.Create("hg/chatlog/bleeding", 1, 0, function()
 		elseif bleed >= BLEED_DRIP then
 			ChatLog.Emit("blooddrip", ply)
 		end
+	end
+end)
+
+timer.Create("hg/chatlog/stunned", 0.3, 0, function()
+	for _, ply in player.Iterator() do
+		local stunned = ply:Alive() and IsAware(ply) and not IsValid(ply.FakeRagdoll) and IsStunned(ply)
+		if stunned and not ply.hgChatLogStunned then ChatLog.Emit("stunned", ply) end
+
+		ply.hgChatLogStunned = stunned
 	end
 end)
 

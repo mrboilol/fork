@@ -87,6 +87,7 @@ local BELOW_SPINE1 = {"abdomen", "pelvis", "llegup", "lleg", "rlegup", "rleg"}
 local BELOW_SPINE2 = {"chest", "abdomen", "pelvis", "llegup", "lleg", "rlegup", "rleg"}
 
 local level, black, missing = {}, {}, {}
+local detailed = true
 local baseVisible = {}
 local tinted, tintedCount = {}, 0
 local skullKey, jawKey = 0, 0
@@ -148,6 +149,14 @@ end
 
 local function regionKey(region)
 	if black[region] then return -1 end
+
+	if not detailed then
+		local value = level[region] or 0
+		if value >= K.COARSE.RED then return CFG.QUANT end
+		if value >= K.COARSE.YELLOW then return CFG.QUANT * 0.5 end
+
+		return 0
+	end
 
 	return math.floor((level[region] or 0) * CFG.QUANT + 0.5)
 end
@@ -233,6 +242,8 @@ local function buildGroups()
 end
 
 local function updateMedicalState(ply, body)
+	local localPly = LocalPlayer()
+	detailed = not IsValid(localPly) or localPly:GetNWBool("hg_chipped")
 	for _, region in ipairs(REGIONS) do
 		level[region], black[region], missing[region] = 0, false, false
 	end

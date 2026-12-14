@@ -21,7 +21,7 @@ local render_GetLightColor = render.GetLightColor
 
 local hg_blood_draw_distance = ConVarExists("hg_blood_draw_distance") and GetConVar("hg_blood_draw_distance") or CreateClientConVar("hg_blood_draw_distance", 1024, true, nil, "distance to draw blood", 0, 4096)
 local hg_blood_sprites = ConVarExists("hg_blood_sprites") and GetConVar("hg_blood_sprites") or CreateClientConVar("hg_blood_sprites", 1, true, nil, "blood is sprites or trails", 0, 1)
-local hg_supercheapblood = ConVarExists("hg_supercheapblood") and GetConVar("hg_supercheapblood") or CreateClientConVar("hg_supercheapblood", 0, true, false, "0 = advanced blood, 1 = cheapest old Z-City blood, 2 = ZCici blood (1 and 2 turn AdvancedBlood off)", 0, 2)
+local hg_supercheapblood = ConVarExists("hg_supercheapblood") and GetConVar("hg_supercheapblood") or CreateClientConVar("hg_supercheapblood", 0, true, true, "0 = advanced blood, 1 = cheapest old Z-City blood, 2 = ZCici blood (1 and 2 turn AdvancedBlood off)", 0, 2)
 
 function hg.ResetBloodDecals()
 	if ZCBlood and ZCBlood.Clear then ZCBlood.Clear() end
@@ -68,11 +68,13 @@ end)
 
 local mat_huy = Material("effects/blood_core")
 local lightcolor = Color(0, 0, 0, 255)
+local cheapDropScale = 1.5
 bloodparticles_hook[1] = function(anim_pos, mul)
 	if hg_supercheapblood:GetInt() == 2 then return ZCBlood.DrawDrops(anim_pos, mul) end
 	local distance = hg_blood_draw_distance:GetInt()
 	local distanceSqr = distance * distance
 	local eyePos, eyeForward = EyePos(), EyeAngles():Forward()
+	local cheapOne = hg_supercheapblood:GetInt() == 1
 	for i = 1, #hg.bloodparticles1 do
 		local part = hg.bloodparticles1[i]
 		if not part or part.hidden then continue end
@@ -94,7 +96,7 @@ bloodparticles_hook[1] = function(anim_pos, mul)
 			lightcolor.r = part.artery and math.Clamp(90 * light[1], 150, 255) or math.min(20 * light[1], 255)
 			lightcolor.g = part.artery and lightcolor.r * 0.06 or 0
 			local beamMotion = (part[2] - part[1]) / mul / 24
-			local size = part[5] or 1
+			local size = (part[5] or 1) * (cheapOne and cheapDropScale or 1)
 			local maxLength = part.maxBeamLength or size
 			if not hg_supercheapblood:GetBool() and beamMotion:LengthSqr() > maxLength * maxLength then
 				beamMotion = beamMotion:GetNormalized() * maxLength
@@ -141,12 +143,17 @@ local function isDecalExSafe(target)
 	return not IsValid(target) or target:IsWorld() or string.sub(target:GetModel() or "", 1, 1) == "*"
 end
 
-local function bloodDecalDiameter(amount, particleSize)
+local function arterialDecalDiameter(amount)
+	return math.Clamp(0.8 + math.sqrt(math.max(amount or 0.2, 0)) * 1.2, 0.8, 8)
+end
+
+local function bloodDecalDiameter(amount, particleSize, artery)
+	if artery and (amount or 0.2) > 0 then return arterialDecalDiameter(amount) end
 	return math.Clamp(math.max(1 + math.sqrt(math.max(amount or 0.2, 0)) * 2.2, (particleSize or 0) * 2), 1, 16)
 end
 
-local function getBloodDecalScale(amount, particleSize, material)
-	local diameter = (amount or 0.2) > 0 and bloodDecalDiameter(amount, particleSize) or math.Clamp(particleSize or 1, 0.5, 16)
+local function getBloodDecalScale(amount, particleSize, material, artery)
+	local diameter = (amount or 0.2) > 0 and bloodDecalDiameter(amount, particleSize, artery) or math.Clamp(particleSize or 1, 0.5, 16)
 	local materialScale = material:GetFloat("$decalscale") or 1
 	if materialScale <= 0 then materialScale = 1 end
 	return diameter / (math.max(material:Width(), material:Height(), 1) * materialScale)
@@ -168,13 +175,14 @@ function hg.BigBloodSplat(pos, normal, target, diameter, artery)
 	end
 	if not IsValid(target) then target = game.GetWorld() end
 	if target == NULL or not isDecalExSafe(target) then return end
+	if hg_supercheapblood:GetInt() == 1 and not hg_old_blood:GetBool() and target:IsWorld() and ZCBlood.FloorStain(pos, normal, artery, diameter) then return end
 	local decals = artery and oldArterialBloodDecals or oldBloodDecals
 	local material = decals[math_random(#decals)]
 	local materialScale = material:GetFloat("$decalscale") or 1
 	if materialScale <= 0 then materialScale = 1 end
 	local scale = diameter / (math.max(material:Width(), material:Height(), 1) * materialScale)
 	util.DecalEx(material, target, pos, normal, color_white, scale, scale)
-	if hg_supercheapblood:GetInt() == 1 then ZCBlood.AddStain(pos, normal, artery) end
+	if hg_supercheapblood:GetInt() == 1 then ZCBlood.AddStain(pos, normal, artery, diameter) end
 end
 
 net.Receive("hg_blood_splat", function()
@@ -188,14 +196,14 @@ end)
 
 local function placeOldBloodDecal(pos, normal, target, artery, amount, particleSize)
 	if not isDecalExSafe(target) then
-		hg.BigBloodSplat(pos, normal, nil, bloodDecalDiameter(amount, particleSize), artery)
+		hg.BigBloodSplat(pos, normal, nil, bloodDecalDiameter(amount, particleSize, artery), artery)
 		return
 	end
 	if not IsValid(target) then target = game.GetWorld() end
 	if target == NULL then return end
 	local decals = artery and oldArterialBloodDecals or oldBloodDecals
 	local material = decals[math_random(#decals)]
-	local scale = getBloodDecalScale(amount, particleSize, material)
+	local scale = getBloodDecalScale(amount, particleSize, material, artery)
 	util.DecalEx(material, target, pos, normal, color_white, scale, scale)
 end
 
@@ -231,7 +239,7 @@ local function placeNewBloodDecal(pos, normal, target, artery, amount, particleS
 	if trail then count = 1 end
 	local name = artery and "Arterial.Blood2" .. math.Clamp(count, 1, 5) or "Normal.Blood2" .. math.Clamp(count + math_random(0, 2), 1, 5)
 	if not isDecalExSafe(target) then
-		hg.BigBloodSplat(pos, normal, nil, bloodDecalDiameter(amount, particleSize), artery)
+		hg.BigBloodSplat(pos, normal, nil, bloodDecalDiameter(amount, particleSize, artery), artery)
 		return
 	end
 	local material = newBloodDecalMaterials[name]
@@ -239,13 +247,14 @@ local function placeNewBloodDecal(pos, normal, target, artery, amount, particleS
 		material = Material(util.DecalMaterial(name))
 		newBloodDecalMaterials[name] = material
 	end
-	local scale = getBloodDecalScale(amount, particleSize, material)
+	local scale = getBloodDecalScale(amount, particleSize, material, artery)
 	util.DecalEx(material, target or game.GetWorld(), pos, normal, color_white, scale, scale)
 end
 
 local function placeCheapBloodDecal(pos, normal, target, artery, amount, particleSize)
 	amount = math.max(amount or 0.2, 0.05)
-	local diameter = math.Clamp(math.max(1 + math.sqrt(amount) * 2.2, (particleSize or 0) * 2), 1, 64)
+	local diameter = artery and arterialDecalDiameter(amount) or math.Clamp(math.max(1 + math.sqrt(amount) * 2.2, (particleSize or 0) * 2), 1, 64)
+	if not hg_old_blood:GetBool() and (not IsValid(target) or target:IsWorld()) and ZCBlood.FloorStain(pos, normal, artery, diameter) then return end
 	local material
 	if hg_old_blood:GetBool() then
 		local decals = artery and oldArterialBloodDecals or oldBloodDecals
@@ -271,7 +280,7 @@ local function placeCheapBloodDecal(pos, normal, target, artery, amount, particl
 	if materialScale <= 0 then materialScale = 1 end
 	local scale = diameter / (math.max(material:Width(), material:Height(), 1) * materialScale)
 	util.DecalEx(material, target or game.GetWorld(), pos, normal, color_white, scale, scale)
-	ZCBlood.AddStain(pos, normal, artery)
+	ZCBlood.AddStain(pos, normal, artery, diameter)
 end
 
 local cheapFloorZ = 0.7
@@ -326,7 +335,7 @@ local function placeBloodStreak(place, pos, normal, target, artery, dir, headSiz
 end
 
 function hg.BloodPoolCovers(pos, normal)
-	if normal.z < 0.64 or not (ABL and ABL.Pools and ABL.Pools.Find) then return false end
+	if normal.z < 0.64 or hg_supercheapblood:GetBool() or not (ABL and ABL.Pools and ABL.Pools.Find) then return false end
 	return ABL.Pools.Find(pos.x, pos.y, pos.z, normal.x, normal.y, normal.z, 1.5) ~= nil
 end
 
@@ -367,7 +376,7 @@ local function decalBlood(pos, normal, tr, artery, owner, tiny, amount, particle
 	local place = useOldBlood() and placeOldBloodDecal or placeNewBloodDecal
 	place(pos, normal, target, artery, amount, particleSize)
 	if not tiny and isDecalExSafe(target) then
-		local headSize = bloodDecalDiameter(amount, particleSize)
+		local headSize = bloodDecalDiameter(amount, particleSize, artery)
 		if steps > 0 then
 			placeBloodStreak(place, pos, normal, target, artery, dir, headSize, steps, 0.8)
 		end

@@ -30,7 +30,6 @@ SWEP.DeploySnd = "snd_jack_hmcd_pillsbounce.ogg"
 SWEP.FallSnd = "snd_jack_hmcd_pillsbounce.ogg"
 SWEP.showstats = false
 
-local hg_healanims = ConVarExists("hg_healanims") and GetConVar("hg_healanims") or CreateConVar("hg_healanims", 0, FCVAR_REPLICATED + FCVAR_ARCHIVE, "Healing method: 0 = original models + progressive minigames, 1 = Judge animations", 0, 1)
 
 function SWEP:InitializeAdd()
 	self:SetHold(self.HoldType)
@@ -39,7 +38,7 @@ end
 
 function SWEP:Think()
 	self:SetBodyGroups("111")
-	if not self:GetOwner():KeyDown(IN_ATTACK) and not hg_healanims:GetBool() then
+	if not self:GetOwner():KeyDown(IN_ATTACK) then
 		self:SetHolding(math.max(self:GetHolding() - 4, 0))
 	end
 end
@@ -119,7 +118,7 @@ if SERVER then
 		if not org or not self.modeValues or (self.modeValues[1] or 0) <= 0 then return end
 
 		local owner = self:GetOwner()
-		if ent == hg.GetCurrentCharacter(owner) and not hg_healanims:GetBool() then
+		if ent == hg.GetCurrentCharacter(owner) then
 			self:SetHolding(math.min(self:GetHolding() + 4, 100))
 			if self:GetHolding() < 100 then return end
 		end

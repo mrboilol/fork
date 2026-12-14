@@ -1023,9 +1023,10 @@ function hg.DoTPIK(ply, ent)
 	local heldStance = ent == ply and IsValid(self) and not ply:InVehicle() and not ply:GetNetVar("handcuffed", false) and (not self.GetFists or self:GetFists())
 	local leftArmUseless = heldStance and not leftArmAmputated and hg.IsLimbIncapacitated(org, "larm")
 	local leftArmRelaxing = not reachingLeft and (leftArmUseless or leftArmBroken and not leftArmAmputated and IsValid(self) and ishgweapon(self) and not self.reload and not brokenFistArm)
-	local rightArmRelaxing = heldStance and not rightArmAmputated and hg.IsLimbIncapacitated(org, "rarm")
+	local rightArmNeeded = hg.NeedsRightHand(ply)
+	local rightArmRelaxing = heldStance and not rightArmAmputated and not rightArmNeeded and hg.IsLimbIncapacitated(org, "rarm")
 	local lhik2 = reachingLeft or leftArmRelaxing or ((not leftArmDisabled or brokenFistArm) and ((IsValid(self) and self.lhandik) or ply:InVehicle()) and hg.CanUseLeftHand(ply))
-    local rhik2 = rightArmRelaxing or ((IsValid(self) and self.rhandik) or ply:InVehicle()) and hg.CanUseRightHand(ply)
+    local rhik2 = rightArmRelaxing or rightArmNeeded or ((IsValid(self) and self.rhandik) or ply:InVehicle()) and hg.CanUseRightHand(ply)
     
     local shouldrebuild = false
     if (ply.nextrebuild or 0) < CurTime() then

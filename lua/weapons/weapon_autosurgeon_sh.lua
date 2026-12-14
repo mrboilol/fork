@@ -728,10 +728,12 @@ local function ClearTargetState(target, ply, unit)
     if IsValid(target) and target.AutosurgeonModelEnt == unit then
         target.AutosurgeonModelEnt = nil
         target.AutosurgeonInProgress = nil
+        target:SetNetVar("AutosurgeonAttached", false)
     end
     if IsValid(ply) and ply.AutosurgeonModelEnt == unit then
         ply.AutosurgeonModelEnt = nil
         ply.AutosurgeonInProgress = nil
+        ply:SetNetVar("AutosurgeonAttached", false)
     end
 end
 
@@ -864,6 +866,7 @@ function SWEP:AttachUnit(owner, target, ply)
     local unit = ents.Create("prop_dynamic")
     if not IsValid(unit) then return end
     unit:SetModel(self.WorldModel)
+    unit:SetNoDraw(true)
     unit:SetSolid(SOLID_NONE)
     unit:Spawn()
     unit:SetMoveType(MOVETYPE_NONE)
@@ -877,6 +880,8 @@ function SWEP:AttachUnit(owner, target, ply)
     target.AutosurgeonInProgress = true
     ply.AutosurgeonModelEnt = unit
     ply.AutosurgeonInProgress = true
+    target:SetNetVar("AutosurgeonAttached", true)
+    ply:SetNetVar("AutosurgeonAttached", true)
     -- The scan is an explicit first phase. Its WAV duration is tracked by the
     -- sound processor, which also enforces SoundCooldown after it finishes;
     -- treatment cannot begin until both have elapsed.
@@ -929,6 +934,8 @@ function SWEP:AttachUnit(owner, target, ply)
             activeTarget.AutosurgeonInProgress = true
             ply.AutosurgeonModelEnt = unit
             ply.AutosurgeonInProgress = true
+            activeTarget:SetNetVar("AutosurgeonAttached", true)
+            ply:SetNetVar("AutosurgeonAttached", true)
         end
         unit.ASSoundEmitter = activeTarget
         local currentBone = activeTarget:LookupBone(unitBone)
@@ -1142,7 +1149,12 @@ if SERVER then
 
     hook.Add("PlayerUse", "AutosurgeonPickupUse", function(ply, ent)
         if not IsValid(ent) or not ent.IsDroppedAutosurgeon then return end
+        if ent:IsMarkedForDeletion() or ply:HasWeapon("weapon_autosurgeon_sh") then return false end
         local wep = ply:Give("weapon_autosurgeon_sh")
+        if not ply:HasWeapon("weapon_autosurgeon_sh") then
+            if IsValid(wep) then wep:Remove() end
+            return false
+        end
         if IsValid(wep) then wep:SetClip1(ent.AutosurgeonBattery or 0) end
         ent:Remove()
         return false

@@ -10,6 +10,7 @@ local hg_euphoria_windmill = CreateConVar("hg_euphoria_windmill", "1", FCVAR_ARC
 local hg_euphoria_brace = CreateConVar("hg_euphoria_brace", "1", FCVAR_ARCHIVE + FCVAR_NOTIFY, "fake ragdolls put their hands out to catch the ground right before they hit it", 0, 1)
 local hg_euphoria_headshot_fade = CreateConVar("hg_euphoria_headshot_fade", "1", FCVAR_ARCHIVE + FCVAR_NOTIFY, "players killed standing by a headshot sometimes stumble or drop to their knees before collapsing", 0, 1)
 local hg_euphoria_writhe = CreateConVar("hg_euphoria_writhe", "1", FCVAR_ARCHIVE + FCVAR_NOTIFY, "fake ragdolls writhe and clutch their wounds on the ground when in extreme pain", 0, 1)
+local hg_euphoria_fallcatch = CreateConVar("hg_euphoria_fallcatch", "1", FCVAR_ARCHIVE + FCVAR_NOTIFY, "falling fake ragdolls keep their head up, kick their feet out when falling backwards and sometimes slide feet first forwards", 0, 1)
 local hg_hit_knockdown_energy = CreateConVar("hg_hit_knockdown_energy", "65", FCVAR_ARCHIVE + FCVAR_NOTIFY, "hit energy (damage summed over a short window) that knocks a standing player over, 0 disables", 0, 10000)
 
 local IKSystem = include("external/system_/utils/IKChain.lua")
@@ -23,6 +24,7 @@ local reacting = {}
 local dying = {}
 local fading = {}
 local posing = {}
+local catching = {}
 
 local function massMul(ragdoll)
 	if not hg.RagdollTotalMass then return 1 end
@@ -253,6 +255,10 @@ local function triggerCover(ragdoll, duration)
 	ragdoll.hgCoverUntil = math.max(ragdoll.hgCoverUntil or 0, CurTime() + duration)
 end
 
+local function startCatch(ply, ragdoll)
+	catching[ragdoll] = {ply = ply, start = CurTime(), untilT = CurTime() + K.CATCH_TIME, slide = math.random() < K.CATCH_SLIDE_CHANCE}
+end
+
 local function makePush(st, dmgpos, hitDir, energy)
 	local pelvisPos = st.pelvis:GetPos()
 
@@ -425,7 +431,7 @@ local function stumbleLifetime(st)
 end
 
 local function stumbleRelease(st, now)
-	if not st.stepsDoneAt or not (st.hit or not moveControl(st.ply)) then return 0 end
+	if not st.stepsDoneAt or not (st.hit or not st.profile.steer or not moveControl(st.ply)) then return 0 end
 	return (now - st.stepsDoneAt) / K.STUMBLE_RELEASE_TIME
 end
 
@@ -511,7 +517,7 @@ local function updateStumble(st, ragdoll)
 		speed = cfg.MaxVelocityClamp
 	end
 	local flatVel = Vector(rawVel.x, rawVel.y, 0)
-	local wish = not st.hit and wishDir(st.ply)
+	local wish = not st.hit and st.profile.steer and wishDir(st.ply)
 	if wish then
 		wish:Rotate(Angle(0, math.sin((now - st.startTime) * K.STUMBLE_SWAY_RATE + st.swayPhase) * K.STUMBLE_SWAY_ANGLE, 0))
 		st.driveDir = LerpVector(math.min(dt * K.STUMBLE_STEER, 1), st.driveDir or wish, wish):GetNormalized()
@@ -519,6 +525,8 @@ local function updateStumble(st, ragdoll)
 		st.driveDir = flatVel:GetNormalized()
 	end
 	local moveDir = st.driveDir or st.pushDir
+	local carried = moveDir and math.max(flatVel:Dot(moveDir), 0) or 0
+	st.carrySpeed = math.max((st.carrySpeed or carried) * (1 - math.min(dt * K.STUMBLE_CARRY_DECAY, 1)), carried)
 
 	if speed < cfg.StationaryThreshold and not st.push then
 		st.stillSince = st.stillSince or now
@@ -552,7 +560,8 @@ local function updateStumble(st, ragdoll)
 				st.footPositions[i] = state.targetPos
 				st.lockedFootPositions[i] = state.targetPos
 				if moveDir and st.hasGroundContact[i] then
-					local room = math.Clamp(1 - rawVel:Dot(moveDir) / st.legSpeed, 0, 1)
+					local cap = p.steer and st.legSpeed or st.carrySpeed
+					local room = cap > 1 and math.Clamp(1 - rawVel:Dot(moveDir) / cap, 0, 1) or 0
 					st.lungeVel = (st.lungeVel or Vector()) + moveDir * math.min(speed * K.STUMBLE_LUNGE_MUL, K.STUMBLE_LUNGE_MAX) * K.FOOT_PUSHOFF * p.lunge * room
 					local plantSide = moveDir:Cross(state.targetPos - pelvisPos).z
 					st.spine:AddAngleVelocity(moveDir * math.Clamp(plantSide, -12, 12) * 2 * p.sway)
@@ -697,7 +706,15 @@ local function updateStumble(st, ragdoll)
 	hold = hold * math.max(st.vigor, K.STUMBLE_HOLD_VIGOR_FLOOR) * (1 - st.offBalance * p.sag)
 	if st.spine:GetAngles():Forward().z < K.FADE_LOST_UPRIGHT then hold = 0 end
 
-	local groundZ = cfg.Carry > 0 and hold > 0 and st.hipHeight and fadeGroundZ(ragdoll, pelvisPos)
+	local floorZ = st.hipHeight and fadeGroundZ(ragdoll, pelvisPos)
+	if floorZ and now - st.startTime > K.STUMBLE_KNEEL_GRACE and pelvisPos.z - floorZ < st.hipHeight * K.STUMBLE_KNEEL_FRAC then
+		st.lowSince = st.lowSince or now
+		if now - st.lowSince > K.STUMBLE_KNEEL_TIME then st.kneeling = true end
+	else
+		st.lowSince = nil
+	end
+
+	local groundZ = cfg.Carry > 0 and hold > 0 and floorZ
 	if groundZ then
 		local gravity = physenv.GetGravity():Length()
 		local heightDeficit = groundZ + st.hipHeight - pelvisPos.z
@@ -771,6 +788,8 @@ local function stopStumble(ragdoll, reason)
 
 	local falls = reason == "decay" or reason == "trip" or reason == "getup"
 	if falls then
+		ragdoll.hgWoundGrab = nil
+		if IsValid(st.ply) then startCatch(st.ply, ragdoll) end
 		topple(st)
 		local vel = st.pelvis:GetVelocity()
 		local dir = Vector(vel.x, vel.y, 0)
@@ -794,6 +813,7 @@ local function startStumble(ply, ragdoll)
 		ply = ply,
 		cfg = readConfig(ragdoll),
 		pelvis = pelvis,
+		startPos = pelvis:GetPos(),
 		spine = spine,
 		startTime = CurTime(),
 		lastGroundCheckTime = 0,
@@ -852,12 +872,27 @@ local function startStumble(ply, ragdoll)
 	end
 
 	stumbling[ragdoll] = st
+	catching[ragdoll] = nil
 	ragdoll.hgStumbleActive = true
 	ragdoll.hgStumblePending = nil
 end
 
-local function queueStumble(ragdoll)
+local function queueStumble(ply, ragdoll)
 	local now = CurTime()
+	if not (ragdoll.hgStumbleRollAt and now - ragdoll.hgStumbleRollAt < K.START_WINDOW) then
+		ragdoll.hgStumbleRollAt = now
+		ragdoll.hgStumbleSkip = math.random() < K.STUMBLE_SKIP_CHANCE
+	end
+	if ragdoll.hgStumbleSkip then
+		ragdoll.hgStumblePending = nil
+		if euphoriaOn(hg_euphoria_fallcatch) and not (catching[ragdoll] and catching[ragdoll].style) then
+			startCatch(ply, ragdoll)
+			local cs = catching[ragdoll]
+			cs.style = math.random() < K.STUMBLE_SKIP_LIMP_CHANCE and "limp" or "slide"
+			cs.slide = cs.style == "slide"
+		end
+		return
+	end
 	ragdoll.hgStumblePending = {from = now + K.START_DELAY, untilT = now + K.START_DELAY + K.START_WINDOW}
 end
 
@@ -1030,7 +1065,7 @@ local function wantedReaction(ply, ragdoll)
 		return
 	end
 	if euphoriaOn(hg_euphoria_windmill) and not limbControl(ply) and not hg.KeyDown(ply, IN_USE) then
-		if isAirborne(ply, ragdoll) then return "flail" end
+		if isAirborne(ply, ragdoll) and not ragdoll.hgLeap then return "flail" end
 		if falling[ragdoll] then return "topple" end
 	end
 	if stumbling[ragdoll] then return "stumble" end
@@ -1145,15 +1180,106 @@ local function updateReaction(ply, ragdoll)
 	alignController(rs, rs.pelvis)
 end
 
+hook.Add("KeyPress", "HG_EuphoriaLeapJump", function(ply, key)
+	if key == IN_JUMP and ply:OnGround() and not IsValid(ply.FakeRagdoll) then ply.hgLeapJumpAt = CurTime() end
+end)
+
+local LEAP_LEGS = {
+	{"ValveBiped.Bip01_L_Thigh", "ValveBiped.Bip01_L_Calf", "ValveBiped.Bip01_L_Foot", limb = "lleg"},
+	{"ValveBiped.Bip01_R_Thigh", "ValveBiped.Bip01_R_Calf", "ValveBiped.Bip01_R_Foot", limb = "rleg"},
+}
+
+local function startLeap(ply, ragdoll)
+	local dir = ply:EyeAngles():Forward()
+	dir.z = 0
+	if dir:LengthSqr() < 0.01 then return end
+	dir:Normalize()
+
+	local org = ply.organism
+	local legs = {}
+	for _, leg in ipairs(LEAP_LEGS) do
+		if org and limbState(org, leg.limb) then continue end
+		legs[#legs + 1] = {getBonePhys(ragdoll, leg[1]), getBonePhys(ragdoll, leg[2]), getBonePhys(ragdoll, leg[3])}
+	end
+
+	ragdoll.hgLeap = {dir = dir, start = CurTime(), untilT = CurTime() + K.LEAP_MAX_TIME, legs = legs}
+
+	timer.Simple(0, function()
+		if not IsValid(ragdoll) or not ragdoll.hgLeap then return end
+		local power = org and vigor(org) or 1
+		local up = Vector(0, 0, 1)
+		local torsoVel = (dir * K.LEAP_PUSH + up * K.LEAP_UP) * power
+		local pelvis = getBonePhys(ragdoll, "ValveBiped.Bip01_Pelvis")
+		local spine = getBonePhys(ragdoll, "ValveBiped.Bip01_Spine2")
+		local head = getBonePhys(ragdoll, "ValveBiped.Bip01_Head1")
+		if IsValid(pelvis) then pelvis:AddVelocity(torsoVel) end
+		if IsValid(spine) then spine:AddVelocity(torsoVel - up * K.LEAP_HEAD_DIP * 0.5 * power) end
+		if IsValid(head) then head:AddVelocity(torsoVel - up * K.LEAP_HEAD_DIP * power) end
+
+		local legVel = (up * K.LEAP_LEG_LIFT - dir * K.LEAP_LEG_BACK) * power
+		for _, leg in ipairs(ragdoll.hgLeap.legs) do
+			for i = 1, 3 do
+				if IsValid(leg[i]) then leg[i]:AddVelocity(legVel * (i / 3)) end
+			end
+		end
+	end)
+end
+
 hook.Add("Fake", "HG_EuphoriaStumble", function(ply, ragdoll)
 	if not IsValid(ragdoll) then return end
 
-	if euphoriaOn(hg_euphoria_getup_stumble) then queueStumble(ragdoll) end
+	ragdoll.hgLeap = nil
+	if ragdoll.HGFakeReason == "voluntary" and not ply:OnGround() and ply.hgLeapJumpAt and CurTime() - ply.hgLeapJumpAt < K.LEAP_JUMP_WINDOW then
+		ply.hgLeapJumpAt = nil
+		startLeap(ply, ragdoll)
+		if ragdoll.hgLeap then return end
+	end
+
+	if euphoriaOn(hg_euphoria_fallcatch) then startCatch(ply, ragdoll) end
+	if euphoriaOn(hg_euphoria_getup_stumble) then queueStumble(ply, ragdoll) end
+end)
+
+hook.Add("Think", "HG_EuphoriaLeap", function()
+	local now = CurTime()
+	local dt = FrameTime()
+	for _, ply in player.Iterator() do
+		local ragdoll = ply.FakeRagdoll
+		if not IsValid(ragdoll) then continue end
+		local leap = ragdoll.hgLeap
+		if not leap then continue end
+
+		local pelvis = getBonePhys(ragdoll, "ValveBiped.Bip01_Pelvis")
+		local landed = now - leap.start > K.LEAP_MIN_TIME and groundTrace(ply, ragdoll, K.LEAP_LAND_TRACE).Hit
+		if now > leap.untilT or landed or not IsValid(pelvis) or not ply:Alive() or IsValid(ragdoll.ConsLH) or IsValid(ragdoll.ConsRH) then
+			ragdoll.hgLeap = nil
+			continue
+		end
+		if limbControl(ply) or (ply.organism and ply.organism.otrub) then continue end
+
+		local pelvisPos = pelvis:GetPos()
+		local pelvisVel = pelvis:GetVelocity()
+		local k = math.min(dt * K.LEAP_HOLD_RATE, 1)
+		local maxStep = K.LEAP_HOLD_MAX * dt
+		for _, leg in ipairs(leap.legs) do
+			for i = 2, 3 do
+				local phys = leg[i]
+				if not IsValid(phys) then continue end
+				local reach = K.LEAP_LEG_REACH * (i - 1) * 0.5
+				local target = pelvisPos - leap.dir * reach + Vector(0, 0, K.LEAP_LEG_RAISE)
+				local dv = ((target - phys:GetPos()) * K.LEAP_HOLD_RATE + pelvisVel - phys:GetVelocity()) * k
+				local len = dv:Length()
+				if len > maxStep then dv:Mul(maxStep / len) end
+				phys:AddVelocity(dv)
+			end
+		end
+	end
 end)
 
 hook.Add("Fake Up", "HG_EuphoriaStumble", function(ply, ragdoll)
 	if not IsValid(ragdoll) then return end
+	ragdoll.hgLeap = nil
 	falling[ragdoll] = nil
+	catching[ragdoll] = nil
 	ragdoll.hgStumbleFalling = nil
 	fading[ragdoll] = nil
 	ragdoll.hgHeadshotFade = nil
@@ -1198,6 +1324,7 @@ local function knockDown(ply)
 	local acc = ply.hgHitEnergy
 	if acc.knockdown then return end
 	acc.knockdown = true
+	if hg.ChatLog and hg.ChatLog.FallCause then hg.ChatLog.FallCause(ply, "blow") end
 
 	timer.Simple(0, function()
 		if not IsValid(ply) then return end
@@ -1235,6 +1362,14 @@ hook.Add("PreHomigradDamage", "HG_StumbleBreakSnapshot", function(ply, dmgInfo, 
 	local brace = hg.organism.AdrenalineBrace(ply.organism, hitgroup)
 	if ply.hgHitBraceAt == CurTime() then brace = math.min(brace, ply.hgHitBrace) end
 	ply.hgHitBrace, ply.hgHitBraceAt = brace, CurTime()
+
+	local inflictor = dmgInfo:GetInflictor()
+	local contact = IsValid(inflictor) and inflictor.MeleeDamageContact
+	if contact and (hitgroup ~= HITGROUP_HEAD or contact.light) then
+		ply.hgBodyMeleeAt = CurTime()
+	else
+		ply.hgDropHitAt = CurTime()
+	end
 end)
 
 hook.Add("HomigradDamage", "HG_StumbleFreshBreak", function(ply)
@@ -1242,19 +1377,28 @@ hook.Add("HomigradDamage", "HG_StumbleFreshBreak", function(ply)
 	if not before or not ply.organism then return end
 	ply.hgBonesBefore = nil
 
-	local chance = 0
+	local chance, breakBone, braced = 0, nil, false
 	for bone, broken in pairs(brokenBones(ply.organism)) do
 		if broken and not before[bone] then
 			local fall = K.FRESH_BREAK_FALL[bone] or 0
-			if K.FRESH_BREAK_BRACED[bone] then fall = fall * (1 - hg.organism.AdrenalineBrace(ply.organism)) end
+			if K.FRESH_BREAK_BRACED[bone] then
+				local unbraced = fall
+				fall = fall * (1 - hg.organism.AdrenalineBrace(ply.organism))
+				if fall < unbraced * 0.9 then braced = true end
+			end
+			if fall > chance then breakBone = bone end
 			chance = math.max(chance, fall)
 		end
 	end
 	if chance <= 0 then return end
 
 	local fresh = ply.hgFreshBreak
-	if fresh and CurTime() - fresh.time < K.HIT_WINDOW then chance = math.max(chance, fresh.chance) end
-	ply.hgFreshBreak = {chance = chance, time = CurTime()}
+	if fresh and CurTime() - fresh.time < K.HIT_WINDOW then
+		if fresh.chance > chance then breakBone = fresh.bone end
+		chance = math.max(chance, fresh.chance)
+		braced = braced or fresh.braced
+	end
+	ply.hgFreshBreak = {chance = chance, time = CurTime(), bone = breakBone, braced = braced}
 end)
 
 local function standingHitReact(ply)
@@ -1263,6 +1407,7 @@ local function standingHitReact(ply)
 	ply.hgPendingHitEnergy = nil
 	local acc = ply.hgHitEnergy
 	if not acc or acc.knockdown or not ply:Alive() or IsValid(ply.FakeRagdoll) then return end
+	local unbracedEnergy = acc.energy
 	acc.energy = math.max(acc.energy - pending * brace, 0)
 	if acc.dir:LengthSqr() < 0.01 then return end
 	local flatDir = Vector(acc.dir.x, acc.dir.y, 0):GetNormalized()
@@ -1270,7 +1415,10 @@ local function standingHitReact(ply)
 	local knockdown = hg_hit_knockdown_energy:GetFloat()
 	local _, momentum = hg.StaggerMomentum(ply)
 	local severity = acc.energy * (1 + momentum * K.MOMENTUM_SEVERITY)
-	if knockdown > 0 and severity >= knockdown * K.KNOCKDOWN_INSTANT_MUL then
+	local shrugsBodyMelee = CurTime() - (ply.hgBodyMeleeAt or 0) < 0.25
+		and CurTime() - (ply.hgDropHitAt or 0) >= 0.25
+		and not ply:HasTrait("pushover")
+	if not shrugsBodyMelee and knockdown > 0 and severity >= knockdown * K.KNOCKDOWN_INSTANT_MUL then
 		knockDown(ply)
 		return
 	end
@@ -1284,16 +1432,38 @@ local function standingHitReact(ply)
 		chance = chance + math.max(legTripChance(org, "lleg"), legTripChance(org, "rleg")) * K.FALL_LEG_MUL
 		falls = math.random() < chance
 	end
+	if shrugsBodyMelee then falls = false end
 
 	local fresh = ply.hgFreshBreak
 	ply.hgFreshBreak = nil
-	local freshBreak = fresh and CurTime() - fresh.time < K.HIT_WINDOW and not falls and math.random() < fresh.chance
+	local freshBreak = fresh and CurTime() - fresh.time < K.HIT_WINDOW and not falls
+		and not (shrugsBodyMelee and K.FRESH_BREAK_BRACED[fresh.bone])
+		and math.random() < fresh.chance
+
+	if hg.ChatLog and hg.ChatLog.FallCause then
+		if freshBreak and fresh.bone then hg.ChatLog.FallCauseBone(ply, fresh.bone) elseif falls then hg.ChatLog.FallCause(ply, "blow") end
+	end
 
 	if falls or freshBreak then
 		local delay = math.Rand(K.STAGGER_FALL_DELAY[1], K.STAGGER_FALL_DELAY[2]) / (1 + momentum)
 		if freshBreak then delay = delay * K.FRESH_BREAK_DELAY_MUL end
 		if not hg.StartStagger(ply, flatDir, 1, delay) then knockDown(ply) end
-	elseif staggerScale >= K.HIT_STAGGER_MIN_FRAC then
+		return
+	end
+
+	if fresh and CurTime() - fresh.time < K.HIT_WINDOW and not falls and not freshBreak then
+		if fresh.braced then
+			hg.organism.AnnounceBrace(org, "break")
+		elseif hg.ChatLog and hg.ChatLog.BreakHeld then
+			hg.ChatLog.BreakHeld(ply, fresh.bone)
+		end
+	end
+
+	if brace > 0 and knockdown > 0 and unbracedEnergy * (1 + momentum * K.MOMENTUM_SEVERITY) >= knockdown * K.FALL_CHANCE_FRAC and unbracedEnergy > acc.energy then
+		hg.organism.AnnounceBrace(org)
+	end
+
+	if staggerScale >= K.HIT_STAGGER_MIN_FRAC then
 		hg.StartStagger(ply, flatDir, math.Clamp(staggerScale, K.HIT_STAGGER_POWER_MIN, 1))
 	end
 end
@@ -1363,7 +1533,7 @@ hook.Add("EntityTakeDamage", "HG_EuphoriaStumbleHit", function(ent, dmgInfo)
 	if st then
 		makePush(st, ply.hgStumbleHit.pos, dir, acc.energy)
 	else
-		queueStumble(ragdoll)
+		queueStumble(ply, ragdoll)
 	end
 end)
 
@@ -1461,7 +1631,7 @@ local function updateIdleHand(ply, ragdoll, org, side, hand, now)
 end
 
 local function updateHoldEnv(ply, ragdoll)
-	if not euphoriaOn(hg_euphoria_holdenv) or not isAware(ply) or armControl(ply) or ragdoll.HGFallCoverActive or stumbling[ragdoll] then
+	if not euphoriaOn(hg_euphoria_holdenv) or not isAware(ply) or armControl(ply) or moveControl(ply) or ragdoll.HGFallCoverActive or stumbling[ragdoll] then
 		releaseHoldEnv(ragdoll)
 		return
 	end
@@ -1476,7 +1646,7 @@ local function updateHoldEnv(ply, ragdoll)
 	if not moving then
 		ragdoll.hgEnvKlepto = nil
 	elseif ragdoll.hgEnvKlepto == nil then
-		ragdoll.hgEnvKlepto = math.random() < K.HOLD_GRAB_CHANCE
+		ragdoll.hgEnvKlepto = ragdoll.hgTripCatch and true or math.random() < K.HOLD_GRAB_CHANCE
 	end
 	local search = moving and ragdoll.hgEnvKlepto and (ragdoll.hgEnvNextSearch or 0) <= now
 	if search then ragdoll.hgEnvNextSearch = now + K.HOLD_SEARCH_INTERVAL end
@@ -1494,7 +1664,8 @@ local function updateHoldEnv(ply, ragdoll)
 end
 
 local function updateBrace(ply, ragdoll)
-	if not euphoriaOn(hg_euphoria_brace) or not isAware(ply) or limbControl(ply) or stumbling[ragdoll] then return end
+	if not euphoriaOn(hg_euphoria_brace) or not isAware(ply) or limbControl(ply) or moveControl(ply) or stumbling[ragdoll] then return end
+	if catching[ragdoll] and catching[ragdoll].style == "limp" then return end
 	if ragdoll.HGFallCoverActive or isAirborne(ply, ragdoll) then return end
 
 	local spine = getBonePhys(ragdoll, "ValveBiped.Bip01_Spine2")
@@ -1527,11 +1698,99 @@ local function updateBrace(ply, ragdoll)
 	if braced then ragdoll.hgBraceUntil = CurTime() + K.BRACE_HOLD end
 end
 
+local function bodyFacing(ragdoll)
+	local left = getBonePhys(ragdoll, "ValveBiped.Bip01_L_Thigh")
+	local right = getBonePhys(ragdoll, "ValveBiped.Bip01_R_Thigh")
+	if not IsValid(left) or not IsValid(right) then return end
+	local side = left:GetPos() - right:GetPos()
+	side.z = 0
+	if side:LengthSqr() < 1 then return end
+	side:Normalize()
+
+	return side:Cross(vector_up)
+end
+
+local function legsCanCatch(org)
+	return limbStrength(org, "lleg") > K.CATCH_LEG_MIN and limbStrength(org, "rleg") > K.CATCH_LEG_MIN
+end
+
+local function catchHead(ragdoll, yaw, pitch, power)
+	local ang = Angle(pitch, yaw, 0)
+	ang:RotateAroundAxis(ang:Forward(), 90)
+	ang:RotateAroundAxis(ang:Up(), 90)
+	hg.ShadowControl(ragdoll, 10, K.HEAD_UP_SS, ang, K.HEAD_UP_TORQUE * power, K.HEAD_UP_DAMP)
+end
+
+local function catchLegs(ragdoll, yaw, power)
+	local base = Angle(0, yaw, 0)
+	local right, fwd, up = base:Right(), base:Forward(), base:Up()
+	for _, leg in ipairs(K.CATCH_LEGS) do
+		local thigh = Angle(0, yaw, 0)
+		thigh:RotateAroundAxis(right, leg.lift)
+		thigh:RotateAroundAxis(fwd, -40)
+		thigh:RotateAroundAxis(up, -70)
+		local calf = Angle(thigh.p, thigh.y, thigh.r)
+		calf:RotateAroundAxis(right, -90)
+		hg.ShadowControl(ragdoll, leg.thigh, K.CATCH_LEG_SS, thigh, K.CATCH_THIGH_TORQUE * power, K.CATCH_THIGH_DAMP)
+		hg.ShadowControl(ragdoll, leg.calf, K.CATCH_LEG_SS, calf, K.CATCH_CALF_TORQUE * power, K.CATCH_CALF_DAMP)
+	end
+end
+
+local function updateSelfPreserve(ply, ragdoll)
+	local st = stumbling[ragdoll]
+	local cs = catching[ragdoll]
+	if not (st or cs or falling[ragdoll]) or not euphoriaOn(hg_euphoria_fallcatch) then return end
+	if not isAware(ply) or limbControl(ply) or hg.KeyDown(ply, IN_USE) then return end
+	if ragdoll.isSliding or ragdoll.isDropkicking or ragdoll.hgGetUp or ragdoll.fakeKickCharge then return end
+
+	local now = CurTime()
+	local upright = isUpright(ply, ragdoll)
+	if cs and not st then
+		cs.downSince = not upright and (cs.downSince or now) or nil
+		if now > cs.untilT or cs.downSince and now - cs.downSince > K.CATCH_SETTLE then
+			catching[ragdoll] = nil
+			cs = nil
+		end
+	end
+	if not (st or cs or falling[ragdoll]) then return end
+
+	local facing = st and st.facing:LengthSqr() > 0.5 and st.facing or bodyFacing(ragdoll)
+	local spine = getBonePhys(ragdoll, "ValveBiped.Bip01_Spine2")
+	if not facing or not IsValid(spine) then return end
+
+	local vel = spine:GetVelocity()
+	local along = vel.x * facing.x + vel.y * facing.y
+	if cs and not cs.dir and math.abs(along) > K.CATCH_DIR_SPEED then cs.dir = along < 0 and "back" or "front" end
+	local back = cs and cs.dir == "back" or not (cs and cs.dir) and along < -K.CATCH_DIR_SPEED
+
+	local org = ply.organism
+	local power = math.max(vigor(org), K.DECAY_VIGOR_FLOOR)
+	local yaw = facing:Angle().y
+	local limp = cs and cs.style == "limp"
+	if not limp then catchHead(ragdoll, yaw, back and K.CATCH_HEAD_TUCK or K.HEAD_UP_PITCH, power) end
+	if st or not cs or not cs.dir then return end
+
+	if back then
+		local committed = ragdoll.hgStumblePending and canStumble(ply, ragdoll) and hasMomentum(ply, ragdoll)
+		if upright and not falling[ragdoll] and not committed and now - cs.start < K.CATCH_FLOP_TIME then
+			spine:AddVelocity(facing * (-K.CATCH_FLOP_PUSH * FrameTime()))
+		end
+		if not limp and legsCanCatch(org) then catchLegs(ragdoll, yaw, power) end
+	elseif cs.slide and not limp and legsCanCatch(org) then
+		catchLegs(ragdoll, yaw, power)
+	end
+end
+
 local function stumbleEndReason(ply, ragdoll, st)
 	if not euphoriaOn(hg_euphoria_getup_stumble) then return "off" end
 	if not IsValid(ragdoll) or not IsValid(ply) or ply.FakeRagdoll ~= ragdoll then return "gone" end
 	if not IsValid(st.pelvis) or not IsValid(st.spine) or not canStumble(ply, ragdoll) then return "gone" end
 	if st.tripLeg then return "trip" end
+	if st.kneeling then return "decay" end
+	if st.hit or not st.profile.steer then
+		local travel = st.pelvis:GetPos() - st.startPos
+		if travel.x * travel.x + travel.y * travel.y > K.STUMBLE_MAX_TRAVEL * K.STUMBLE_MAX_TRAVEL then return "decay" end
+	end
 
 	local now = CurTime()
 	local elapsed = now - st.startTime
@@ -1656,7 +1915,7 @@ local function stopFade(ragdoll)
 	fading[ragdoll] = nil
 	if not IsValid(ragdoll) then return end
 	ragdoll.hgHeadshotFade = nil
-	if fs and fs.freeze then
+	if fs and fs.posture then
 		local now = CurTime()
 		posing[ragdoll] = {posture = fs.posture, startTime = now, untilT = now + K.FADE_FREEZE_ARMS_AFTER}
 	end
@@ -1704,13 +1963,26 @@ local function fadeDir(ply, ragdoll)
 	return aim:GetNormalized()
 end
 
-local fadeSpans = {freeze = K.FADE_FREEZE_TIME, kneel = K.FADE_KNEEL_TIME, stagger = K.FADE_STAGGER_TIME}
+local fadeSpans = {freeze = K.FADE_FREEZE_TIME, kneel = K.FADE_KNEEL_TIME, stagger = K.FADE_STAGGER_TIME, jerk = K.FADE_JERK_TIME}
 
-local function pickFadeStyle()
-	local roll = math.random()
-	if roll < K.FADE_FREEZE_CHANCE then return "freeze" end
+local function pickFadeStyle(weights)
+	local total = 0
+	for _, w in pairs(weights) do total = total + w end
+	local roll = math.Rand(0, total)
+	for name, w in SortedPairs(weights) do
+		roll = roll - w
+		if roll <= 0 then return name end
+	end
 
-	return (roll - K.FADE_FREEZE_CHANCE) / (1 - K.FADE_FREEZE_CHANCE) < K.FADE_KNEEL_CHANCE and "kneel" or "stagger"
+	return "stagger"
+end
+
+local function startFadeClutch(ragdoll, org, fs)
+	if not hg.EuphoriaHeadClutch or not org then return end
+	local head = getBonePhys(ragdoll, "ValveBiped.Bip01_Head1")
+	if not IsValid(head) then return end
+	local span = fs.jerk and fs.jerkAt or math.Rand(K.FADE_CLUTCH_SPAN[1], K.FADE_CLUTCH_SPAN[2])
+	hg.EuphoriaHeadClutch(ragdoll, org, head:GetPos(), fs.duration * span, K.FADE_CLUTCH_DRIVE)
 end
 
 local function startHeadshotFade(ply, ragdoll, style, posture)
@@ -1731,35 +2003,46 @@ local function startHeadshotFade(ply, ragdoll, style, posture)
 	ragdoll.hgStumbleFalling = nil
 	ragdoll.hgStumblePending = nil
 
-	style = style or pickFadeStyle()
+	style = style or pickFadeStyle(K.FADE_STYLE_WEIGHTS)
 	local span = fadeSpans[style]
 	local dir = fadeDir(ply, ragdoll)
 	local freeze = style == "freeze"
+	local jerk = style == "jerk"
+	local org = ragdoll.organism or ply.organism
+	local clutch = not freeze and math.random() < K.FADE_CLUTCH_CHANCE
+	local duration = math.Rand(span[1], span[2])
+	if clutch and style == "stagger" then duration = duration * K.FADE_STAGGER_CLUTCH_STRETCH end
 	local now = CurTime()
-	fading[ragdoll] = {
+	local fs = {
 		pelvis = pelvis,
 		spine = spine,
 		calves = {getBonePhys(ragdoll, "ValveBiped.Bip01_L_Calf"), getBonePhys(ragdoll, "ValveBiped.Bip01_R_Calf")},
 		dir = dir,
-		kneel = style == "kneel",
+		kneel = style == "kneel" or jerk,
 		freeze = freeze,
+		jerk = jerk,
+		jerkAt = jerk and math.Rand(K.FADE_JERK_AT[1], K.FADE_JERK_AT[2]) or nil,
 		side = freeze and dir:Cross(vector_up) * (math.random() < 0.5 and 1 or -1) or nil,
-		posture = freeze and freezePosture(ragdoll.organism or ply.organism, posture) or nil,
+		posture = (freeze or jerk) and freezePosture(org, posture or (jerk and (math.random() < 0.7 and "decerebrate" or "decorticate") or nil)) or nil,
 		height = height,
 		groundZ = groundZ,
 		startTime = now,
-		duration = math.Rand(span[1], span[2]),
+		duration = duration,
 		nextLurch = now + math.Rand(K.FADE_LURCH_INTERVAL[1], K.FADE_LURCH_INTERVAL[2]) * 0.5,
 	}
+	fading[ragdoll] = fs
 	ragdoll.hgHeadshotFade = true
+	if clutch then startFadeClutch(ragdoll, org, fs) end
+
+	return fs
 end
 
 local function releaseFade(ragdoll, fs)
 	stopFade(ragdoll)
 
-	local dir = Vector(fs.freeze and fs.side or fs.dir)
+	local dir = Vector(fs.freeze and fs.side or (fs.jerk and -fs.dir or fs.dir))
 	local spread = fs.freeze and K.FADE_FREEZE_SPREAD or K.FADE_TOPPLE_SPREAD
-	local push = fs.freeze and K.FADE_FREEZE_TOPPLE or K.FADE_TOPPLE_PUSH
+	local push = fs.freeze and K.FADE_FREEZE_TOPPLE or (fs.jerk and K.FADE_JERK_TOPPLE or K.FADE_TOPPLE_PUSH)
 	dir:Rotate(Angle(0, math.Rand(-spread, spread), 0))
 	fs.spine:AddVelocity(dir * push + Vector(0, 0, -K.FADE_TOPPLE_DOWN))
 	fs.pelvis:AddVelocity(dir * push * 0.25)
@@ -1796,6 +2079,29 @@ local function updateFreeze(ragdoll, fs, t, dt, pelvisPos)
 	driveFreezeArms(ragdoll, fs.posture, math.Clamp(t / K.FADE_FREEZE_ARM_RAMP, 0, 1))
 end
 
+local function updateJerk(ragdoll, fs, t, dt, pelvisPos)
+	local now = CurTime()
+	if not fs.jerked then
+		fs.jerked = now
+		ragdoll.hgWoundGrab = nil
+		local back = -fs.dir
+		fs.spine:AddVelocity(back * K.FADE_JERK_PUSH + Vector(0, 0, K.FADE_JERK_UP))
+		local head = getBonePhys(ragdoll, "ValveBiped.Bip01_Head1")
+		if IsValid(head) then head:AddVelocity(back * (K.FADE_JERK_PUSH * K.FADE_JERK_HEAD)) end
+	end
+
+	local u = (t - fs.jerkAt) / (1 - fs.jerkAt)
+	local hold = (1 - u) ^ K.FADE_HOLD_POW
+	fadeLift(fs, pelvisPos, fs.height * K.FADE_KNEEL_HEIGHT, hold, dt)
+
+	local arch = K.FADE_JERK_ARCH * math.min(u * 4, 1)
+	local want = Vector(-fs.dir.x * arch, -fs.dir.y * arch, 1)
+	want:Normalize()
+	driveFadeSpine(fs, want, K.FADE_SPINE_TORQUE * K.FADE_JERK_STIFF * (0.35 + 0.65 * hold), dt)
+	fs.spine:AddAngleVelocity(VectorRand() * K.FADE_FREEZE_SHAKE * dt)
+	driveFreezeArms(ragdoll, fs.posture, math.Clamp((now - fs.jerked) / K.FADE_FREEZE_ARM_RAMP, 0, 1))
+end
+
 local function updateFade(ragdoll, fs)
 	if not IsValid(ragdoll) or not IsValid(fs.pelvis) or not IsValid(fs.spine) or ragdoll.noHead or ragdoll.headexploded then
 		stopFade(ragdoll)
@@ -1819,6 +2125,11 @@ local function updateFade(ragdoll, fs)
 
 	if fs.freeze then
 		updateFreeze(ragdoll, fs, t, dt, pelvisPos)
+		return
+	end
+
+	if fs.jerk and t >= fs.jerkAt then
+		updateJerk(ragdoll, fs, t, dt, pelvisPos)
 		return
 	end
 
@@ -1851,7 +2162,7 @@ end
 function hg.EuphoriaBrainFreeze(ply, ragdoll, posture)
 	if not euphoriaOn(hg_euphoria_headshot_fade) then return end
 	timer.Simple(0, function()
-		if IsValid(ply) and IsValid(ragdoll) and ply.FakeRagdoll == ragdoll and not fading[ragdoll] then startHeadshotFade(ply, ragdoll, "freeze", posture) end
+		if IsValid(ply) and IsValid(ragdoll) and ply.FakeRagdoll == ragdoll and not fading[ragdoll] then startHeadshotFade(ply, ragdoll, pickFadeStyle(K.FADE_BRAIN_STYLE_WEIGHTS), posture) end
 	end)
 end
 
@@ -1861,7 +2172,10 @@ hook.Add("RagdollDeath", "HG_EuphoriaDeathThroes", function(ply, ragdoll)
 	if euphoriaOn(hg_euphoria_headshot_fade) and isFatalHeadshot(ply, ragdoll, ply.organism) then
 		if math.random() >= K.FADE_CHANCE then return end
 		timer.Simple(0, function()
-			if IsValid(ply) and IsValid(ragdoll) then startHeadshotFade(ply, ragdoll) end
+			if not IsValid(ply) or not IsValid(ragdoll) then return end
+			local fs = startHeadshotFade(ply, ragdoll)
+			if not fs then return end
+			ragdoll.hgFadePosture = fs.posture or (math.random() < K.FADE_END_POSTURE_CHANCE and freezePosture(ragdoll.organism or ply.organism)) or false
 		end)
 		return
 	end
@@ -1931,6 +2245,10 @@ hook.Add("Think", "HG_EuphoriaStumble", function()
 		updatePosing(ragdoll, ps)
 	end
 
+	for ragdoll, cs in pairs(catching) do
+		if not IsValid(ragdoll) or not IsValid(cs.ply) or cs.ply.FakeRagdoll ~= ragdoll then catching[ragdoll] = nil end
+	end
+
 	local now = CurTime()
 	local stumbleEnabled = euphoriaOn(hg_euphoria_getup_stumble)
 	for _, ply in player.Iterator() do
@@ -1944,6 +2262,7 @@ hook.Add("Think", "HG_EuphoriaStumble", function()
 		updateReaction(ply, ragdoll)
 		updateHoldEnv(ply, ragdoll)
 		updateBrace(ply, ragdoll)
+		updateSelfPreserve(ply, ragdoll)
 
 		local pending = ragdoll.hgStumblePending
 		if not stumbleEnabled or stumbling[ragdoll] or not pending or now < pending.from then continue end

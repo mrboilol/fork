@@ -792,11 +792,13 @@ local function buildEffects(ply, org)
 		end
 	end
 
-	local goodmood = math.Clamp(orgNumber(org, "goodmood", 0), 0, 1)
+	local depressionConVar = GetConVar("hg_depression")
+	local depressionOn = not depressionConVar or depressionConVar:GetBool()
+	local goodmood = depressionOn and math.Clamp(orgNumber(org, "goodmood", 0), 0, 1) or 0
 	if goodmood > 0.1 then
 		add(effects, "happy", "happy", math.ceil(goodmood * 4), "good", 15, math.floor(goodmood * 100) .. "%")
 	end
-	local depression = math.Clamp(orgNumber(org, "depression", 0), 0, 1)
+	local depression = depressionOn and math.Clamp(orgNumber(org, "depression", 0), 0, 1) or 0
 	if depression >= 0.03 then
 		local icon, level = "unhappy", 1
 		if depression >= 0.85 then
@@ -808,19 +810,19 @@ local function buildEffects(ply, org)
 		end
 		add(effects, "depression", icon, level, "bad", -64, math.floor(depression * 100) .. "%")
 	end
-	local hopelessness = math.Clamp(orgNumber(org, "hopelessness", 0), 0, 1)
+	local hopelessness = depressionOn and math.Clamp(orgNumber(org, "hopelessness", 0), 0, 1) or 0
 	if hopelessness >= 0.5 then
 		add(effects, "hopelessness", "hopeless", highRank(hopelessness, {0.5, 0.625, 0.75, 0.875}), "bad", -67, math.floor(hopelessness * 100) .. "%")
 	end
-	local desolation = math.Clamp(orgNumber(org, "desolation", 0), 0, 1)
+	local desolation = depressionOn and math.Clamp(orgNumber(org, "desolation", 0), 0, 1) or 0
 	if desolation >= 0.5 then
 		add(effects, "desolation", "desolate", highRank(desolation, {0.5, 0.625, 0.75, 0.875}), "bad", -68, math.floor(desolation * 100) .. "%")
 	end
-	local resignation = math.Clamp(orgNumber(org, "resignation", 0), 0, 1)
+	local resignation = depressionOn and math.Clamp(orgNumber(org, "resignation", 0), 0, 1) or 0
 	if resignation >= 0.5 then
 		add(effects, "resignation", "hopeless", highRank(resignation, {0.5, 0.625, 0.75, 0.875}), "bad", -69, math.floor(resignation * 100) .. "%")
 	end
-	local cotard = math.Clamp(orgNumber(org, "cotard", 0), 0, 1)
+	local cotard = depressionOn and math.Clamp(orgNumber(org, "cotard", 0), 0, 1) or 0
 	if cotard > 0 then
 		add(effects, "cotard", "desolate", highRank(cotard, {0.01, 0.5, 0.75, 0.95}), "bad", -65, math.floor(cotard * 100) .. "%")
 	end
@@ -904,12 +906,15 @@ local function buildEffects(ply, org)
 
 	local oxygen, oxygenMax = o2Value(org), o2Maximum(org)
 	local simpleState = hg.SimpleHealth and hg.SimpleHealth.GetLocalState and hg.SimpleHealth.GetLocalState()
+	local oxygenLoss
 	if simpleState and simpleState.oxy then
-		oxygen = math.min(oxygen, oxygenMax * (1 - math.Clamp(simpleState.oxy / hg.SimpleHealth.Config.oxy.countdownStart, 0, 1)))
+		local fraction = math.Clamp(simpleState.oxy / hg.SimpleHealth.Config.oxy.countdownStart, 0, 1)
+		oxygen = oxygenMax * (1 - fraction)
+		oxygenLoss = math.floor(fraction * 100)
 	end
 	if oxygen < math.min(28, oxygenMax) then
 		local level = oxygen < 8 and 4 or oxygen < 14 and 3 or oxygen < 23 and 2 or 1
-		add(effects, "hypoxemia", "hypoxemia", level, "bad", 26, math.floor(oxygen))
+		add(effects, "hypoxemia", "hypoxemia", level, "bad", 26, oxygenLoss and oxygenLoss .. "%" or math.floor(oxygen))
 	end
 	local brainOxygen = math.Clamp(orgNumber(org, "brainoxygen", 1), 0, 1)
 	local hypoxiaTime = orgNumber(org, "hypoxiaTime", 0)
@@ -1144,9 +1149,11 @@ local function buildEffects(ply, org)
 
 	local adrenaline = orgNumber(org, "adrenaline", 0)
 	if adrenaline > 0.3 then add(effects, "adrenaline", "adrenaline", highRank(adrenaline, {0.3, 0.8, 1.5, 2.1}), "good", 11, math.Round(adrenaline, 1)) end
-	local panic = orgNumber(org, "panicattack", 0)
+	local panicConVar = GetConVar("hg_panic")
+	local panicOn = not panicConVar or panicConVar:GetBool()
+	local panic = panicOn and orgNumber(org, "panicattack", 0) or 0
 	if panic > 0.03 then add(effects, "panic", "panic", highRank(panic, {0.03, 0.35, 0.6, 0.85}), "bad", 12, math.floor(panic * 100) .. "%") end
-	local anger = math.Clamp(orgNumber(org, "anger", 0), 0, 1)
+	local anger = panicOn and math.Clamp(orgNumber(org, "anger", 0), 0, 1) or 0
 	if anger > 0.01 then
 		add(effects, "anger", "anger", math.ceil(anger * 4), "good", 14, math.floor(anger * 100) .. "%")
 	end

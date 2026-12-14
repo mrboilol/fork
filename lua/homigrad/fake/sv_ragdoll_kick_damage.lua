@@ -8,7 +8,7 @@ local LEG_SHOVE_SPEED_THRESHOLD = 100
 local DROP_KICK_SPEED_THRESHOLD = 360
 local TACKLE_SPEED_THRESHOLD = 160
 local KICK_DAMAGE_COOLDOWN = 0.5 -- Cooldown between kick damage hits (seconds)
-local DROP_KICK_STAMINA_COST = 30
+local DROP_KICK_STAMINA_COST = 38
 local FAKE_KICK_SPEED_DAMAGE_START = 110
 local FAKE_KICK_SPEED_DAMAGE_PER_UNIT = 0.06
 local FAKE_KICK_SPEED_DAMAGE_MAX = 4
@@ -326,6 +326,21 @@ hook.Add("Ragdoll Collide", "RagdollKickDamage", function(ragdoll, data)
         impactForce = math.max(3200, kickSpeed * 14) * timingMul
         knockback = math.Clamp(400 + kickSpeed * 2, 500, 1100) * timingMul
         impactType = timedExtension and "timed fake kick" or "fake kick"
+    elseif LEG_BONES[boneName] and ragdoll.isDropkicking and not fakeKick and ragdoll:GetVelocity():Length() < DROP_KICK_SPEED_THRESHOLD then
+        if IsKickOnCooldown(attacker, target) then return end
+
+        local kickDmg = hg.FakeLegContactKick(attacker, BONE_HITGROUPS[boneName] == HITGROUP_LEFTLEG and "lleg" or "rleg")
+        if not kickDmg then return end
+
+        local kickSpeed = math.max(speed, ragdoll:GetVelocity():Length())
+        local speedMul = math.Clamp(1 + math.max(kickSpeed - FAKE_KICK_SPEED_DAMAGE_START, 0) * FAKE_KICK_SPEED_DAMAGE_PER_UNIT, 1, FAKE_KICK_SPEED_DAMAGE_MAX)
+
+        damage = math.min(kickDmg * speedMul, 65)
+        impactForce = math.max(3200, kickSpeed * 14)
+        knockback = math.Clamp(400 + kickSpeed * 2, 500, 1100)
+        impactType = "ground kick"
+    elseif LEG_BONES[boneName] and fakeKick and ragdoll:GetVelocity():Length() < DROP_KICK_SPEED_THRESHOLD then
+        return
     else
         damage, impactForce, knockback, impactType = CalculateImpact(boneName, speed)
     end

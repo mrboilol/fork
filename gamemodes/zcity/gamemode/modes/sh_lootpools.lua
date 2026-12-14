@@ -5,7 +5,6 @@ hg.LootBlacklist = hg.LootBlacklist or {}
 local LootBlacklist = hg.LootBlacklist
 
 for _, class in ipairs({
-	"weapon_hg_slayersword",
 	"weapon_hg_nunchuks",
 	"weapon_thaumaturgic_arm",
 	"weapon_ballistic_shield",
@@ -98,7 +97,6 @@ LP.MeleeRare = {
 	{0.5, "weapon_hg_nunchuks"},
 	{0.5, "weapon_hg_redrebel"},
 	{0.4, "weapon_hg_stunstick"},
-	{0.35, "weapon_hg_slayersword"},
 	{0.4, "weapon_hg_ritual"},
 	{0.45, "weapon_hg_mpl40"},
 }

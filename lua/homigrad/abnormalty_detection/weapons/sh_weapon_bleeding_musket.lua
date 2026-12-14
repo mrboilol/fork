@@ -136,7 +136,7 @@ SWEP.podkid = 2
 SWEP.holsteredPos = Vector(-14, -4, -12)
 SWEP.holsteredAng = Angle(320, 0, 0)
 
-SWEP.attPos = Vector(0.5,-3.5,75)
+SWEP.attPos = Vector(0.5,-3.5,0)
 SWEP.attAng = Angle(-0.1,.4,0)
 
 SWEP.bipodAvailable = false
@@ -165,7 +165,7 @@ end
 function SWEP:PrimaryShootPost()
 	local att = self:GetMuzzleAtt(gun, true)
 	local eff = EffectData()
-	eff:SetOrigin(att.Pos + att.Ang:Up() * -82 + att.Ang:Forward() * -2)
+	eff:SetOrigin(att.Pos + att.Ang:Up() * -7 +att.Ang:Forward() * -2)
 	eff:SetNormal(att.Ang:Forward())
 	eff:SetScale(2)
 	util.Effect("eff_jack_rockettrust", eff)

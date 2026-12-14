@@ -9,20 +9,20 @@ SWEP.Primary.Wait = 1
 SWEP.Primary.Next = 0
 SWEP.HoldType = "slam"
 SWEP.ViewModel = ""
-SWEP.WorldModel = "models/w_models/weapons/w_eq_medkit.mdl"
-SWEP.Color = Color(150, 170, 210)
+SWEP.WorldModel = "models/weapons/sweps/eft/surgicalkit/w_item_meds_core_medical.mdl"
+SWEP.Color = Color(255, 255, 255)
 
 if CLIENT then
-	SWEP.WepSelectIcon = Material("vgui/wep_jack_hmcd_medkit")
-	SWEP.IconOverride = "vgui/wep_jack_hmcd_medkit.vmt"
+	SWEP.WepSelectIcon = Material("vgui/hud/vgui_surgicalkit")
+	SWEP.IconOverride = "entities/weapon_eft_surgicalkit.png"
 	SWEP.BounceWeaponIcon = false
 end
 
 SWEP.Slot = 3
 SWEP.SlotPos = 2
 SWEP.WorkWithFake = true
-SWEP.offsetVec = Vector(4, -0.5, -2)
-SWEP.offsetAng = Angle(-30, 20, 90)
+SWEP.offsetVec = Vector(4, -7.5, -1)
+SWEP.offsetAng = Angle(170, 0, -90)
 
 SWEP.mode = 1
 SWEP.modes = 1

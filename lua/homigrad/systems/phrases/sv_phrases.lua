@@ -466,6 +466,7 @@ local function voice(ply, phrase, level, mouth, kind)
 
 	local muffed = hg.IsVoiceMuffled and hg.IsVoiceMuffled(ply)
 	ent:EmitSound(phrase, muffed and level - 10 or level, mClamp(ply.VoicePitch or 100, 92, 108), 1, CHAN_AUTO, 0, muffed and 16 or 0)
+	if kind == "scream" or kind == "painyell" then ply.hgPainYellAt = CurTime() end
 	if kind and hg.ChatLog then hg.ChatLog.Emit(kind, ply) end
 
 	local duration = SoundDuration(phrase)
@@ -509,6 +510,11 @@ function hg.QueuePainScream(ply)
 end
 
 local function breathSounds(ply, org, now)
+	if org.tmpApnea then
+		org.breathStateSince = nil
+		return false
+	end
+
 	local fresh = now - (org.breathStateAt or 0) < 1
 	local noOxygen = org.otrub and org.o2 and (org.o2[1] or 0) <= 0.25
 	local state
@@ -543,7 +549,7 @@ local function breathSounds(ply, org, now)
 		org.breathSoundNext = now + duration + math.Rand(0.4, 1.2)
 	else
 		voice(ply, "breathing/agonalbreathing_" .. mRandom(13) .. ".ogg", 60, nil, "agonal")
-		org.breathSoundNext = now + math.Rand(4, 7)
+		org.breathSoundNext = now + (org.tmpAgonalGap or math.Rand(4, 7))
 	end
 
 	return true

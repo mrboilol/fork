@@ -9,10 +9,10 @@ SWEP.Primary.Wait = 1
 SWEP.Primary.Next = 0
 SWEP.HoldType = "slam"
 SWEP.ViewModel = ""
-SWEP.WorldModel = "models/w_models/weapons/w_eq_medkit.mdl"
+SWEP.WorldModel = "models/weapons/sweps/eft/ifak/w_item_ifak.mdl"
 if CLIENT then
-	SWEP.WepSelectIcon = Material("vgui/wep_jack_hmcd_medkit")
-	SWEP.IconOverride = "vgui/wep_jack_hmcd_medkit.vmt"
+	SWEP.WepSelectIcon = Material("ifak.png")
+	SWEP.IconOverride = "entities/weapon_eft_ifak.png"
 	SWEP.BounceWeaponIcon = false
 end
 
@@ -21,8 +21,8 @@ SWEP.AutoSwitchFrom = false
 SWEP.Slot = 3
 SWEP.SlotPos = 1
 SWEP.WorkWithFake = true
-SWEP.offsetVec = Vector(4, -0.5, -3)
-SWEP.offsetAng = Angle(-30, 20, 90)
+SWEP.offsetVec = Vector(5.5, -3.2, -6)
+SWEP.offsetAng = Angle(10, 180, 0)
 SWEP.modes = 6
 SWEP.modeNames = {
 	[1] = "bandaging",
@@ -121,10 +121,9 @@ SWEP.modeValuesdef = {
 SWEP.ShouldDeleteOnFullUse = true
 
 local math = math
-local hg_healanims = ConVarExists("hg_healanims") and GetConVar("hg_healanims") or CreateConVar("hg_healanims", 0, FCVAR_REPLICATED + FCVAR_ARCHIVE, "Healing method: 0 = original models + progressive minigames, 1 = Judge animations", 0, 1)
 function SWEP:Think()
 	self:SyncTraumaLoadout()
-	if not self:GetOwner():KeyDown(IN_ATTACK) and not hg_healanims:GetBool() then
+	if not self:GetOwner():KeyDown(IN_ATTACK) then
 		self:SetHolding(math.max(self:GetHolding() - 12, 0))
 	end
 end
@@ -279,7 +278,7 @@ if SERVER then
 			return hg.Suture.Start(owner, self, ent, 1)
 		end
 
-		if ent == hg.GetCurrentCharacter(owner) and not hg_healanims:GetBool() then
+		if ent == hg.GetCurrentCharacter(owner) then
 			self:SetHolding(math.min(self:GetHolding() + 50, 100))
 			if self:GetHolding() < 100 then return end
 		end
@@ -287,7 +286,7 @@ if SERVER then
 		local entOwner = IsValid(owner.FakeRagdoll) and owner.FakeRagdoll or owner
 		if self.mode == 2 then
 			if self.modeValues[2] == 0 then return end
-			org.analgesiaAdd = math.min(org.analgesiaAdd + self.modeValues[2] * 0.3, 4)
+			org.painkiller = math.min((org.painkiller or 0) + self.modeValues[2] * 0.4, 6)
 			self.modeValues[2] = 0
 			entOwner:EmitSound("snds_jack_gmod/ez_medical/15.ogg", 60, math.random(95, 105))
 		elseif self.mode == 3 and (self.traumaSlot or "tranexamic") ~= "tranexamic" then

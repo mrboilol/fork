@@ -657,6 +657,9 @@ local painAgonyVolumeMul = 0.5
 local painExcruciatingVolumeMul = 0.85
 local painLayerFadeLerp = 0.06
 local painPitchMax = 150
+local painPitchStart = 100
+local painPitchFull = 140
+local painVolumeCreepMul = 0.15
 local painEffectIntensity = 0.8
 local unconsciousPainEffectIntensity = 1.55
 local painPulseIntensity = 0.25
@@ -679,6 +682,9 @@ hg.screeneffects_config = {
 	painAgonyVolumeMul = painAgonyVolumeMul,
 	painExcruciatingVolumeMul = painExcruciatingVolumeMul,
 	painPitchMax = painPitchMax,
+	painPitchStart = painPitchStart,
+	painPitchFull = painPitchFull,
+	painVolumeCreepMul = painVolumeCreepMul,
 	itsHopelessLoopStart = ITS_HOPELESS_LOOP_START,
 	itsHopelessLoopFadeDuration = ITS_HOPELESS_LOOP_FADE_DURATION,
 	hellDyingPath = "sound/playersounds/hell.mp3",
@@ -1386,15 +1392,19 @@ end
 
 function hg.DrawO2Vignette(org)
 	local convulsionWhite = hg.screeneffects_sound.convulsionWhite or 0
-	if O2Lerp <= 1 and convulsionWhite < 0.005 then return end
-	local o2Severity = math.max(math.Clamp(O2Lerp / 250, 0, 1), convulsionWhite)
+	local corner = hg.SimpleHealth.GetCornerO2Strength() * 0.85
+	local o2Active = O2Lerp > 1 or convulsionWhite >= 0.005
+	if not o2Active and corner < 0.005 then return end
+	local o2Severity = o2Active and math.max(math.Clamp(O2Lerp / 250, 0, 1), convulsionWhite) or 0
 	local o2BlinkAmount = org.otrub and 0 or updateO2Blink(o2Severity)
+	local vignetteSeverity = 1 - (1 - o2Severity) * (1 - corner)
 	render.UpdateScreenEffectTexture()
 	vignetteMat:SetFloat("$c2_x", CurTime() + 11000)
-	vignetteMat:SetFloat("$c0_z", scaleVignette(o2Severity * 1.1 + o2BlinkAmount * 1.4))
-	vignetteMat:SetFloat("$c1_y", scaleVignette(o2Severity * 1.9 + o2BlinkAmount * 2.6))
+	vignetteMat:SetFloat("$c0_z", scaleVignette(vignetteSeverity * 1.1 + o2BlinkAmount * 1.4))
+	vignetteMat:SetFloat("$c1_y", scaleVignette(vignetteSeverity * 1.9 + o2BlinkAmount * 2.6))
 	render.SetMaterial(vignetteMat)
 	render.DrawScreenQuad()
+	if not o2Active then return 0 end
 
 	if o2BlinkAmount > 0.005 then
 		surface.SetDrawColor(0, 0, 0, math.Clamp(o2BlinkAmount * Lerp(o2Severity, 60, 170), 0, 170))
@@ -1977,7 +1987,7 @@ hook.Add("Post Post Processing", "ItHurts", function()
 			end
 		end)
 	end
-	if incapacitated and not IsValid(IncapacitatedStation) and canRetrySound("IncapacitatedStation", IncapacitatedStation) then
+	if (incapacitated or hg.SimpleHealth.IsCountdownActive()) and not IsValid(IncapacitatedStation) and canRetrySound("IncapacitatedStation", IncapacitatedStation) then
 		sound.PlayFile("sound/drawyourlastdick.ogg", "noblock noplay", function(station)
 			if IsValid(station) then
 				station:SetVolume(0)
@@ -1985,18 +1995,24 @@ hook.Add("Post Post Processing", "ItHurts", function()
 				IncapacitatedStation = station
 			end
 		end)
-	elseif not incapacitated and IsValid(IncapacitatedStation) then
+	elseif not incapacitated and not hg.SimpleHealth.IsCountdownActive() and IsValid(IncapacitatedStation) then
 		IncapacitatedStation:Stop()
 		IncapacitatedStation = nil
 	end
-	if incapacitated and IsValid(IncapacitatedStation) and deathStateEnd - CurTime() > 0.05 and deathStateEnd - CurTime() < 25 and IncapacitatedStation:GetLength() - (deathStateEnd - CurTime()) >= 0 then
+	if not incapacitated and IsValid(IncapacitatedStation) and IncapacitatedStation:GetState() == GMOD_CHANNEL_PLAYING then
+		IncapacitatedStation:Pause()
+	end
+	if incapacitated and IsValid(IncapacitatedStation) and deathStateEnd - CurTime() > 0.05 then
+		local incapTrackTime = math.max(IncapacitatedStation:GetLength() - (deathStateEnd - CurTime()), 0)
 		if IncapacitatedStation:GetState() != GMOD_CHANNEL_PLAYING then
 			IncapacitatedStation:Play()
-			IncapacitatedStation:SetTime(IncapacitatedStation:GetLength() - (deathStateEnd - CurTime()))
-		elseif math.abs(IncapacitatedStation:GetTime() - (IncapacitatedStation:GetLength() - (deathStateEnd - CurTime()))) > 0.35 then
-			IncapacitatedStation:SetTime(IncapacitatedStation:GetLength() - (deathStateEnd - CurTime()))
+			IncapacitatedStation:SetTime(incapTrackTime)
+		elseif IncapacitatedStation:GetLength() > deathStateEnd - CurTime() and math.abs(IncapacitatedStation:GetTime() - incapTrackTime) > 0.35 then
+			IncapacitatedStation:SetTime(incapTrackTime)
 		end
 	end
+	hg.screeneffects_sound.incapFade = LerpFT(0.06, hg.screeneffects_sound.incapFade or 0, (incapacitated and IsValid(IncapacitatedStation) and IncapacitatedStation:GetState() == GMOD_CHANNEL_PLAYING) and 1 or 0)
+	hg.screeneffects_sound.otrubBlend = LerpFT(0.05, hg.screeneffects_sound.otrubBlend or 0, org.otrub and hg.SimpleHealth.GetOtrubAudioBlend() or 0)
 
 	local selectedDyingMode = getServerSoundMode("hg_dyingsound", 12)
 	local remBackgroundPath = selectedDyingMode == 4 and "sound/itssofuckingover.mp3" or selectedDyingMode == 5 and "sound/rem_dying1.mp3"
@@ -2406,9 +2422,10 @@ hook.Add("Post Post Processing", "ItHurts", function()
 		shock = shockLerp
 
 		//if pain > 10 then
-			painVolume = math.Clamp(math.Remap(pain, 0, hg.screeneffects_config.painThresholdMax, 0, 2), 0, 2) * 0.55
+			local loudPain = math.min(pain, hg.screeneffects_config.painPitchStart) + math.max(pain - hg.screeneffects_config.painPitchStart, 0) * hg.screeneffects_config.painVolumeCreepMul
+			painVolume = math.Clamp(math.Remap(loudPain, 0, hg.screeneffects_config.painThresholdMax, 0, 2), 0, 2) * 0.55
 			normalizedPain = math.Clamp(pain / hg.screeneffects_config.painThresholdMax, 0, 1)
-			painPitch = math.Clamp(math.Remap(pain, 60, hg.screeneffects_config.painThresholdMax, 100, hg.screeneffects_config.painPitchMax), 100, hg.screeneffects_config.painPitchMax)
+			painPitch = math.Clamp(math.Remap(pain, hg.screeneffects_config.painPitchStart, hg.screeneffects_config.painPitchFull, 100, hg.screeneffects_config.painPitchMax), 100, hg.screeneffects_config.painPitchMax)
 			local targetPainVolume = 0
 			local targetRealityVolume = 0
 			local targetAgonyVolume = 0
@@ -2432,11 +2449,11 @@ hook.Add("Post Post Processing", "ItHurts", function()
 			elseif painMode == 6 then
 				targetPainVolume = painVolume
 				targetRemPainVolume = painVolume * hg.screeneffects_config.painBeatOverlayVolumeMul
-				targetRemAgonyVolume = getPainLayerBlend(rawPain, hg.screeneffects_config.painAgonyThreshold) * painVolume * hg.screeneffects_config.painAgonyVolumeMul
-				targetRemExcruciatingVolume = getPainLayerBlend(rawPain, hg.screeneffects_config.painExcruciatingThreshold) * painVolume * hg.screeneffects_config.painExcruciatingVolumeMul
+				targetRemAgonyVolume = getPainLayerBlend(math.min(rawPain, hg.screeneffects_config.painPitchStart), hg.screeneffects_config.painAgonyThreshold) * painVolume * hg.screeneffects_config.painAgonyVolumeMul
+				targetRemExcruciatingVolume = getPainLayerBlend(math.min(rawPain, hg.screeneffects_config.painPitchStart), hg.screeneffects_config.painExcruciatingThreshold) * painVolume * hg.screeneffects_config.painExcruciatingVolumeMul
 			elseif painMode == 7 and not org.otrub then
 				targetPainVolume = painVolume
-				targetRemAgonyVolume = getPainLayerBlend(rawPain, hg.screeneffects_config.painAgonyThreshold) * painVolume * hg.screeneffects_config.painAgonyVolumeMul
+				targetRemAgonyVolume = getPainLayerBlend(math.min(rawPain, hg.screeneffects_config.painPitchStart), hg.screeneffects_config.painAgonyThreshold) * painVolume * hg.screeneffects_config.painAgonyVolumeMul
 			end
 
 			if hg.DisableLoudPainCV and hg.DisableLoudPainCV:GetBool() then
@@ -2465,7 +2482,7 @@ hook.Add("Post Post Processing", "ItHurts", function()
 			end
 			if IsValid(SillypainStation) then SillypainStation:SetVolume(targetSillypainVolume) end
 			if IsValid(hg.screeneffects_sound.painLayer) then
-				hg.screeneffects_sound.painLayer:SetVolume(painMode == 7 and not org.otrub and not hg.DisableLoudPainCV:GetBool() and getPainLayerBlend(rawPain, hg.screeneffects_config.painLayerThreshold) * painVolume * hg.screeneffects_config.painLayerVolumeMul or 0)
+				hg.screeneffects_sound.painLayer:SetVolume(painMode == 7 and not org.otrub and not hg.DisableLoudPainCV:GetBool() and getPainLayerBlend(math.min(rawPain, hg.screeneffects_config.painPitchStart), hg.screeneffects_config.painLayerThreshold) * painVolume * hg.screeneffects_config.painLayerVolumeMul or 0)
 				hg.screeneffects_sound.painLayer:SetPlaybackRate(painPitch / 100)
 			end
 			hg.ScreenEffectsLoop("painOtrub", hg.screeneffects_config.painOtrubPath, painMode == 7 and org.otrub and math.min(painVolume, 1.5) or 0)
@@ -2624,13 +2641,14 @@ hook.Add("Post Post Processing", "ItHurts", function()
 		IncapacitatedStation:SetVolume(0)
 	end
 	local bleedDyingBlood = org.blood or 5000
-	local bleedDyingSeverity = (bleedDyingBlood < 4000 and (org.bleed or 0) > 0) and math.Clamp((3500 - bleedDyingBlood) / 3500, 0, 1) or 0
+	local simpleState = hg.SimpleHealth.GetLocalState()
+	local bleedDyingSeverity = (not simpleState and bleedDyingBlood < 4000 and (org.bleed or 0) > 0) and math.Clamp((3500 - bleedDyingBlood) / 3500, 0, 1) or 0
 	local simpleDying = hg.SimpleHealth.GetDyingAudioTarget(org)
-	if O2Lerp > 1 or incapacitated or bleedDyingSeverity > 0 or simpleDying > 0 then
+	local simpleFading = simpleState and dyingAudioFade > 0.01
+	if (not simpleState and O2Lerp > 1) or incapacitated or bleedDyingSeverity > 0 or simpleDying > 0 or simpleFading or (org.otrub and hg.SimpleHealth.GetOtrubAudioBlend() > 0) then
 		o2 = O2Lerp
 
-		if ((o2 > 1 or bleedDyingSeverity > 0) and not org.otrub) or simpleDying > 0 or (incapacitated and not IsValid(IncapacitatedStation)) then
-			local simpleState = hg.SimpleHealth.GetLocalState()
+		if ((not simpleState and o2 > 1 or bleedDyingSeverity > 0) and not org.otrub) or simpleDying > 0 or simpleFading or (incapacitated and not IsValid(IncapacitatedStation)) then
 			local dyingMode = simpleState and 2 or getServerSoundMode("hg_dyingsound", 12)
 
 			if canRetrySound("NoiseStation2", NoiseStation2) then
@@ -2683,7 +2701,7 @@ hook.Add("Post Post Processing", "ItHurts", function()
 			end
 
 			local lowO2Audio = ((org.o2[1] or 30) + (org.CO or 0)) < 25 or (simpleState and simpleState.oxy >= 50)
-			local dyingAudioTarget = math.max(math.Clamp((lowO2Audio and (o2 - 1) / 99 or 0) +(brain > 0.2 and (brain - 0.2) * 2.5 or 0), 0, 1.2), simpleDying)
+			local dyingAudioTarget = simpleState and simpleDying or math.max(math.Clamp((lowO2Audio and (o2 - 1) / 99 or 0) +(brain > 0.2 and (brain - 0.2) * 2.5 or 0), 0, 1.2), simpleDying)
 			if bleedDyingSeverity > 0 then
 				dyingAudioTarget = math.max(dyingAudioTarget, bleedDyingSeverity * 1.15)
 			end
@@ -2691,7 +2709,7 @@ hook.Add("Post Post Processing", "ItHurts", function()
 				dyingAudioTarget = math.max(dyingAudioTarget, Lerp(incapacitationProgress, 0.65, 0.9))
 			end
 
-			dyingAudioFade = LerpFT(0.035, dyingAudioFade, dyingAudioTarget)
+			dyingAudioFade = LerpFT(simpleState and dyingAudioTarget < dyingAudioFade and 0.1 or 0.035, dyingAudioFade, dyingAudioTarget)
 			local rawConsciousVol = math.Clamp(dyingAudioFade * (incapacitated and Lerp(incapacitationProgress, 0.9, 0.55) or 1), 0, 1.2)
 			local consciousVol = rawConsciousVol * hg.screeneffects_config.dyingSoundVolumeMul
 			terminalDyingVolume = incapacitated and consciousVol or 0
@@ -2748,10 +2766,10 @@ hook.Add("Post Post Processing", "ItHurts", function()
 				local terminalTrack = incapacitated and IsValid(IncapacitatedStation) and IncapacitatedStation:GetState() == GMOD_CHANNEL_PLAYING
 				local dyingStation = terminalTrack and IncapacitatedStation or DyingStation
 				if IsValid(DyingStation) then
-					DyingStation:SetVolume(terminalTrack and 0 or consciousVol)
+					DyingStation:SetVolume(consciousVol * (1 - hg.screeneffects_sound.incapFade) * (1 - hg.screeneffects_sound.otrubBlend))
 				end
 				if IsValid(IncapacitatedStation) then
-					IncapacitatedStation:SetVolume(incapacitated and consciousVol or 0)
+					IncapacitatedStation:SetVolume(incapacitated and consciousVol * hg.screeneffects_sound.incapFade or 0)
 				end
 				if IsValid(dyingStation) and not org.otrub then
 
@@ -3019,7 +3037,7 @@ hook.Add("Post Post Processing", "ItHurts", function()
 			hg.SetHellVolume(0)
 		end
 		
-		if (o2 > 20 or incapacitated) and org.otrub then
+		if (o2 > 20 or incapacitated or hg.SimpleHealth.GetOtrubAudioBlend() > 0) and org.otrub then
 			local otrubMode = getServerSoundMode("hg_otrubsound", 0)
 			local otrubVol = math.Clamp((o2 - 20) / 80 +(brain > hg.organism.BRAIN_COMA and (brain - hg.organism.BRAIN_COMA) * 5 or 0), 0, 1)
 			if incapacitated then
@@ -3028,6 +3046,10 @@ hook.Add("Post Post Processing", "ItHurts", function()
 			local incapConVar = GetConVar("hg_incapacitation")
 			local otrubSilenced = org.simpleMode or (hg.SimpleHealth and hg.SimpleHealth.ConVar and hg.SimpleHealth.ConVar:GetInt() > 0) or (incapConVar and incapConVar:GetBool())
 			if otrubSilenced then otrubVol = 0 end
+			if hg.SimpleHealth.GetOtrubAudioBlend() > 0 then
+				otrubSilenced = false
+				otrubVol = hg.screeneffects_sound.otrubBlend * hg.SimpleHealth.Config.dyingAudio.otrubVolume
+			end
 
 			if not otrubSilenced and canRetrySound("NoiseStation", NoiseStation) then
 				sound.PlayFile("sound/zbattle/unconscious_type_beat.mp3", "noblock noplay", function(station)
@@ -3098,14 +3120,16 @@ hook.Add("Post Post Processing", "ItHurts", function()
 				if otrubMode != 7 and IsValid(ItsHopelessStation) then setItsHopelessVolume(0) end
 				if IsValid(NoiseStation2Dying) then NoiseStation2Dying:SetVolume(0) end
 			else
-				if IsValid(NoiseStation) then NoiseStation:SetVolume(0) end
-				if IsValid(OtrubModeStation) then OtrubModeStation:SetVolume(0) end
+				if hg.SimpleHealth.GetOtrubAudioBlend() <= 0 then
+					if IsValid(NoiseStation) then NoiseStation:SetVolume(0) end
+					if IsValid(OtrubModeStation) then OtrubModeStation:SetVolume(0) end
+				end
 				if IsValid(ItssooverStation) then ItssooverStation:SetVolume(0) end
 				if IsValid(RemDying1Station) then RemDying1Station:SetVolume(0) end
 				if IsValid(ItsHopelessStation) then setItsHopelessVolume(0) end
 				if IsValid(NoiseStation2Dying) then NoiseStation2Dying:SetVolume(0) end
 				if IsValid(IncapacitatedStation) then
-					IncapacitatedStation:SetVolume(Lerp(incapacitationProgress, 0.9, 0.6) * hg.screeneffects_config.dyingSoundVolumeMul)
+					IncapacitatedStation:SetVolume(Lerp(incapacitationProgress, 0.9, 0.6) * hg.screeneffects_config.dyingSoundVolumeMul * hg.screeneffects_sound.incapFade)
 				end
 			end
 		else
@@ -3125,12 +3149,14 @@ hook.Add("Post Post Processing", "ItHurts", function()
 
 	local simpleMuted = org.simpleMode or hg.SimpleHealth and hg.SimpleHealth.ConVar and hg.SimpleHealth.ConVar:GetInt() > 0
 	if simpleMuted or incapacitated then
-		if IsValid(NoiseStation) then NoiseStation:SetVolume(0) end
-		if IsValid(OtrubModeStation) then OtrubModeStation:SetVolume(0) end
+		if not (org.otrub and hg.SimpleHealth.GetOtrubAudioBlend() > 0) then
+			if IsValid(NoiseStation) then NoiseStation:SetVolume(0) end
+			if IsValid(OtrubModeStation) then OtrubModeStation:SetVolume(0) end
+		end
 		if IsValid(NoiseStation2) then NoiseStation2:SetVolume(0) end
 		if IsValid(NoiseStation2Dying) then NoiseStation2Dying:SetVolume(0) end
 		if IsValid(EndStation) then EndStation:SetVolume(0) end
-		if incapacitated and IsValid(IncapacitatedStation) and IncapacitatedStation:GetState() == GMOD_CHANNEL_PLAYING and IsValid(DyingStation) then DyingStation:SetVolume(0) end
+		if incapacitated and IsValid(IncapacitatedStation) and IncapacitatedStation:GetState() == GMOD_CHANNEL_PLAYING and IsValid(DyingStation) and hg.screeneffects_sound.incapFade > 0.98 then DyingStation:SetVolume(0) end
 		if IsValid(SillydyingStation) then SillydyingStation:SetVolume(0) end
 		if IsValid(ItssooverStation) then ItssooverStation:SetVolume(0) end
 		if IsValid(SonimCookedStation) then SonimCookedStation:SetVolume(0) end
@@ -3596,7 +3622,7 @@ hook.Add("HG_CalcView", "ConsciousBeatShake", function(ply, pos, angles, fova, z
 end)
 
 local HEADHIT_VOLUME = 1.0
-local HEADHIT_BASE_BOOST = 1.2 -- every head hit is louder than full volume
+local HEADHIT_BASE_BOOST = 1.2
 local CONCUSSION_VOLUME = 0.45
 local CONCUSSION_SOUND_PATHS = {}
 for _, path in ipairs({"sound/concussion3.mp3", "sound/concussion4.mp3"}) do
@@ -3608,6 +3634,8 @@ end
 local CONCUSSION_SOUND_COOLDOWN = 2.5
 local last_headhit_sound = 0
 local last_concussion_sound = 0
+local headhit_station
+local concussion_station
 
 local function PlayHeadhitSound(volumeScale, severe)
     if CurTime() < last_headhit_sound + 0.15 then return end
@@ -3621,10 +3649,16 @@ local function PlayHeadhitSound(volumeScale, severe)
     end
     sound.PlayFile("sound/headhit.mp3", "noblock noplay", function(station)
         if IsValid(station) then
+            headhit_station = station
             station:SetVolume(finalVolume)
             station:Play()
         end
     end)
+end
+
+function hg.PlayHeadImpactSound(volumeScale)
+    if CurTime() < last_headhit_sound + 1 then return end
+    PlayHeadhitSound(volumeScale)
 end
 
 local function PlayConcussionSound(volumeScale)
@@ -3634,6 +3668,7 @@ local function PlayConcussionSound(volumeScale)
     local soundPath = CONCUSSION_SOUND_PATHS[math.random(#CONCUSSION_SOUND_PATHS)]
     sound.PlayFile(soundPath, "noblock noplay", function(station)
         if IsValid(station) then
+            concussion_station = station
             station:SetVolume(CONCUSSION_VOLUME * volumeScale)
             station:Play()
         end
@@ -3641,6 +3676,11 @@ local function PlayConcussionSound(volumeScale)
     return true
 end
 hg.PlayConcussionSound = PlayConcussionSound
+
+function hg.StopHeadImpactSounds()
+    if IsValid(headhit_station) then headhit_station:Stop() end
+    if IsValid(concussion_station) then concussion_station:Stop() end
+end
 
 net.Receive("headtrauma_flash", function()
     local pos = net.ReadVector()
@@ -3661,23 +3701,18 @@ net.Receive("headtrauma_flash", function()
         lply:AddTinnitus(0.6 + time * 0.2, false, hasBrainDamage)
     end
 
-	-- Head impacts need the same visible flare as other flash sources. Passing
-	-- the head-trauma flag suppresses them in the shared flash renderer.
 	if hg.AddFlash then
 		hg.AddFlash(lply:EyePos(), is_critical and 2 or 1, pos, time, size)
 	end
 
-    -- Scale effects by the received flash duration (which is scaled by damage on the server)
     local damageScale = math.Clamp(time / 1.5, 0.2, 1.0)
 	if hasConcussion then
         headtraumaSaturation = math.max(headtraumaSaturation or 0, math.min(time * 9, 10))
     end
 
-    if not (playConcussionSound and PlayConcussionSound(math.max(damageScale, 0.8))) then
-        PlayHeadhitSound(damageScale, is_critical or hasBrainDamage)
-    end
+    PlayHeadhitSound(damageScale, is_critical or hasBrainDamage)
+    if playConcussionSound then PlayConcussionSound(math.max(damageScale, 0.8)) end
 
-    -- Scaled view punch based on damage
     local punchScale = (is_critical or hasBrainDamage or hasConcussion) and 1.5 or damageScale
     ViewPunch(Angle(math.random(-10, 10) * punchScale, math.random(-8, 8) * punchScale, math.random(-3, 3) * punchScale))
 
@@ -3687,7 +3722,7 @@ net.Receive("headtrauma_flash", function()
 end)
 
 hook.Add("HG_OnOtrub", "FUCKINGSHITOW", function(ply)
-	if ply == LocalPlayer() then
+	if ply == LocalPlayer() and not (hg.SuddenBlackoutActive and hg.SuddenBlackoutActive()) then
 		sound.PlayFile("sound/owfuck.mp3", "noblock noplay", function(station)
 			if IsValid(station) then station:Play() end
 		end)

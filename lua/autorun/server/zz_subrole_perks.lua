@@ -64,6 +64,11 @@ hook.Add("PlayerPostThink", "HG_SubRoleSandboxDisarm", function(ply)
 
 	ply.NextSubRoleDisarm = CurTime() + 1
 	victim:DropWeapon(weapon)
+	local hands = hg.GetHandsWeapon and hg.GetHandsWeapon(victim)
+	if IsValid(hands) then
+		victim:SelectWeapon(hands:GetClass())
+		victim:SetActiveWeapon(hands)
+	end
 	local forcePickup = ply.force_pickup
 	ply.force_pickup = true
 	ply:PickupWeapon(weapon, false)

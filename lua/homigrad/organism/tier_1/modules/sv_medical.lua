@@ -240,7 +240,7 @@ module[2] = function(owner, org, timeValue)
 		local dur = max(org.rehab_otrub_duration or 1, 1)
 		local remain = Clamp((org.rehab_otrub - now) / dur, 0, 1)
 		org.immobilization = min((org.immobilization or 0) + timeValue * (3 + 5 * remain), 80)
-		org.stamina.subadd = (org.stamina.subadd or 0) + remain * 0.2
+		org.stamina_damage = (org.stamina_damage or 0) + remain * 0.2
 	end
 	if now < (org.rehab_dizzy_until or 0) then
 		local dizzyRemain = Clamp((org.rehab_dizzy_until - now) / WAKE_DIZZY_DURATION, 0, 1)

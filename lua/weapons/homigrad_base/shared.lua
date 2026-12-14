@@ -414,9 +414,12 @@ SWEP.AimCalm = {
 	rest = 0.08,
 	ragdoll = 0.15,
 	crouch = 0.15,
-	still = 0.2,
-	stillSpeed = 25,
+	moving = 0.4,
+	movingSpeed = 200,
+	walkBob = 0.45,
 	holdBreath = 0.08,
+	hipfire = 1.9,
+	mood = 1.6,
 	settleRate = 8,
 	fullEffect = 0.35,
 }
@@ -428,25 +431,28 @@ function SWEP:GetAimCalmTarget(owner)
 		mul = mul * calm.rest
 	elseif IsValid(owner.FakeRagdoll) then
 		mul = mul * calm.ragdoll
-	elseif self:IsOwnerCrouching(owner) then
-		mul = mul * calm.crouch
-	elseif owner:GetVelocity():Length2D() < calm.stillSpeed then
-		mul = mul * calm.still
+	else
+		if self:IsOwnerCrouching(owner) then mul = mul * calm.crouch end
+		mul = mul * (1 + calm.moving * math.Clamp(owner:GetVelocity():Length2D() / calm.movingSpeed, 0, 1))
 	end
+	if not self:IsZoom() and not self:IsResting() then mul = mul * calm.hipfire end
+	local combat = hg.GetCombatCondition and hg.GetCombatCondition(owner) or nil
+	local sluggish = combat and combat.sluggish or 0
+	mul = mul * (1 + sluggish * calm.mood)
 	if owner.organism and owner.organism.holdingbreath then mul = mul * calm.holdBreath end
 
-	return mul
+	return mul, sluggish
 end
 
 function SWEP:GetAimCalmMul(owner)
 	owner = owner or self:GetOwner()
 	if not IsValid(owner) then return self.AimCalm.base end
 
-	local target = self:GetAimCalmTarget(owner)
+	local target, sluggish = self:GetAimCalmTarget(owner)
 	local now = CurTime()
 	local elapsed = math.Clamp(now - (self.aimCalmTime or now), 0, 0.5)
 	self.aimCalmTime = now
-	self.aimCalmValue = Lerp(1 - math.exp(-elapsed * self.AimCalm.settleRate), self.aimCalmValue or target, target)
+	self.aimCalmValue = Lerp(1 - math.exp(-elapsed * self.AimCalm.settleRate / (1 + sluggish * 2)), self.aimCalmValue or target, target)
 
 	return self.aimCalmValue
 end
@@ -468,6 +474,7 @@ function SWEP:GetBoneInjurySway(owner)
 	for _, arm in ipairs({"rarm", "larm"}) do
 		local firing = arm == firingArm
 		if not firing and (self.IgnoreOneArmPenalties or not support.wantsTwoHands) then continue end
+		if arm == "larm" and org.larmamputated then continue end
 
 		local damage = math.Clamp(tonumber(org[arm]) or 0, 0, 1)
 		local severity = math.Clamp((damage - BONE_SWAY.start) / (1 - BONE_SWAY.start), 0, 1)
@@ -493,6 +500,7 @@ function SWEP:GetPostureStabilityMul(aiming)
 	if self:IsResting() then return 0.32 end
 	if IsValid(owner.FakeRagdoll) then return aiming and 0.62 or 0.74 end
 	if self:IsOwnerCrouching(owner) then return aiming and 0.64 or 0.76 end
+	if owner.organism and owner.organism.larmamputated and self.OneHandedOnly ~= true and not self.IgnoreOneArmPenalties then return 1.2 end
 	if owner.posture == 3 or owner.posture == 4 then return aiming and 0.78 or 0.88 end
 	if owner.posture == 7 or owner.posture == 8 or owner.posture == 9 then return 1.2 end
 	return aiming and 0.9 or 1
@@ -978,8 +986,21 @@ hg.PlaySnd = SWEP.PlaySnd
 
 SOUND_LEVEL_GUNFIRE = 150
 
+local sharpDistCache = {}
+local function GetSharpDistSound(snd)
+	local cached = sharpDistCache[snd]
+	if cached == nil then
+		local sharp = string.StripExtension(snd) .. "_sharp.ogg"
+		cached = file.Exists("sound/" .. sharp, "GAME") and sharp or snd
+		sharpDistCache[snd] = cached
+	end
+	return cached
+end
+
 function SWEP:PlaySndDist(snd)
 	if SERVER then return end
+	if not isstring(snd) then return end
+	snd = GetSharpDistSound(snd)
 	local owner = IsValid(self:GetOwner().FakeRagdoll) and self:GetOwner().FakeRagdoll or self:GetOwner()
 	owner = IsValid(owner) and owner or self
 	local view = render.GetViewSetup(true)
@@ -1000,7 +1021,7 @@ function SWEP:PlaySndDist(snd)
 		local roomMultiplier = bRoom and 1.0 or 0.7
 		local suppressorVolume = self.Supressor and (self.DOZVUK and 10 or 60) or 100
 		local finalVolume = suppressorVolume * roomMultiplier
-		local tailVolume = math.Clamp(dist / 2500, 0.1, 1) * hg_gunshotvolume:GetFloat()
+		local tailVolume = math.Clamp(dist / 2500, 0.1, 1) * hg_gunshotvolume:GetFloat() * (bRoom and 1 or 0.75)
 
 		EmitSound(snd, owner:GetPos(), owner:EntIndex(), CHAN_STATIC, tailVolume, finalVolume, 0, 95)
 	end)
@@ -1245,15 +1266,15 @@ function SWEP:EmitShoot()
 	end
 
 	if !self.Supressor and !self.NoWINCHESTERFIRE then
-		self:PlaySnd("rifle_win1892/win1892_fire_01.ogg", nil, nil, vol * (1 - insideVal / 16), math.Clamp(1 / self.Primary.Force / (self.NumBullet or 1) * 100 * 50,90,150), 55555, true)
+		self:PlaySnd("rifle_win1892/win1892_fire_sharp.ogg", nil, nil, vol * (1 - insideVal / 16), math.Clamp(1 / self.Primary.Force / (self.NumBullet or 1) * 100 * 50,90,150), 55555, true)
 
-		self:PlaySnd("zcitysnd/sound/weapons/firearms/hndg_colt1911/colt_1911_fire1.ogg", nil, nil, vol * (insideVal / 16) * 0.6, 150, 51256)
+		self:PlaySnd("zcitysnd/sound/weapons/firearms/hndg_colt1911/colt_1911_fire_sharp.ogg", nil, nil, vol * (insideVal / 16) * 0.6, 150, 51256)
 
 		if hg_highpitchgunfire:GetBool() or hg_gopro:GetBool() then
 			self:PlaySnd("grenades/grenade_flash_start_indoor_distant.ogg", nil, nil, vol * (insideVal / 16), 80, 50257, true)
 		end
 
-		self:PlaySnd("weapons/shoot/shot1.wav", nil, nil, vol * 1, 150, 52256, true)
+		self:PlaySnd("weapons/shoot/shot1_sharp.ogg", nil, nil, vol * 1, 150, 52256, true)
 	end
 	local nearDist = (GetViewEntity() == ply or GetViewEntity():GetPos():Distance( self:GetPos() ) < 150)
 
@@ -1949,7 +1970,10 @@ function SWEP:CoreStep()
 						dmgInfo:SetDamage(15 * (owner.organism.superfighter and 5 or 1))
 						dmgInfo:SetDamageType((ent:GetClass() == "func_breakable_surf") and DMG_SLASH or DMG_CLUB)
 						dmgInfo:SetAttacker(owner)
-						dmgInfo:SetInflictor(hg.GetHandsWeapon and hg.GetHandsWeapon(owner) or owner:GetWeapon("weapon_hands_sh"))
+						local inflictor = hg.GetHandsWeapon and hg.GetHandsWeapon(owner)
+						if not IsValid(inflictor) then inflictor = owner:GetWeapon("weapon_hands_sh") end
+						if not IsValid(inflictor) then inflictor = self end
+						dmgInfo:SetInflictor(inflictor)
 					dmgInfo:SetDamagePosition(tr.HitPos - tr.Normal * 5)
 					dmgInfo:SetDamageForce(tr.Normal * 55)
 
@@ -2340,7 +2364,7 @@ function SWEP:GetAdditionalValues()
 	self.AdditionalPosPreLerp[3] = (CLIENT and !self:IsLocal2()) and self:IsZoom() and -0.5 or 0
 
 	if ply.organism and not self:IsPistolHoldType() then
-		local impairment = math.max(1 - hg.GetArmEffectiveness(ply, "larm"), 1 - hg.GetArmEffectiveness(ply, "rarm")) ^ 2
+		local impairment = math.max(ply.organism.larmamputated and 0 or 1 - hg.GetArmEffectiveness(ply, "larm"), 1 - hg.GetArmEffectiveness(ply, "rarm")) ^ 2
 		self.AdditionalPosPreLerp[2] = self.AdditionalPosPreLerp[2] - 12 * impairment * math.Clamp((-ply:EyeAngles()[1] + 75) / 45, 0.5, 1)
 		self.AdditionalPosPreLerp[1] = self.AdditionalPosPreLerp[1] - (ply.organism.rarmamputated and -1 or 6) * impairment
 		self.AdditionalPosPreLerp[3] = self.AdditionalPosPreLerp[3] + (ply.organism.rarmamputated and -6 or 3) * impairment * math.Clamp((-ply:EyeAngles()[1] + 75) / 45, 0.2, 1)
@@ -2490,6 +2514,8 @@ function SWEP:GetAdditionalValues()
 		else
 			walk = walk * 2
 		end
+	else
+		walk = walk * self.AimCalm.walkBob
 	end
 
 	--print(self:IsSprinting())
@@ -3000,7 +3026,7 @@ function SWEP:SetHandPos(noset)
 			lhmat:SetAngles(grip:GetAngles())
 			hg.bone_apply_matrix(ent, lh, lhmat)
 			hg.set_hold(ent, self.hold_type or (self:IsPistolHoldType() and "pistol_hold2" or "ak_hold"))
-		elseif hg.CanUseRightHand(ply) and (not ply.holdingWeapon or ply.holdingWeapon ~= self) then
+		elseif hg.CanGripRightHand(ply) and (not ply.holdingWeapon or ply.holdingWeapon ~= self) then
 			hg.bone_apply_matrix(ent, rh, rhmat)
 			--ent:SetBoneMatrix(rh, rhmat)
 			
@@ -3049,7 +3075,7 @@ function SWEP:SetHandPos(noset)
 		local TPIKBonesLHDict = hg.TPIKBonesLHDict
 		local TPIKBonesRHDict = hg.TPIKBonesRHDict
 		local TPIKBonesRHDictTranslate = hg.TPIKBonesRHDictTranslate
-		local canuseright = hg.CanUseRightHand(ply) and wpn.rhandik
+		local canuseright = hg.CanGripRightHand(ply) and wpn.rhandik
 		local canuseleft = hg.CanUseLeftHand(ply) and wpn.lhandik and not leftGrip
 
 		if hg.DebugTPIK and not canuseleft and wpn.setlhik ~= false then

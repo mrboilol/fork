@@ -36,29 +36,12 @@ local K = {
 	shockMax = 0.85,
 	shockHold = 25,
 	hopeSuccumb = 0.1,
+	hopeShake = 0.7,
 
 	stages = {0.3, 0.55, 0.8},
 	thoughtCooldown = 25,
 }
 hg.organism.DespairConfig = K
-
-local THOUGHTS = {
-	hopelessness = {
-		{"Where is everyone...?", "Why is no one helping me...", "Nobody's coming, are they..."},
-		{"I'm going to die here alone.", "Nobody even knows I'm here...", "Please... someone... anyone..."},
-		{"No one's coming. No one was ever coming.", "I'm dying and there's nobody here.", "My heart... it's slowing down..."},
-	},
-	desolation = {
-		{"I'm losing this...", "This isn't going well...", "I'm so done for.."},
-		{"I'm not getting out of this...", "Why won't it get easier...", "I can't stop shaking..."},
-		{"I'm going to die here. I know it.", "It's over. It's all over.", "There's no point to it..."},
-	},
-	givingUp = {
-		{"What's even the point anymore...", "I can't keep this up...", "I'm so tired of this..."},
-		{"I'm done trying.", "I've got nothing left.", "I can't do this anymore..."},
-		{"I give up.", "There's nothing left in me.", "I'm not getting back up from this..."},
-	},
-}
 
 local FIELDS = {"hopelessness", "desolation", "resignation"}
 
@@ -173,8 +156,9 @@ local function updateThoughts(ply, org, now)
 	if stage == 0 or stage <= (org.despairStage[best] or 0) or now < (org.despairNextThought or 0) then return end
 	org.despairStage[best] = stage
 	org.despairNextThought = now + K.thoughtCooldown
-	local pool = THOUGHTS[(hg.DespairPoolOverride and hg.DespairPoolOverride(best)) or (best == "resignation" and "givingUp" or best)][stage]
-	if hg.organism.EmotionThought then
+	local stages = hg.Thoughts.Pool(ply, "despair", (hg.DespairPoolOverride and hg.DespairPoolOverride(best)) or (best == "resignation" and "givingUp" or best))
+	local pool = istable(stages) and stages[stage]
+	if istable(pool) and #pool > 0 and hg.organism.EmotionThought then
 		hg.organism.EmotionThought(ply, pool[math.random(#pool)], 6, "despair_" .. best)
 	end
 end
@@ -233,7 +217,7 @@ local function updatePlayer(ply, org, counts, twoTeams, now)
 	local h, d, s = org.hopelessness or 0, org.desolation or 0, org.resignation or 0
 	local full = gameplay >= 1
 	org.despairHeart = full and Clamp(h + s * K.resignationHeart, 0, 1) or 0
-	org.despairShake = max(d, s * 0.5) * gameplay
+	org.despairShake = max(d, h * K.hopeShake, s * 0.5) * gameplay
 	org.despairSuccumb = (s * K.resignationSuccumb + h * K.hopeSuccumb) * gameplay
 	org.despairAdrenalineMul = max(1 - (d * K.desolationAdrenaline + s * K.resignationAdrenaline) * gameplay, K.adrenalineFloor)
 

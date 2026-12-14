@@ -106,12 +106,10 @@ local K = {
 	durationSeverity = 5,
 	powerBase = 0.55,
 	powerSeverity = 0.45,
-	fallBase = 0.28,
-	fallSeverity = 0.55,
-	fallSprint = 0.25,
-	fallDelayMin = 0.5,
-	fallDelayMax = 1.6,
-	wobblePower = 0.45,
+	fallDelayMin = 0.15,
+	fallDelayMax = 0.45,
+	perfusionStart = 0.6,
+	perfusionFull = 0.25,
 	thoughtCooldown = 14,
 	fallGapMax = 45,
 	fallGapMin = 22,
@@ -126,7 +124,11 @@ local THOUGHTS = {
 
 local function severity(org)
 	local blood = org.blood or 5000
-	return Clamp((K.startBlood - blood) / (K.startBlood - K.fullBlood), 0, 1)
+	local bloodSeverity = Clamp((K.startBlood - blood) / (K.startBlood - K.fullBlood), 0, 1)
+	local perfusion = tonumber(org.perfusion) or 1
+	local perfusionSeverity = Clamp((K.perfusionStart - perfusion) / (K.perfusionStart - K.perfusionFull), 0, 1)
+
+	return math.max(bloodSeverity, perfusionSeverity)
 end
 
 local function canEpisode(ply, org)
@@ -141,19 +143,12 @@ local function startEpisode(ply, org, sev, sprinting, now)
 	ply:SetNWFloat("HGWeakEnd", now + K.durationBase + K.durationSeverity * sev)
 	ply:SetNWFloat("HGWeakPower", power)
 
-	local brace = hg.organism.AdrenalineBrace and hg.organism.AdrenalineBrace(org) or 0
-	local fallChance = (K.fallBase + K.fallSeverity * sev + (sprinting and K.fallSprint or 0)) * (1 - brace)
-	if now >= (org.bloodWeakNextFall or 0) and math.random() < fallChance then
-		org.bloodWeakNextFall = now + Lerp(sev, K.fallGapMax, K.fallGapMin)
-		local delay = Lerp(math.random(), K.fallDelayMin, K.fallDelayMax)
-		if not (hg.StartStagger and hg.StartStagger(ply, nil, power, delay)) then
-			timer.Simple(delay, function()
-				if IsValid(ply) and ply:Alive() and not IsValid(ply.FakeRagdoll) then hg.Fake(ply) end
-			end)
-		end
-	elseif hg.StartStagger then
-		hg.StartStagger(ply, nil, K.wobblePower * power)
-	end
+	org.bloodWeakNextFall = now + Lerp(sev, K.fallGapMax, K.fallGapMin)
+	timer.Simple(Lerp(math.random(), K.fallDelayMin, K.fallDelayMax), function()
+		if not IsValid(ply) or not ply:Alive() or IsValid(ply.FakeRagdoll) then return end
+		if hg.ChatLog and hg.ChatLog.FallCause then hg.ChatLog.FallCause(ply, "weak") end
+		if not (hg.TripForward and hg.TripForward(ply)) and not IsValid(ply.FakeRagdoll) then hg.Fake(ply) end
+	end)
 
 	if now >= (org.bloodWeakNextThought or 0) and hg.organism.EmotionThought then
 		org.bloodWeakNextThought = now + K.thoughtCooldown
@@ -183,7 +178,7 @@ timer.Create("HG_BloodLossWeak", K.interval, 0, function()
 			continue
 		end
 
-		if now < (org.bloodWeakNext or 0) or ply:GetNWFloat("HGWeakEnd", 0) > now then continue end
+		if now < (org.bloodWeakNext or 0) or now < (org.bloodWeakNextFall or 0) or ply:GetNWFloat("HGWeakEnd", 0) > now then continue end
 
 		local sev = severity(org)
 		if sev <= 0 or not canEpisode(ply, org) then continue end

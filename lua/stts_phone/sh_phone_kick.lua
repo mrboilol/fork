@@ -616,9 +616,9 @@ if SERVER then
 		avel = Vector(Clamp(avel.x, -3000, 3000), Clamp(avel.y, -3000, 3000), Clamp(avel.z, -3000, 3000))
 		wep:SetNW2Bool("Kick", false)
 		wep.STTS_KickDrop = {pos, ang, vel, avel}
-		local hands = ply:GetWeapon("weapon_hands_sh")
+		local hands = hg.GetHandsWeapon and hg.GetHandsWeapon(ply) or ply:GetWeapon("weapon_hands_sh")
 		if IsValid(hands) then
-			ply:SelectWeapon("weapon_hands_sh")
+			ply:SelectWeapon(hands:GetClass())
 			ply:SetActiveWeapon(hands)
 		end
 		ply:DropWeapon(wep, nil, vel)

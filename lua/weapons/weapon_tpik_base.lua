@@ -556,7 +556,7 @@ function SWEP:SetHandPos(noset)
 
 	local bones = hg.TPIKBonesRH or {}
 
-	if self.rhandik and hg.CanUseRightHand(ply) and (ent == ply or hg.KeyDown(ply,IN_USE) or (ply:GetNetVar("lastFake",0) > CurTime())) then
+	if self.rhandik and hg.CanGripRightHand(ply) and (ent == ply or hg.KeyDown(ply,IN_USE) or (ply:GetNetVar("lastFake",0) > CurTime())) then
 		for _, bone in ipairs(bones) do
 			local wm_boneindex = wm:LookupBone(bone)
 			if !wm_boneindex then continue end
@@ -624,6 +624,11 @@ function SWEP:OnRemove()
     end
 end
 SWEP.Initialzed = false
+local function tpikHolsterDuration(self)
+	local deploy = self.AnimList and self.AnimList.deploy
+	return istable(deploy) and deploy[2] or 0.15
+end
+
 function SWEP:Deploy()
 	local owner = self:GetOwner()
 	if SERVER and self.Initialzed and IsValid(owner) and not owner.noSound then owner:EmitSound(self.DeploySnd,65) end
@@ -631,17 +636,14 @@ function SWEP:Deploy()
     self:PlayAnim("deploy")
     self:SetHold(self.HoldType)
 
-	local drawEnd = CurTime() + self:GetHolsterDuration()
+	local drawEnd = CurTime() + tpikHolsterDuration(self)
 	self:SetNextPrimaryFire(drawEnd)
 	self:SetNextSecondaryFire(drawEnd)
 
 	return true
 end
 
-function SWEP:GetHolsterDuration()
-	local deploy = self.AnimList and self.AnimList.deploy
-	return istable(deploy) and deploy[2] or 0.15
-end
+SWEP.GetHolsterDuration = tpikHolsterDuration
 
 function SWEP:OnHolsterBegin(total, fraction)
 	local remaining = total * fraction

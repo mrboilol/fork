@@ -87,12 +87,19 @@ function SimpleHealth.GetDyingAudioTarget(org)
 	return Lerp(severity, config.minVolume, 1)
 end
 
-local hg_vignette_scale = GetConVar("hg_vignette_scale")
+function SimpleHealth.GetOtrubAudioBlend()
+	local state = SimpleHealth.GetLocalState()
+	if not state then return 0 end
 
-local function vignetteScale()
-	hg_vignette_scale = hg_vignette_scale or GetConVar("hg_vignette_scale")
+	local config = CONFIG.dyingAudio
 
-	return hg_vignette_scale and hg_vignette_scale:GetFloat() or 1
+	return dyingRamp(SimpleHealth.GetHealth(state), config.otrubHealthStart, config.otrubHealthFull)
+end
+
+function SimpleHealth.IsCountdownActive()
+	local state = SimpleHealth.GetLocalState()
+
+	return state ~= nil and state.countdownEnd > CurTime()
 end
 
 function hg.DrawEdgeVignette(r, g, b, alpha, depth)
@@ -120,7 +127,8 @@ local function updateDamageTints(state)
 	local traumaTarget = 0
 	if state then
 		local range = math.max(effects.traumaVignetteFull - effects.traumaVignetteStart, 1)
-		local trauma = (state.brute or 0) + (state.burn or 0)
+		local toxin = state.toxin or 0
+		local trauma = math.max((state.brute or 0) + (state.burn or 0), toxin)
 		traumaTarget = math.Clamp((trauma - effects.traumaVignetteStart) / range, 0, 1) ^ effects.traumaVignetteExponent * effects.traumaVignetteStrength
 	end
 
@@ -182,20 +190,14 @@ hook.Add("Post Post Pre Post Processing", "hg/simplehealth/screen-effects", func
 	updateDamageTints(org and state or nil)
 end)
 
-local HEALTH_VIGNETTE_COLOR = {170, 0, 0}
-local HEALTH_VIGNETTE_ALPHA = 235
-local HEALTH_VIGNETTE_DEPTH = 0.3
+function SimpleHealth.GetCornerO2Strength()
+	if not IsValid(lply) or not lply:Alive() or not SimpleHealth.GetLocalState() then return 0 end
 
-hook.Add("HUDPaint", "hg/simplehealth/vignette", function()
-	if not IsValid(lply) or not lply:Alive() or not SimpleHealth.GetLocalState() then return end
+	local strength = math.max(traumaLerp, softCritLerp * CONFIG.effects.softCritStrength)
+	if strength <= EFFECT_MIN then return 0 end
 
-	local effects = CONFIG.effects
-	local strength = math.max(traumaLerp, softCritLerp * effects.softCritStrength) * vignetteScale()
-	if strength <= EFFECT_MIN then return end
-
-	local amount = math.Clamp(strength, 0, 1)
-	hg.DrawEdgeVignette(HEALTH_VIGNETTE_COLOR[1], HEALTH_VIGNETTE_COLOR[2], HEALTH_VIGNETTE_COLOR[3], HEALTH_VIGNETTE_ALPHA * amount, HEALTH_VIGNETTE_DEPTH * (0.4 + 0.6 * amount))
-end)
+	return math.Clamp(strength, 0, 1)
+end
 
 local faceMaterials = {}
 local CLARK_FACE_PATH = "clark/face_%s.png"

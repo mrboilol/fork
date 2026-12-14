@@ -44,7 +44,15 @@ if SERVER then
 			trusted = ent:GetHitBoxBone(hitBox, ent:GetHitboxSet() or 0)
 		end
 
-		local boneName = hg.organism and hg.organism.GetWoundAnchor and select(3, hg.organism.GetWoundAnchor(ent, hitPos, ang, trusted))
+		local boneName
+		local trustedMatrix = trusted and trusted >= 0 and ent:GetBoneMatrix(trusted)
+		if trustedMatrix and hg.organism and hg.organism.ClampWoundOffset then
+			local offset, rotation = WorldToLocal(hitPos, ang, trustedMatrix:GetTranslation(), trustedMatrix:GetAngles())
+			local _, _, distance = hg.organism.ClampWoundOffset(ent, trusted, offset, rotation:Forward())
+			if distance and distance <= 400 then boneName = ent:GetBoneName(trusted) end
+		end
+
+		boneName = boneName or hg.organism and hg.organism.GetWoundAnchor and select(3, hg.organism.GetWoundAnchor(ent, hitPos, ang, trusted))
 		local bone = boneName and ent:LookupBone(boneName) or trusted
 		if not bone or bone < 0 then return ent:TranslatePhysBoneToBone(physBone or 0), physBone end
 

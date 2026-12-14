@@ -1,8 +1,5 @@
 if CLIENT then return end
 
--- Public semantics: 0 uses the original models with progressive minigames;
--- 1 uses Judge-style animation-only medical items where those variants exist.
-local hg_healanims = GetConVar("hg_healanims") or CreateConVar("hg_healanims", "0", FCVAR_ARCHIVE + FCVAR_REPLICATED, "keep this at 0 or ill chop your head off", 0, 1)
 local HEAL_ANIMATION_RETURN_TIME = 0.35
 
 local MEDICAL_WEAPON_CLASSES = {
@@ -31,16 +28,11 @@ local MEDICAL_WEAPON_CLASSES = {
     "weapon_tranexamic_acid",
     "weapon_streptokinase",
     "weapon_betablock",
-    "weapon_autoresuscitator",
     "weapon_horse_tranq",
     "weapon_midazolam",
     "weapon_fury13",
     "weapon_fury16"
 }
-
-local function GetMedicalAnimationType()
-    return 1 - math.Clamp(hg_healanims:GetInt(), 0, 1)
-end
 
 local function SetHealAnimationTarget(wep, target)
     if not IsValid(wep) or not wep.SetHolding then return end
@@ -133,10 +125,6 @@ local function GetMinigameType(wep)
     end
 
     if class == "weapon_painkillers" or class == "weapon_zerlkers" or class == "weapon_thiamine" or class == "weapon_betablock" then
-        return "syringe"
-    end
-
-    if class == "weapon_autoresuscitator" then
         return "syringe"
     end
 
@@ -264,22 +252,15 @@ local function StartMinigame(wep, owner, minigameType, target)
     return started
 end
 
-local JUDGE_REPLACEMENTS = {
-    weapon_painkillers = "weapon_painkillers_tpik",
-    weapon_thiamine = "weapon_thiamine_tpik",
-    weapon_betablock = "weapon_betablock_tpik"
+local ORIGINAL_REPLACEMENTS = {
+    weapon_painkillers_tpik = "weapon_painkillers",
+    weapon_thiamine_tpik = "weapon_thiamine",
+    weapon_betablock_tpik = "weapon_betablock"
 }
-local ORIGINAL_REPLACEMENTS = {}
-for original, judge in pairs(JUDGE_REPLACEMENTS) do ORIGINAL_REPLACEMENTS[judge] = original end
-
-local function DesiredMedicalClass(class)
-    if hg_healanims:GetBool() then return JUDGE_REPLACEMENTS[class] end
-    return ORIGINAL_REPLACEMENTS[class]
-end
 
 local function ReplaceMedicalWeapon(ent)
     if not IsValid(ent) or not ent:IsWeapon() then return end
-    local targetClass = DesiredMedicalClass(ent:GetClass())
+    local targetClass = ORIGINAL_REPLACEMENTS[ent:GetClass()]
     if not targetClass or not weapons.GetStored(targetClass) then return end
 
     local owner = ent:GetOwner()
@@ -322,19 +303,9 @@ local function ReplaceMedicalWeapon(ent)
     ent:Remove()
 end
 
-local function ConvertExistingMedicalWeapons()
-    for _, ent in ipairs(ents.GetAll()) do
-        if IsValid(ent) and ent:IsWeapon() then ReplaceMedicalWeapon(ent) end
-    end
-end
-
 hook.Add("OnEntityCreated", "zcity_delta_healanims_replace_items", function(ent)
     timer.Simple(0, function() if IsValid(ent) then ReplaceMedicalWeapon(ent) end end)
 end)
-
-cvars.AddChangeCallback("hg_healanims", function()
-    timer.Simple(0, ConvertExistingMedicalWeapons)
-end, "zcity_delta_healanims_replace_existing")
 
 local function ResolveOriginalAttack(stored, key)
     local current = stored
@@ -383,7 +354,7 @@ local function PatchWeapon(class)
             self:SetNextPrimaryFire(CurTime() + 0.5)
             return
         end
-        if not opensMedkit and IsValid(owner) and minigameType and GetMedicalAnimationType() == 1 then
+        if not opensMedkit and IsValid(owner) and minigameType then
             if StartMinigame(self, owner, minigameType, owner) then
                 self:SetNextPrimaryFire(CurTime() + (minigameType == "bandage" and 0.25 or 1))
             end
@@ -403,7 +374,7 @@ local function PatchWeapon(class)
             self:SetNextSecondaryFire(CurTime() + 0.5)
             return
         end
-        if IsValid(owner) and minigameType and GetMedicalAnimationType() == 1 then
+        if IsValid(owner) and minigameType then
             local target = ResolveSecondaryTarget(owner)
             if IsValid(target) then
                 if StartMinigame(self, owner, minigameType, target) then
@@ -441,18 +412,13 @@ hook.Add("OnReloaded", "zcity_delta_patch_med_weps_reload", SchedulePatchRetries
 hook.Add("Think", "zcity_delta_medical_healanim_progress", function()
     for _, owner in player.Iterator() do
         local wep = owner.HGMedicalMinigameWeapon
-        if GetMedicalAnimationType() ~= 1 and wep ~= nil then
-            StopHealAnimation(owner)
-            wep = nil
-        end
         if IsValid(wep) and wep.HGMedicalMinigameActive and owner:GetActiveWeapon() == wep then
             local minigameType = GetMinigameType(wep)
-            local animtype = GetMedicalAnimationType()
             if minigameType == "bandage" or minigameType == "tourniquet" then
-                SetHealAnimationTarget(wep, animtype == 1 and (wep.HGMedicalMinigameProgress or 0) * 100 or 0)
+                SetHealAnimationTarget(wep, (wep.HGMedicalMinigameProgress or 0) * 100)
             elseif minigameType == "syringe" then
                 local progress = GetSyringeAnimationProgress(wep, wep.HGMedicalMinigameProgress or 0)
-                SetHealAnimationTarget(wep, animtype == 1 and progress * 100 or 0)
+                SetHealAnimationTarget(wep, progress * 100)
             end
 
             -- Weapon Think functions normally lower Holding whenever attack
@@ -473,7 +439,7 @@ hook.Add("Think", "zcity_delta_medical_healanim_progress", function()
         local active = owner:GetActiveWeapon()
         if IsValid(active) and active:GetClass() == "weapon_defibrilator_homigrad" and active.SetHolding then
             local inUse = owner:KeyDown(IN_ATTACK) or owner:KeyDown(IN_ATTACK2)
-            active:SetHolding((not hg_healanims:GetBool()) and inUse and 100 or 0)
+            active:SetHolding(inUse and 100 or 0)
         end
     end
 end)

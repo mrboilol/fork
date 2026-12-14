@@ -69,62 +69,6 @@ local EMO = {
 
 local HANDS = {weapon_hg_coolhands = true, weapon_hands_sh = true}
 
-local PHRASES = {
-	buddyDeath = {"Holy shit.. they just died...", "THEY JUST FUCKING DIED IN FRONT OF ME", "IM NEXT, IM NEXT!"},
-	buddyDown = {"No, no, no, get up!", "They're down.. holy crap..", "Oh fuck- he just dropped down.."},
-	friendlyFire = {"DID I JUST HIT MY OWN TEAMMATE?", "I JUST HIT MY OWN TEAM", "WHY DID I DO THAT"},
-	friendlyKill = {"WHAT DID I JUST DO", "THEY WERE ON MY SIDE", "WHAT THE FUCK IS WRONG WITH ME"},
-	regretKill = {"They didn't have to die...", "That wasn't supposed to happen...", "I killed an innocent person..."},
-	calmDown = {
-		solo = {"That's it.. I won.", "Oh.. its over.", "Hey.. I got him."},
-		ganged = {"Nice.. one down.", "Shit.. there's still more?", "Thats one out of many."},
-		group = {"I KNEW WE COULD DO IT!", "I GOT ONE!", "YEAH! ONE DOWN!"},
-		fist = {"THAT'S WHAT YOU GET!", "YEAH! HOW'D YOU LIKE THAT?"},
-	},
-	hope = {
-		solo = {"Fuck- I think I finally got him down..", "I got one.."},
-		ganged = {"One less on me... I can do this!", "I know I can keep going I just know it..", "I might actually win this..."},
-		group = {"WE MIGHT WIN!", "YEAH, HOW'D YOU LIKE THAT?"},
-		fist = {"THAT'S WHAT YOU GET!", "I KNEW I HAD IT IN ME!"},
-	},
-	relief = {
-		solo = {"It's over... I'm still alive.", "I'm okay.. Im okay...", "Im fucking shaking after that..."},
-		ganged = {"All of them... holy shit, I'm alive...", "I actually made it... I don't believe it..."},
-		group = {"We did it... we actually did it.", "That's all of them. We're okay.", "It's over. We made it."},
-		fist = {"They're out.. I did it..", "I did that.. With my fists..."},
-	},
-	chance = {
-		solo = {"They're in pain.. I need to keep going.", "They're slowing down, I cant stop now."},
-		ganged = {"That one's hurt bad... I might get out of this..", "I got one, I must keep going."},
-		group = {"They're breaking! We've got this!", "They're hurt! We might win!"},
-		fist = {"I need to keep going, They're going down!", "I felt something of them break."},
-	},
-	disarm = {
-		solo = {"I got their gun- I got it!", "Oh shit- Their gun is gone!"},
-		ganged = {"One of them dropped it!"},
-		group = {"They dropped their gun..?", "They're unarmed!"},
-		fist = {"I gotta hit them before they pick it up!"},
-	},
-	doomed = {
-		solo = {"They're going to kill me, They're actually going to fucking kill me..", "I'm fucking hurt.. I dont know if I can keep going.."},
-		ganged = {"Jesus chrsist im going to die to them..", "There's too much of them..!"},
-		group = {"Someone help me please...", "Please someone just cover me..."},
-		fist = {"One more hit and I'm done...", "They're gonna beat me to fucking death..."},
-	},
-	botch = {
-		solo = {"WHY AM I MISSING", "I CAN'T FUCKING HIT THEM"},
-		ganged = {"HOW HAVE I NOT HIT ANYTHING", "I CAN'T HIT ANY OF THEM!"},
-		group = {"I'm not hitting shit..", "Fuck, im useless.."},
-		fist = {"I can't land anything...", "I can't hit a damn thing!"},
-	},
-	hopeless = {
-		solo = {"I'm going to die to this fucking guy.", "I'm going to die arent I?"},
-		ganged = {"I'm not getting out of this.", "This is it."},
-		group = {"We're losing...", "We're fucked... we're so fucked..."},
-		fist = {"I can't fight back... they're going to kill me with their bare hands...", "I can't even lift my arms anymore..."},
-	},
-}
-
 local function resolveFighter(ent)
 	if not IsValid(ent) then return end
 	if ent:IsPlayer() or ent:IsNPC() then return ent end
@@ -242,8 +186,11 @@ function hg.organism.GetAdrenalineGainMul(org)
 	return mul * numb
 end
 
-local function emotionThought(ply, set, id, context)
+local function emotionThought(ply, setId, id, context)
+	local set = hg.Thoughts.Pool(ply, "witness", setId)
+	if not istable(set) then return end
 	local list = set[1] and set or set[context] or set.solo
+	if not istable(list) or #list == 0 then return end
 	local text = list[math.random(#list)]
 	if hg.organism.EmotionThought then
 		hg.organism.EmotionThought(ply, text, 5, id)
@@ -274,7 +221,7 @@ local function applyRelief(watcher, org, context)
 	org._adrenalineHoldUntil = 0
 	org._adrenalineReliefUntil = CurTime() + RELIEF_DURATION
 	org.panicattackadd = (org.panicattackadd or 0) * RELIEF_PANIC_KEEP
-	emotionThought(watcher, PHRASES.relief, "witness_relief", context)
+	emotionThought(watcher, "relief", "witness_relief", context)
 	return true
 end
 
@@ -367,7 +314,7 @@ local function onFriendlyFire(attacker)
 	if (attacker.hgFriendlyFireNext or 0) > now then return end
 	attacker.hgFriendlyFireNext = now + EMO.friendlyFireCooldown
 	addDepression(org, EMO.friendlyFireDepression, "guilt")
-	emotionThought(attacker, PHRASES.friendlyFire, "emotion_friendly_fire")
+	emotionThought(attacker, "friendlyFire", "emotion_friendly_fire")
 end
 
 local function hurtLevel(org)
@@ -444,15 +391,15 @@ local function updateLosing(ply, org, now)
 	if hurt >= EMO.doomedHurt and losing >= EMO.losingStart and not org.hgDoomedSaid then
 		org.hgDoomedSaid = true
 		addDepression(org, EMO.doomedDepression, "fight")
-		emotionThought(ply, PHRASES.doomed, "emotion_doomed", context)
+		emotionThought(ply, "doomed", "emotion_doomed", context)
 	elseif (org.hgMissTries or 0) >= EMO.botchTries and (ply.hgLastAttackTry or 0) > now - EMO.botchTryWindow and not org.hgBotchSaid then
 		org.hgBotchSaid = true
 		addDepression(org, EMO.botchDepression, "fight")
-		emotionThought(ply, PHRASES.botch, "emotion_botch", context)
+		emotionThought(ply, "botch", "emotion_botch", context)
 	elseif (org.hgLosing or 0) >= EMO.hopelessTime and (org.panicattackActive or (org.depression or 0) >= 0.25) and not org.hgHopelessSaid then
 		org.hgHopelessSaid = true
 		addDepression(org, EMO.hopelessDepression, "fight")
-		emotionThought(ply, PHRASES.hopeless, "emotion_hopeless", context)
+		emotionThought(ply, "hopeless", "emotion_hopeless", context)
 	end
 end
 
@@ -470,13 +417,13 @@ local function reactAsFighter(watcher, org, victim, isDeath, victimPos, victimEn
 	local stressed = isStressed(org)
 	if #gangedBy > 0 or #collectRecent(watcher.hgFightTargets, victim) > 0 then
 		addHappiness(org, EMO.hopeHappiness * (isDeath and 1 or 0.8))
-		emotionThought(watcher, stressed and PHRASES.hope or PHRASES.calmDown, "witness_hope", context)
+		emotionThought(watcher, stressed and "hope" or "calmDown", "witness_hope", context)
 		return
 	end
 
 	addHappiness(org, EMO.reliefHappiness * (isDeath and 1 or 0.8))
 	if (stressed or wasFighting(watcher.hgFightAttackers, victim)) and not applyRelief(watcher, org, context) then
-		emotionThought(watcher, PHRASES.calmDown, "witness_hope", context)
+		emotionThought(watcher, "calmDown", "witness_hope", context)
 	end
 end
 
@@ -518,7 +465,7 @@ local function checkChance(attacker, victim, painBefore, brokenBefore)
 	if not org or org.alive == false or org.otrub then return end
 	local pain = totalPain(org)
 	if countBroken(org) > brokenBefore or pain - painBefore >= EMO.chancePainJump or (painBefore < EMO.chancePainHigh and pain >= EMO.chancePainHigh) then
-		onChance(attacker, victim, PHRASES.chance, "emotion_chance")
+		onChance(attacker, victim, "chance", "emotion_chance")
 	end
 end
 
@@ -588,7 +535,7 @@ local function onVictimDown(victim, killer, isDeath)
 			witnessed[watcher] = true
 			if isDeath then
 				addDepression(org, guiltAmount, "guilt")
-				emotionThought(watcher, friendlyKill and PHRASES.friendlyKill or PHRASES.regretKill, "emotion_friendly_kill")
+				emotionThought(watcher, friendlyKill and "friendlyKill" or "regretKill", "emotion_friendly_kill")
 			end
 			continue
 		end
@@ -609,7 +556,7 @@ local function onVictimDown(victim, killer, isDeath)
 		if isBuddy(watcher, victim, twoTeams) then
 			addSurge(org, (isDeath and SURGE_BUDDY_DEATH or SURGE_BUDDY_OTRUB) * hg.organism.GetAdrenalineGainMul(org))
 			applyStress(watcher, org, stress, killer, BUDDY_MUL, true)
-			emotionThought(watcher, isDeath and PHRASES.buddyDeath or PHRASES.buddyDown, "witness_buddy")
+			emotionThought(watcher, isDeath and "buddyDeath" or "buddyDown", "witness_buddy")
 		else
 			applyStress(watcher, org, stress, killer, 1)
 			if isDeath and hg.organism.PsycheWitnessDeath and not isEnemySide(watcher, victim, twoTeams) then hg.organism.PsycheWitnessDeath(watcher, org, victimPos) end
@@ -704,7 +651,7 @@ hook.Add("PlayerDroppedWeapon", "WitnessStressDisarm", function(ply, wep)
 	if (ply.hgLastEnemyHitTime or 0) < CurTime() - EMO.disarmWindow then return end
 	local attacker = ply.hgLastEnemyHit
 	if attacker == ply then return end
-	onChance(attacker, ply, PHRASES.disarm, "emotion_disarm")
+	onChance(attacker, ply, "disarm", "emotion_disarm")
 end)
 
 hook.Add("KeyPress", "WitnessStressFightBack", function(ply, key)

@@ -29,9 +29,6 @@ local VOMIT_PULSE_SPIKE = 15.0
 local VOMIT_DEHYDRATION = 0.4
 local DRY_HEAVE_NAUSEA = 1.8
 local DRY_HEAVE_CHANCE = 0.25
-local LUCID_INTERVAL_CHANCE = 0.15
-local LUCID_INTERVAL_MIN = 30.0
-local LUCID_INTERVAL_MAX = 120.0
 local SYMPTOM_WAVE_FREQ = 0.08
 local SYMPTOM_WAVE_AMP = 0.25
 local HEADACHE_BASE = 0.3
@@ -54,139 +51,28 @@ local function getConcussionDecay(concussion)
     return DECAY_BASE + DECAY_SEVERE_BONUS * severityRatio + overflow * DECAY_OVERFLOW_PER_POINT
 end
 
-local concussion_phrases = {
-    "My head is ringing...",
-    "Everything is spinning...",
-    "I can't focus...",
-    "I feel sick...",
-    "What happened...?",
-    "Everything is so loud...",
-    "My ears are ringing...",
-    "I can't think straight...",
-    "The world is tilting...",
-    "I'm so dizzy...",
-    "My head hurts so much...",
-    "Something's wrong with me...",
-    "I can't hear properly...",
-    "Everything's a blur...",
-    "My skull is pounding...",
-    "I feel like I'm gonna throw up...",
-    "Where am I...?",
-    "I can't keep my balance...",
-    "My vision is shaking...",
-    "It feels like my brain's rattling...",
-    "I'm seeing double...",
-    "The noise is killing me...",
-    "I can't stand the light...",
-    "My head's about to explode...",
-    "Everything's muffled..."
-}
-local concussion_phrases_severe = {
-    "I think I'm going to pass out...",
-    "I can't see properly...",
-    "Everything is blurred...",
-    "I'm going to be sick...",
-    "Make it stop...",
-    "My head's splitting open...",
-    "I'm falling...",
-    "Everything's going black...",
-    "Please... somebody help...",
-    "It hurts... it hurts so much...",
-    "I'm losing consciousness...",
-    "The ground won't stop moving...",
-    "I can't tell up from down...",
-    "My eyes won't focus...",
-    "Everything's spinning too fast...",
-    "Get this noise out of my head..."
-}
-local concussion_phrases_vomit = {
-    "I'm gonna be sick...",
-    "Bleargh... I can't stop throwing up...",
-    "My stomach's turning inside out...",
-    "I think I'm gonna hurl again...",
-    "Everything's making me puke...",
-    "Ugh... my head and my stomach...",
-    "I can't keep anything down...",
-    "The nausea won't stop...",
-    "I'm gonna throw up...",
-    "My gut is killing me...",
-    "Bleargh...",
-    "I feel like puking my guts out...",
-    "I'm gonna be sick all over the floor...",
-    "My stomach's cramping so bad..."
-}
-local concussion_phrases_dryheave = {
-    "Hkk... I can't... nothing's coming out...",
-    "Uugh... dry heaving... my chest hurts...",
-    "I'm trying to puke but... nothing...",
-    "Hkk... hkk... god... my throat...",
-    "Can't even throw up properly..."
-}
-local concussion_phrases_cognitive = {
-    "What was I doing...?",
-    "I can't remember...",
-    "My thoughts are so slow...",
-    "Why is it so hard to think...?",
-    "I keep losing my train of thought...",
-    "What happened just now...?",
-    "I can't concentrate...",
-    "My mind feels foggy...",
-    "I'm so confused...",
-    "I can't process anything..."
-}
-local concussion_phrases_photophobia = {
-    "The light... it hurts my eyes...",
-    "Everything's too bright...",
-    "I can't stand the light...",
-    "My eyes are burning...",
-    "Please... turn off the lights..."
-}
-local concussion_phrases_phonophobia = {
-    "Everything's too loud...",
-    "The noise is unbearable...",
-    "My ears... stop the noise...",
-    "I can't stand any more sound...",
-    "Even breathing sounds too loud..."
-}
-local concussion_phrases_headache = {
-    "My head is pounding...",
-    "The pain in my skull...",
-    "It feels like my head's splitting...",
-    "My temples are throbbing...",
-    "The headache won't stop...",
-    "Every heartbeat makes my head hurt more..."
-}
-local concussion_phrases_fatigue = {
-    "I'm so tired...",
-    "I just want to sleep...",
-    "Can barely keep my eyes open...",
-    "So exhausted...",
-    "I need to rest... I can't go on..."
-}
-
--- Concussion used to give every symptom family its own timer.  A single hit
--- could consequently produce several unrelated thoughts at once.  Keep one
--- shared cadence and describe the symptom that is actually most prominent.
 local function selectConcussionPhrase(org, effectiveConcussion)
     local choices
 
     if (org.nausea or 0) >= 1.25 then
-        choices = concussion_phrases_vomit
+        choices = "concussion_vomit"
     elseif effectiveConcussion >= 3.2 or (org.consciousness or 1) <= 0.45 then
-        choices = concussion_phrases_severe
+        choices = "concussion_severe"
     elseif (org.concussion_headache or 0) >= 0.75 then
-        choices = concussion_phrases_headache
+        choices = "concussion_headache"
     elseif effectiveConcussion >= PHOTOPHOBIA_THRESHOLD and math.random() < 0.4 then
-        choices = math.random() < 0.5 and concussion_phrases_photophobia or concussion_phrases_phonophobia
+        choices = math.random() < 0.5 and "concussion_photophobia" or "concussion_phonophobia"
     elseif (org.concussion_fatigue or 0) >= 0.5 and math.random() < 0.35 then
-        choices = concussion_phrases_fatigue
+        choices = "concussion_fatigue"
     elseif effectiveConcussion >= COGNITIVE_THRESHOLD and math.random() < 0.3 then
-        choices = concussion_phrases_cognitive
+        choices = "concussion_cognitive"
     elseif effectiveConcussion >= 0.8 then
-        choices = concussion_phrases
+        choices = "concussion"
     end
 
     if not choices then return end
+    choices = hg.Thoughts.Pool(org.owner, choices)
+    if not istable(choices) or #choices == 0 then return end
 
     local index = math.random(#choices)
     if #choices > 1 and choices[index] == org.lastConcussionPhrase then
@@ -202,7 +88,6 @@ module[1] = function(org)
     org.concussion_peak = 0
     org.concussion_impacts = 0
     org.concussion_lastImpact = 0
-    org.concussion_lucid_end = 0
     org.concussion_symptom_wave_timer = 0
     org.nausea = 0
     org.nausea_target = 0
@@ -242,7 +127,6 @@ module[2] = function(ply, org, timeValue)
     if not org.concussion then org.concussion = 0 end
     if not org.concussion_onset then org.concussion_onset = 0 end
     if not org.concussion_peak then org.concussion_peak = 0 end
-    if not org.concussion_lucid_end then org.concussion_lucid_end = 0 end
     if not org.concussion_symptom_wave_timer then org.concussion_symptom_wave_timer = 0 end
     if not org.nausea then org.nausea = 0 end
     if not org.nausea_target then org.nausea_target = 0 end
@@ -272,14 +156,6 @@ module[2] = function(ply, org, timeValue)
     local hasTinnitus = org.concussion_tinnitus > 0.01
 
     if not hasConcussion and not hasNausea and not hasPost and not hasHeadache and not hasFatigue then return end
-
-    if org.concussion_lucid_end > now then
-        if org.concussion > 0 then
-            org.concussion = math.max(org.concussion - timeValue * getConcussionDecay(org.concussion), 0)
-        end
-        recoverTinnitus(org, timeValue)
-        return
-    end
 
     if org.concussion_onset > 0 then
         local onsetTransfer = math.min(org.concussion_onset, timeValue * ONSET_SPEED * (1 + org.concussion_peak * 0.15))
@@ -339,7 +215,7 @@ module[2] = function(ply, org, timeValue)
         if org.concussion_impacts > 1 then fatigueTarget = fatigueTarget * (1 + org.concussion_impacts * 0.15) end
         org.concussion_fatigue = math.Approach(org.concussion_fatigue or 0, fatigueTarget, timeValue * 0.03)
         if org.concussion_fatigue > 0.3 and org.stamina then
-            org.stamina.subadd = (org.stamina.subadd or 0) + org.concussion_fatigue * timeValue * 2
+            org.stamina_damage = (org.stamina_damage or 0) + org.concussion_fatigue * timeValue * 2
         end
 
         if org.concussion > LOC_THRESHOLD and org.alive and not org.otrub then
@@ -399,7 +275,9 @@ module[2] = function(ply, org, timeValue)
                 net.Start("headtrauma_concussion_update")
                     net.WriteFloat(org.concussion_effects.severity)
                     net.WriteFloat(org.concussion)
+                    net.WriteFloat(org.concussion_effects.freshImpact or 0)
                 net.Send(ply)
+                org.concussion_effects.freshImpact = nil
                 org.concussion_effects.last_impact = now
             end
         end
@@ -464,7 +342,7 @@ module[2] = function(ply, org, timeValue)
             org.nausea = math.max(org.nausea - VOMIT_RELIEF, 0)
 
             if org.stamina then
-                org.stamina.subadd = (org.stamina.subadd or 0) + VOMIT_STAMINA_DRAIN
+                org.stamina_damage = (org.stamina_damage or 0) + VOMIT_STAMINA_DRAIN
             end
             org.pulse = math.min((org.pulse or 70) + VOMIT_PULSE_SPIKE, 180)
             if org.satiety then
@@ -485,10 +363,10 @@ module[2] = function(ply, org, timeValue)
     if org.nausea > DRY_HEAVE_NAUSEA and not org.otrub and (org.nextDryHeave or 0) < now then
         if math.random() < DRY_HEAVE_CHANCE then
             if org.isPly and IsValid(ply) and ply:IsPlayer() then
-                ply:Notify(concussion_phrases_dryheave[math.random(#concussion_phrases_dryheave)], 4, "concussion_dryheave", 0)
+                ply:Notify(hg.Thoughts.Pick(ply, "concussion_dryheave") or "", 4, "concussion_dryheave", 0)
             end
             if org.stamina then
-                org.stamina.subadd = (org.stamina.subadd or 0) + VOMIT_STAMINA_DRAIN * 0.4
+                org.stamina_damage = (org.stamina_damage or 0) + VOMIT_STAMINA_DRAIN * 0.4
             end
         end
         org.nextDryHeave = now + math.Rand(16.0, 26.0)
@@ -535,7 +413,6 @@ function module.AddConcussion(org, intensity, duration)
     if not org.concussion_peak then org.concussion_peak = 0 end
     if not org.concussion_impacts then org.concussion_impacts = 0 end
     if not org.concussion_lastImpact then org.concussion_lastImpact = 0 end
-    if not org.concussion_lucid_end then org.concussion_lucid_end = 0 end
     if not org.nausea then org.nausea = 0 end
     if not org.nausea_target then org.nausea_target = 0 end
     if not org.nausea_pending then org.nausea_pending = 0 end
@@ -579,20 +456,6 @@ function module.AddConcussion(org, intensity, duration)
         end
     end
 
-    if org.concussion_peak > 1.5 and math.random() < LUCID_INTERVAL_CHANCE then
-        local lucidDuration = math.Rand(LUCID_INTERVAL_MIN, LUCID_INTERVAL_MAX)
-        org.concussion_lucid_end = now + lucidDuration
-        org.concussion_onset = org.concussion_onset + add
-        org.concussion_peak = math.max(org.concussion_peak, org.concussion + org.concussion_onset)
-        if org.isPly and IsValid(org.owner) and org.owner:IsPlayer() then
-            org.owner:Notify("It hurts so much I can see stars...", 6, "concussion_lucid", 0)
-        end
-        if hg.organism.AddHeadTraumaSeizureRisk then
-            hg.organism.AddHeadTraumaSeizureRisk(org, add, intensity)
-        end
-        return
-    end
-
     local onsetPortion = math.min(add * 0.4, add)
     local immediatePortion = add - onsetPortion
 
@@ -601,6 +464,7 @@ function module.AddConcussion(org, intensity, duration)
     org.concussion_peak = math.max(org.concussion_peak, org.concussion + org.concussion_onset)
 
     org.concussion_effects.severity = math.max(org.concussion_effects.severity or 0, add)
+    org.concussion_effects.freshImpact = math.max(org.concussion_effects.freshImpact or 0, add)
     org.concussion_effects.duration = math.max(org.concussion_effects.duration or 0, duration or math.Clamp(intensity * 6, 5, 80))
     org.concussion_tinnitus = math.max(org.concussion_tinnitus or 0, add * 0.25)
     if org.isPly and IsValid(org.owner) and org.owner:IsPlayer() and (org.nextHeadTinnitus or 0) < now
