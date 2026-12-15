@@ -88,7 +88,41 @@ local function polyHalfRing(x, y, outer, inner, startAngle)
 	end
 end
 
+local CORNER_STEPS = 3
+local CORNER_SIGNS = {{1, -1}, {1, 1}, {-1, 1}, {-1, -1}}
+local boxPoly = {}
+for i = 1, (CORNER_STEPS + 1) * 4 do
+	boxPoly[i] = {x = 0, y = 0}
+end
+
+local function polyRoundBox(ax, ay, bx, by, r, extend, corner)
+	local dx, dy = bx - ax, by - ay
+	local length = math_sqrt(dx * dx + dy * dy)
+	local angle = length > 0.001 and math_atan2(dy, dx) or 0
+	local ux, uy = math_cos(angle), math_sin(angle)
+	local px, py = -uy, ux
+	local c = math.min(corner, r)
+	local along = math.max(length * 0.5 + extend - c, 0)
+	local side = r - c
+	local mx, my = (ax + bx) * 0.5, (ay + by) * 0.5
+	local index = 0
+	for k = 1, 4 do
+		local s = CORNER_SIGNS[k]
+		local cx = mx + ux * along * s[1] + px * side * s[2]
+		local cy = my + uy * along * s[1] + py * side * s[2]
+		local start = angle + (k - 2) * math.pi * 0.5
+		for i = 0, CORNER_STEPS do
+			local a = start + i / CORNER_STEPS * math.pi * 0.5
+			index = index + 1
+			local vertex = boxPoly[index]
+			vertex.x, vertex.y = cx + math_cos(a) * c, cy + math_sin(a) * c
+		end
+	end
+	surface.DrawPoly(boxPoly)
+end
+
 return {
+	RoundBox = polyRoundBox,
 	Capsule = polyCapsule,
 	CapsuleRing = polyCapsuleRing,
 	HalfCircle = polyHalfCircle,

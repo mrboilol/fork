@@ -56,6 +56,25 @@ K.HEALTH_STOPS = {
 	{0.5, 255, 225, 40, 255},
 	{1, 215, 25, 25, 255},
 }
+K.FLAT = {
+	HEALTHY = {150, 150, 156},
+	STOPS = {
+		{0, 150, 150, 156},
+		{0.5, 225, 195, 40},
+		{1, 190, 20, 20},
+	},
+	BROKEN = {28, 28, 30},
+	BLEED = {150, 10, 12},
+	BLEED_TINT = 0.6,
+	DEPTH_SHADE = 0.03,
+	SHADE_MIN = 0.7,
+	SHADE_MAX = 1.08,
+	LIMB_EXTEND = -0.06,
+	CORNER = 0.45,
+	PIXEL = 3,
+	REGION = 1.4,
+	RT_SIZE = 512,
+}
 K.COARSE = {
 	YELLOW = 0.5,
 	RED = 0.8,

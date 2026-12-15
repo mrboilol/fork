@@ -13,7 +13,7 @@ local math_exp = math.exp
 local math_Clamp = math.Clamp
 local K = include("homigrad/hud/cl_body_status_data.lua")
 local DRAW = include("homigrad/hud/cl_body_status_draw.lua")
-local polyCapsule, polyCapsuleRing, polyHalfCircle, polyHalfRing, drawLine = DRAW.Capsule, DRAW.CapsuleRing, DRAW.HalfCircle, DRAW.HalfRing, DRAW.Line
+local polyCapsule, polyHalfCircle, polyRoundBox, drawLine = DRAW.Capsule, DRAW.HalfCircle, DRAW.RoundBox, DRAW.Line
 
 
 
@@ -764,42 +764,7 @@ local function updateDisplayState(ply)
 	displayFade = displayFade + (fadeTarget - displayFade) * (1 - math_exp(-dt * fadeRate))
 end
 
-local function healthColor(region, value)
-	if not value and broken[region] and not partial[region] then return 0, 0, 0, 255 end
-	value = math_Clamp(value or severity[region] or 0, 0, 1)
-	for index = 2, #K.HEALTH_STOPS do
-		local high = K.HEALTH_STOPS[index]
-		if value <= high[1] then
-			local low = K.HEALTH_STOPS[index - 1]
-			local t = (value - low[1]) / (high[1] - low[1])
-
-			return low[2] + (high[2] - low[2]) * t, low[3] + (high[3] - low[3]) * t,
-				low[4] + (high[4] - low[4]) * t, low[5] + (high[5] - low[5]) * t
-		end
-	end
-	local last = K.HEALTH_STOPS[#K.HEALTH_STOPS]
-
-	return last[2], last[3], last[4], last[5]
-end
-
-local function ringColor(region)
-	if tourniquet[region] then return K.COLOR.TOURNIQUET_RING[1], K.COLOR.TOURNIQUET_RING[2], K.COLOR.TOURNIQUET_RING[3] end
-
-	local bleed = bleedLevel[region] or 0
-	local r, g, b
-	if bleed > 0 then
-		r, g, b = lerpColor(K.COLOR.RING_BLEEDING_LOW, K.COLOR.RING_BLEEDING, math_Clamp(bleed, 0, 1))
-	else
-		r, g, b = K.COLOR.RING_HEALTHY[1], K.COLOR.RING_HEALTHY[2], K.COLOR.RING_HEALTHY[3]
-	end
-	if not arterial[region] then return r, g, b end
-
-	local mul = 1 - K.CFG.ARTERIAL_PULSE_DEPTH * (0.5 + 0.5 * math_sin(CurTime() * pulseHz * K.CFG.TAU))
-
-	return r * mul, g * mul, b * mul
-end
-
-local function queueShape(fromPoint, toPoint, region, radius, splitRegion, splitToward)
+local function queueShape(fromPoint, toPoint, region, radius, splitRegion, splitToward, limb)
 	if not smoothValid[fromPoint] or not smoothValid[toPoint] or missing[region] then return end
 
 	circleCount = circleCount + 1
@@ -811,7 +776,7 @@ local function queueShape(fromPoint, toPoint, region, radius, splitRegion, split
 	shape.ax, shape.az = smoothY[fromPoint], smoothZ[fromPoint]
 	shape.bx, shape.bz = smoothY[toPoint], smoothZ[toPoint]
 	shape.depth = (smoothX[fromPoint] + smoothX[toPoint]) * 0.5
-	shape.radius, shape.region = radius, region
+	shape.radius, shape.region, shape.limb = radius, region, limb
 	shape.splitRegion = splitToward and smoothValid[splitToward] and not missing[splitRegion] and splitRegion or nil
 	if shape.splitRegion then shape.sx, shape.sz = smoothY[splitToward], smoothZ[splitToward] end
 	circleOrder[circleCount] = circleCount
@@ -819,10 +784,10 @@ end
 
 local function queueLimb(limb)
 	local points, radii, bones = limb.points, limb.radii, limb.bones
-	queueShape(points[1], points[2], limb.upper, limbRadius(bones[1], radii[1]))
+	queueShape(points[1], points[2], limb.upper, limbRadius(bones[1], radii[1]), nil, nil, true)
 	if missing[limb.upper] then return end
 
-	queueShape(points[2], points[3], limb.lower, limbRadius(bones[2], radii[2]))
+	queueShape(points[2], points[3], limb.lower, limbRadius(bones[2], radii[2]), nil, nil, true)
 	if missing[limb.lower] then return end
 
 	local endRadius = limbRadius(bones[3], radii[3], true)
@@ -865,18 +830,15 @@ local function drawStrap(ax, ay, bx, by, r, t, red, green, blue, horizontal)
 	if length > 0.001 and not horizontal then ux, uy = dx / length, dy / length end
 	local cx, cy = ax + dx * t, ay + dy * t
 	local half = math.min(r * K.SHAPE.STRAP_THICKNESS, math.max(length * K.SHAPE.STRAP_MAX_SEGMENT_SHARE, r * 0.5)) * 0.5
-	local px, py = -uy * (r + outlineWidth), ux * (r + outlineWidth)
+	local px, py = -uy * r * 1.1, ux * r * 1.1
 	local fx, fy = ux * half, uy * half
 
 	strapPoly[1].x, strapPoly[1].y = cx - fx - px, cy - fy - py
 	strapPoly[2].x, strapPoly[2].y = cx + fx - px, cy + fy - py
 	strapPoly[3].x, strapPoly[3].y = cx + fx + px, cy + fy + py
 	strapPoly[4].x, strapPoly[4].y = cx - fx + px, cy - fy + py
-	setDrawColor(red, green, blue, K.CFG.FILL_ALPHA)
+	setDrawColor(red, green, blue, 255)
 	surface.DrawPoly(strapPoly)
-	setDrawColor(K.COLOR.OUTLINE[1], K.COLOR.OUTLINE[2], K.COLOR.OUTLINE[3], K.OUTLINE_ALPHA)
-	drawLine(strapPoly[1].x, strapPoly[1].y, strapPoly[4].x, strapPoly[4].y, outlineWidth)
-	drawLine(strapPoly[2].x, strapPoly[2].y, strapPoly[3].x, strapPoly[3].y, outlineWidth)
 end
 
 local function drawSplintBox(ax, ay, bx, by, r, red, green, blue)
@@ -884,7 +846,7 @@ local function drawSplintBox(ax, ay, bx, by, r, red, green, blue)
 	local length = math_sqrt(dx * dx + dy * dy)
 	local ux, uy = 0, 1
 	if length > 0.001 then ux, uy = dx / length, dy / length end
-	local px, py = -uy * (r + outlineWidth), ux * (r + outlineWidth)
+	local px, py = -uy * r * 1.1, ux * r * 1.1
 	local fx, fy = dx * 0.45, dy * 0.45
 	local cx, cy = ax + dx * 0.5, ay + dy * 0.5
 
@@ -892,13 +854,8 @@ local function drawSplintBox(ax, ay, bx, by, r, red, green, blue)
 	strapPoly[2].x, strapPoly[2].y = cx + fx - px, cy + fy - py
 	strapPoly[3].x, strapPoly[3].y = cx + fx + px, cy + fy + py
 	strapPoly[4].x, strapPoly[4].y = cx - fx + px, cy - fy + py
-	setDrawColor(red, green, blue, K.CFG.FILL_ALPHA)
+	setDrawColor(red, green, blue, 255)
 	surface.DrawPoly(strapPoly)
-	setDrawColor(K.COLOR.OUTLINE[1], K.COLOR.OUTLINE[2], K.COLOR.OUTLINE[3], K.OUTLINE_ALPHA)
-	for i = 1, 4 do
-		local a, b = strapPoly[i], strapPoly[i % 4 + 1]
-		drawLine(a.x, a.y, b.x, b.y, outlineWidth)
-	end
 end
 
 local function lerpColor(from, to, t)
@@ -906,6 +863,7 @@ local function lerpColor(from, to, t)
 end
 
 local centerX, centerY, pixelScale, targetZ = 0, 0, 1, 0
+local rasterScale = 1
 
 local function boneRod(region, inner)
 	local fraction = K.BIG_BONE_REGIONS[region] and K.SHAPE.BONE_ROD_BIG or K.SHAPE.BONE_ROD
@@ -920,57 +878,54 @@ local function splitAngle(shape, x, y)
 	return math_atan2(towardY, towardX)
 end
 
-local function drawSplitTissue(shape, x, y, inner)
-	local angle = splitAngle(shape, x, y)
-	if (tissue[shape.region] or 0) > 0 then
-		setDrawColor(healthColor(shape.region, tissue[shape.region]))
-		polyHalfCircle(x, y, inner, angle + math.pi * 0.5)
+local function flatStops(value)
+	local stops = K.FLAT.STOPS
+	value = math_Clamp(value, 0, 1)
+	for index = 2, #stops do
+		local high = stops[index]
+		if value <= high[1] then
+			local low = stops[index - 1]
+			local t = (value - low[1]) / (high[1] - low[1])
+
+			return low[2] + (high[2] - low[2]) * t, low[3] + (high[3] - low[3]) * t, low[4] + (high[4] - low[4]) * t
+		end
 	end
-	if (tissue[shape.splitRegion] or 0) > 0 then
-		setDrawColor(healthColor(shape.splitRegion, tissue[shape.splitRegion]))
-		polyHalfCircle(x, y, inner, angle - math.pi * 0.5)
-	end
+	local last = stops[#stops]
+
+	return last[2], last[3], last[4]
 end
 
-function coarse.SetColor(region)
-	local color = K.COARSE.COLORS[coarse[region] or 0]
-	if not color then return false end
+local function setFlatFill(region, shade)
+	local red, green, blue
+	local tier = not coarse.detailed and K.COARSE.COLORS[coarse[region] or 0]
+	if tier then
+		red, green, blue = tier[1], tier[2], tier[3]
+	elseif coarse.detailed then
+		red, green, blue = flatStops(tissue[region] or 0)
+	else
+		red, green, blue = K.FLAT.HEALTHY[1], K.FLAT.HEALTHY[2], K.FLAT.HEALTHY[3]
+	end
 
-	setDrawColor(color[1], color[2], color[3], 255)
+	local bleed = math_Clamp(bleedLevel[region] or 0, 0, 1)
+	if bleed > 0 and not tourniquet[region] then
+		local t = bleed * K.FLAT.BLEED_TINT
+		if arterial[region] then t = t * (1 - K.CFG.ARTERIAL_PULSE_DEPTH * (0.5 + 0.5 * math_sin(CurTime() * pulseHz * K.CFG.TAU))) end
+		local tint = K.FLAT.BLEED
+		red, green, blue = red + (tint[1] - red) * t, green + (tint[2] - green) * t, blue + (tint[3] - blue) * t
+	end
 
-	return true
+	setDrawColor(red * shade, green * shade, blue * shade, 255)
 end
 
-function coarse.Draw(shape, ax, ay, bx, by, inner)
-	if not shape.splitRegion then
-		if coarse.SetColor(shape.region) then polyCapsule(ax, ay, bx, by, inner) end
+local function setBoneFill(region, shade)
+	if not partial[region] then
+		local color = K.FLAT.BROKEN
+		setDrawColor(color[1] * shade, color[2] * shade, color[3] * shade, 255)
 		return
 	end
 
-	local angle = splitAngle(shape, ax, ay)
-	if coarse.SetColor(shape.region) then polyHalfCircle(ax, ay, inner, angle + math.pi * 0.5) end
-	if coarse.SetColor(shape.splitRegion) then polyHalfCircle(ax, ay, inner, angle - math.pi * 0.5) end
-end
-
-local function drawSplit(shape, x, y, outer, inner)
-	local angle = splitAngle(shape, x, y)
-	if coarse.detailed and broken[shape.region] then
-		setDrawColor(healthColor(shape.region))
-		polyHalfCircle(x, y, boneRod(shape.region, inner), angle + math.pi * 0.5)
-	end
-	if coarse.detailed and broken[shape.splitRegion] then
-		setDrawColor(healthColor(shape.splitRegion))
-		polyHalfCircle(x, y, boneRod(shape.splitRegion, inner), angle - math.pi * 0.5)
-	end
-
-	local red, green, blue = ringColor(shape.region)
-	setDrawColor(red, green, blue, K.OUTLINE_ALPHA)
-	polyCapsuleRing(x, y, x, y, outer, inner)
-	red, green, blue = ringColor(shape.splitRegion)
-	setDrawColor(red, green, blue, K.OUTLINE_ALPHA)
-	polyHalfRing(x, y, outer, inner, angle - math.pi * 0.5)
-	local lineX, lineY = math_cos(angle + math.pi * 0.5) * inner, math_sin(angle + math.pi * 0.5) * inner
-	drawLine(x - lineX, y - lineY, x + lineX, y + lineY, outlineWidth)
+	local red, green, blue = flatStops(severity[region] or 0)
+	setDrawColor(red * shade, green * shade, blue * shade, 255)
 end
 
 local function drawShapeExtras(shape, ax, ay, bx, by, r)
@@ -1000,7 +955,7 @@ local function placeShape(shape)
 	local r = shape.radius * K.DISPLAY_SPINE * pixelScale * depthScale
 	local shake = stress[shape.region] or 0
 	if shake > K.STRESS.VISIBLE and (wasAlive or CurTime() < deathShakeEnd) then
-		local amount = shake * shake * K.STRESS.SHAKE_PIXELS
+		local amount = shake * shake * K.STRESS.SHAKE_PIXELS / rasterScale
 		local jx, jy = math.Rand(-amount, amount), math.Rand(-amount, amount)
 		ax, ay, bx, by = ax + jx, ay + jy, bx + jx, by + jy
 	end
@@ -1008,39 +963,42 @@ local function placeShape(shape)
 	shape.px, shape.py, shape.qx, shape.qy, shape.pr = ax, ay, bx, by, r
 end
 
-local function drawShapeTissue(shape)
-	placeShape(shape)
-	local ax, ay, bx, by = shape.px, shape.py, shape.qx, shape.qy
-	local inner = math.max(shape.pr - outlineWidth, 1)
-	if not coarse.detailed then
-		coarse.Draw(shape, ax, ay, bx, by, inner)
-		return
-	end
-	if shape.splitRegion then
-		drawSplitTissue(shape, ax, ay, inner)
-		return
-	end
+local function drawSplitShape(shape, x, y, r, shade)
+	local angle = splitAngle(shape, x, y)
+	local near, far = angle + math.pi * 0.5, angle - math.pi * 0.5
+	setFlatFill(shape.region, shade)
+	polyHalfCircle(x, y, r, near)
+	setFlatFill(shape.splitRegion, shade)
+	polyHalfCircle(x, y, r, far)
+	if not coarse.detailed then return end
 
-	local soft = tissue[shape.region]
-	if (soft or 0) > 0 then
-		setDrawColor(healthColor(shape.region, soft))
-		polyCapsule(ax, ay, bx, by, inner)
+	if broken[shape.region] then
+		setBoneFill(shape.region, shade)
+		polyHalfCircle(x, y, boneRod(shape.region, r), near)
+	end
+	if broken[shape.splitRegion] then
+		setBoneFill(shape.splitRegion, shade)
+		polyHalfCircle(x, y, boneRod(shape.splitRegion, r), far)
 	end
 end
 
-local function drawShapeBone(shape)
+local function drawFlatShape(shape)
+	placeShape(shape)
 	local ax, ay, bx, by, r = shape.px, shape.py, shape.qx, shape.qy, shape.pr
-	local inner = math.max(r - outlineWidth, 1)
+	local shade = math_Clamp(1 + shape.depth * K.FLAT.DEPTH_SHADE, K.FLAT.SHADE_MIN, K.FLAT.SHADE_MAX)
 	if shape.splitRegion then
-		drawSplit(shape, ax, ay, r, inner)
+		drawSplitShape(shape, ax, ay, r, shade)
 	else
-		if coarse.detailed and broken[shape.region] then
-			setDrawColor(healthColor(shape.region))
-			polyCapsule(ax, ay, bx, by, tissue[shape.region] and boneRod(shape.region, inner) or inner)
+		local region = shape.region
+		local extend = shape.limb and r * K.FLAT.LIMB_EXTEND or r
+		local round = region == "skull" and 1 or K.FLAT.CORNER
+		setFlatFill(region, shade)
+		polyRoundBox(ax, ay, bx, by, r, extend, r * round)
+		if coarse.detailed and broken[region] then
+			local rod = boneRod(region, r)
+			setBoneFill(region, shade)
+			polyRoundBox(ax, ay, bx, by, rod, shape.limb and extend or rod, rod * round)
 		end
-		local red, green, blue = ringColor(shape.region)
-		setDrawColor(red, green, blue, K.OUTLINE_ALPHA)
-		polyCapsuleRing(ax, ay, bx, by, r, inner)
 	end
 
 	drawShapeExtras(shape, ax, ay, bx, by, r)
@@ -1049,25 +1007,20 @@ end
 local function drawCircles()
 	table.sort(circleOrder, farthestFirst)
 	for i = 1, circleCount do
-		drawShapeTissue(circles[circleOrder[i]])
-	end
-	for i = 1, circleCount do
-		drawShapeBone(circles[circleOrder[i]])
+		drawFlatShape(circles[circleOrder[i]])
 	end
 end
 
 local function drawDislocations()
 	local radius = K.RADIUS.JOINT * K.DISPLAY_SPINE * pixelScale
 	local color = K.COLOR.DISLOCATION
+	setDrawColor(color[1], color[2], color[3], 255)
 	for _, limb in ipairs(K.LIMBS) do
 		for segment, point in pairs(limb.joints) do
 			if dislocated[limb.dislocKeys[segment]] and smoothValid[point] then
 				local x = centerX + smoothY[point] * pixelScale
 				local y = centerY - (smoothZ[point] - targetZ) * pixelScale
-				setDrawColor(K.COLOR.OUTLINE[1], K.COLOR.OUTLINE[2], K.COLOR.OUTLINE[3], K.OUTLINE_ALPHA)
-				polyCapsule(x, y, x, y, radius + outlineWidth)
-				setDrawColor(color[1], color[2], color[3], 255)
-				polyCapsule(x, y, x, y, radius)
+				polyRoundBox(x, y, x, y, radius, radius, radius * K.FLAT.CORNER)
 			end
 		end
 	end
@@ -1367,6 +1320,8 @@ local function drawArmor()
 	end
 end
 
+local pixelTarget, pixelMaterial
+
 local function renderFigure()
 	local hudScale = hg.HudEdit and hg.HudEdit.Scale("subrosa") or 1
 	local size = ScrH() * K.CFG.PANEL_SIZE_FRACTION * (focus.active and focus.scale or hudScale)
@@ -1398,12 +1353,48 @@ local function renderFigure()
 		centerY = centerY + (math_sin(now * 11.3 + 1.7) + math_sin(now * 5.9)) * 0.5 * amount
 	end
 
+	local rtSize = K.FLAT.RT_SIZE
+	if not pixelTarget then
+		pixelTarget = GetRenderTargetEx("hg_bodystatus_pixel", rtSize, rtSize, RT_SIZE_LITERAL, MATERIAL_RT_DEPTH_NONE, 1 + 4 + 8 + 256 + 512, 0, IMAGE_FORMAT_RGBA8888)
+		pixelMaterial = CreateMaterial("hg_bodystatus_pixel", "UnlitGeneric", {
+			["$basetexture"] = pixelTarget:GetName(),
+			["$translucent"] = "1",
+			["$vertexalpha"] = "1",
+			["$vertexcolor"] = "1",
+		})
+	end
+
+	local span = size * K.FLAT.REGION
+	local pixel = math.max(math.floor(K.FLAT.PIXEL * ScrH() / K.REFERENCE_SCREEN_HEIGHT + 0.5), 1, span / rtSize)
+	local cells = math.min(math.ceil(span / pixel), rtSize)
+	local originX, originY = math.floor(centerX - cells * pixel * 0.5), math.floor(centerY - cells * pixel * 0.5)
+	local screenX, screenY, screenScale = centerX, centerY, pixelScale
+	centerX, centerY = (screenX - originX) / pixel, (screenY - originY) / pixel
+	pixelScale, rasterScale = screenScale / pixel, pixel
+
+	local alphaMul, fade = surface.GetAlphaMultiplier(), displayFade
+	render.PushRenderTarget(pixelTarget)
+	render.OverrideAlphaWriteEnable(true, true)
+	render.Clear(0, 0, 0, 0)
+	cam.Start2D()
+	surface.SetAlphaMultiplier(1)
+	displayFade = 1
 	draw.NoTexture()
 	queueBody()
-	drawCircles()
-	if focus.active then return end
+	local ok, err = pcall(drawCircles)
+	if ok and not focus.active then ok, err = pcall(drawDislocations) end
+	displayFade = fade
+	surface.SetAlphaMultiplier(alphaMul)
+	cam.End2D()
+	render.OverrideAlphaWriteEnable(false)
+	render.PopRenderTarget()
+	centerX, centerY, pixelScale, rasterScale = screenX, screenY, screenScale, 1
+	if not ok then error(err, 0) end
 
-	drawDislocations()
+	local uv = cells / rtSize
+	surface.SetMaterial(pixelMaterial)
+	surface.SetDrawColor(255, 255, 255, 255 * displayFade)
+	surface.DrawTexturedRectUV(originX, originY, cells * pixel, cells * pixel, 0, 0, uv, uv)
 end
 
 local idleProxy
