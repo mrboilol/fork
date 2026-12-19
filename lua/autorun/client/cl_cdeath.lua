@@ -7,31 +7,13 @@ local STAGE_1_MAX_DIST    = 120
 local STAGE_1_MIN_HEIGHT  = -20
 local STAGE_1_MAX_HEIGHT  = 0
 local STAGE_1_LOOK_HEIGHT = 15
-local BLACK_FADE_DURATION = 7
-local BLACK_FADE_OUT_DURATION = 2
+local BLACK_FADE_DURATION = 5
+local BLACK_FADE_OUT_DURATION = 3
 local REALISH_BLACK_FADE_DURATION = 0.35
 local REALISH_BLACK_FADE_OUT_DURATION = 0.45
-local DEATH_TEXT_FADE_IN  = 1
 local OPTIONS_FADE_IN     = 1.0
 local TRANSITION_DURATION = 0.6
 local DOUBLE_CLICK_WINDOW = 0.5
-
-local DEATH_MESSAGES = {
-    { title = "Deceased.", desc = "You are no longer a witness to the world." },
-    { title = "No Response.", desc = "Your body remains. You do not." },
-    { title = "Gone.", desc = "The world continues without your testimony." },
-    { title = "Expired.", desc = "All signs of breath has left you." },
-    { title = "Terminated.", desc = "Your perspective has been permanently interrupted." },
-    { title = "Silenced.", desc = "Nothing answers from inside the body." },
-    { title = "Deathed.", desc = "lol ez ez gg ez no re nub ez" },
-    { title = "Scammed.", desc = "redeem code bet for a prize" },
-    { title = "i cant say this", desc = "or else steam will take the mod down" },
-    { title = "ez", desc = "noob" },
-    { title = "FUCK", desc = "FUCK THIS SHITTY GAME NOT FAIR GRR NIG" },
-    { title = "back to the lobby", desc = "wait i didnt see what happened" },
-    { title = "john is better than you", desc = "you fucking noob" },
-    { title = "yo who said that", desc = "i didnt even say anything" },
-}
 
 local SILENT_DEATH_MESSAGES = {
     "gg ez",
@@ -102,21 +84,12 @@ local SILENT_FADE_OUT_DURATION = 1.5
 local SILENT_TEXT_DELAY = 1
 local SILENT_TEXT_FADE_IN = 1.5
 
+local DEATH_THEME = "superfought.mp3"
+local DEATH_THEME_VOLUME = 0.8
+local DEATH_SOUNDFADE = 85
+
 local DEATH_SOUNDS = {
     [0] = "niceone.ogg",
-}
-
-local DEATH_COLORS = {
-    Color(255, 0, 0),
-    Color(255, 70, 0),
-    Color(255, 170, 0),
-    Color(185, 220, 0),
-    Color(0, 210, 90),
-    Color(0, 190, 190),
-    Color(0, 115, 255),
-    Color(95, 65, 255),
-    Color(175, 45, 255),
-    Color(255, 35, 160), --pight tussy
 }
 
 
@@ -199,10 +172,8 @@ CDeath.deathCamPos   = Vector(0, 0, 0)
 CDeath.deathCamAng   = Angle(0, 0, 0)
 CDeath.deathPos      = Vector(0, 0, 0)
 CDeath.ragdollEnt    = nil
-CDeath.deathMessage  = DEATH_MESSAGES[1]
-CDeath.deathColor    = DEATH_COLORS[1]
-
-local matWhite      = Material("models/debug/debugwhite")
+CDeath.plainReleased = false
+CDeath.themeStation  = nil
 
 CDeath.deathSoundChannels = {}
 CDeath.keepSoundAlive    = false
@@ -324,6 +295,10 @@ local function StopDeathSounds()
         end
     end
     CDeath.deathSoundChannels = {}
+    if IsValid(CDeath.themeStation) then
+        CDeath.themeStation:Stop()
+    end
+    CDeath.themeStation = nil
     CDeath.keepSoundAlive = false
 end
 
@@ -374,6 +349,41 @@ local function PlayDeathSound(deathSound, generation)
             end)
         end)
     end)
+end
+
+local function PlayDeathTheme(generation)
+    sound.PlayFile("sound/" .. DEATH_THEME, "noplay", function(station)
+        if not IsValid(station) then return end
+
+        if generation ~= CDeath.deathSoundGeneration or not CDeath.isDead then
+            station:Stop()
+            return
+        end
+
+        CDeath.themeStation = station
+        station:SetVolume(DEATH_THEME_VOLUME)
+        station:Play()
+    end)
+end
+
+local function UpdateDeathTheme()
+    local station = CDeath.themeStation
+    if not station then return end
+
+    if not IsValid(station) or not CDeath.isDead then
+        CDeath.themeStation = nil
+        return
+    end
+
+    local holdDuration, fadeOutDuration = DeathFadeDurations()
+    local frac = (CurTime() - CDeath.deathTime - STAGE_1_DURATION - holdDuration) / fadeOutDuration
+    if frac >= 1 then
+        station:Stop()
+        CDeath.themeStation = nil
+        return
+    end
+
+    station:SetVolume(DEATH_THEME_VOLUME * (1 - math.Clamp(frac, 0, 1)))
 end
 
 local function RestoreRagdoll()
@@ -615,8 +625,7 @@ local function CinematicDeathTracker()
         CDeath.prevJumpDown     = false
         CDeath.prevSkipDown     = input.IsButtonDown(KEY_BACKSPACE) or SafeKeyDown(jumpKeyCode)
         CDeath.prevSpecReloadDown = false
-        CDeath.deathMessage     = DEATH_MESSAGES[math.random(#DEATH_MESSAGES)]
-        CDeath.deathColor       = DEATH_COLORS[math.random(#DEATH_COLORS)]
+        CDeath.plainReleased    = false
         CDeath.incapTimerDeath  = CDeath.incapTimerDeath or incapExpiring
         CDeath.silent           = SilentDeathEnabled()
         CDeath.silentUnmuted    = false
@@ -682,22 +691,32 @@ end
             CDeath.stage2Time    = CurTime()
 			if not RealishDeathEffect() and not CDeath.silent then
 				LocalPlayer():SetDSP(17)
-				LocalPlayer():ConCommand("soundfade 100 99999")
+				LocalPlayer():ConCommand("soundfade " .. DEATH_SOUNDFADE .. " 99999")
+				PlayDeathTheme(CDeath.deathSoundGeneration)
 			end
 		end
 	end
 
-	-- bypass loop
+	if CDeath.isDead and CDeath.stage2Started and not CDeath.silent and not RealishDeathEffect() and not CDeath.plainReleased and not CDeath.compatActive and not CDeath.inSpectator then
+		local holdDuration, fadeOutDuration = DeathFadeDurations()
+		if (CurTime() - CDeath.deathTime - STAGE_1_DURATION) >= holdDuration then
+			CDeath.plainReleased = true
+			ply:SetDSP(0)
+			ply:ConCommand("soundfade 0 " .. fadeOutDuration)
+		end
+	end
+
+	UpdateDeathTheme()
+
 	if CDeath.isDead and not CDeath.compatActive and not RealishDeathEffect() then
         ply:SetViewPunchAngles(Angle(0,0,0))
         ply:ScreenFade(SCREENFADE.IN, Color(0,0,0,0), 0.1, 0)
 
-		if CDeath.stage2Started and not CDeath.inSpectator and not CDeath.silent then
+		if CDeath.stage2Started and not CDeath.inSpectator and not CDeath.silent and not CDeath.plainReleased then
 			ply:SetDSP(17)
-			-- keep re-applying the sound muting so it can't be bypassed
 			if CurTime() >= CDeath.nextSoundfade then
 				CDeath.nextSoundfade = CurTime() + 0.5
-                ply:ConCommand("soundfade 100 99999")
+                ply:ConCommand("soundfade " .. DEATH_SOUNDFADE .. " 99999")
             end
         end
     end
@@ -881,13 +900,30 @@ local function CinematicDeathMute()
 	local ply = LocalPlayer()
 	if not IsValid(ply) or ply:Alive() or not CDeath.isDead or CDeath.inSpectator or CDeath.compatActive then return end
 	if CurTime() < CDeath.deathTime then return end
-	if CDeath.silent then
-		if not CDeath.silentUnmuted then return false end
-	elseif CDeath.stage2Started and not RealishDeathEffect() then
-		return false
-	end
+	if CDeath.silent and not CDeath.silentUnmuted then return false end
 end
 hook.Add("EntityEmitSound", "CinematicDeathMute", CinematicDeathMute)
+
+local function CinematicDeathGrayscale()
+	if not CDeath.isDead or CDeath.compatActive or CDeath.inSpectator or CDeath.silent or RealishDeathEffect() then return end
+
+	local stageElapsed = CurTime() - CDeath.deathTime - STAGE_1_DURATION
+	if stageElapsed < 0 then return end
+
+	local holdDuration, fadeOutDuration = DeathFadeDurations()
+	DrawColorModify({
+		["$pp_colour_addr"] = 0,
+		["$pp_colour_addg"] = 0,
+		["$pp_colour_addb"] = 0,
+		["$pp_colour_brightness"] = 0,
+		["$pp_colour_contrast"] = 1,
+		["$pp_colour_colour"] = math.Clamp((stageElapsed - holdDuration) / fadeOutDuration, 0, 1),
+		["$pp_colour_mulr"] = 0,
+		["$pp_colour_mulg"] = 0,
+		["$pp_colour_mulb"] = 0,
+	})
+end
+hook.Add("RenderScreenspaceEffects", "CinematicDeathGrayscale", CinematicDeathGrayscale)
 
 local function CinematicDeathHideRagdoll()
 	if not CDeath.isDead or not IsValid(CDeath.ragdollEnt) or CDeath.compatActive or RealishDeathEffect() then return end
@@ -942,79 +978,27 @@ local function CinematicDeathBackground()
 
 	if elapsed >= STAGE_1_DURATION then
 		local stageElapsed = elapsed - STAGE_1_DURATION
-		local realish = RealishDeathEffect()
 		local fadeDuration, fadeOutDuration = DeathFadeDurations()
 		local fadeProgress = math.Clamp(stageElapsed / fadeDuration, 0, 1)
 		local fadeOutProgress = math.Clamp((stageElapsed - fadeDuration) / fadeOutDuration, 0, 1)
-		if CDeath.silent then
-			local alpha = math.floor((1 - fadeOutProgress) * 255)
-			surface.SetDrawColor(0, 0, 0, alpha)
-			surface.DrawRect(0, 0, sw, sh)
-			local textAlpha = math.floor(math.Clamp((stageElapsed - SILENT_TEXT_DELAY) / SILENT_TEXT_FADE_IN, 0, 1) * alpha)
-			draw.SimpleText(CDeath.silentMessage, "DeathEffect_HG", sw / 2, sh / 2, Color(200, 200, 200, textAlpha), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-			local causeText = hg and hg.SimpleHealth and hg.SimpleHealth.GetDeathCauseText and hg.SimpleHealth.GetDeathCauseText()
-			if causeText then
-				draw.SimpleText(causeText, "DeathEffect_HG_Desc", sw / 2, sh / 2 + 55, Color(200, 200, 200, textAlpha), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-			end
-			return
-		end
-		if realish then
+		if RealishDeathEffect() and not CDeath.silent then
 			local alpha = math.floor((fadeOutProgress > 0 and 1 - fadeOutProgress or fadeProgress) * 255)
 			surface.SetDrawColor(0, 0, 0, alpha)
 			surface.DrawRect(0, 0, sw, sh)
 			return
 		end
-
-		local overlayAlpha = math.floor((1 - fadeOutProgress) * 255)
-        local colorFade = 1 - fadeProgress
-        local deathColor = CDeath.deathColor
-        surface.SetDrawColor(
-            math.floor(deathColor.r * colorFade),
-            math.floor(deathColor.g * colorFade),
-            math.floor(deathColor.b * colorFade),
-            overlayAlpha
-        )
-        surface.DrawRect(0, 0, sw, sh)
-
-        if fadeProgress < 1 and IsValid(CDeath.ragdollEnt) then
-            cam.Start3D(CDeath.deathCamPos, CDeath.deathCamAng)
-            cam.IgnoreZ(true)
-            render.SuppressEngineLighting(true)
-            render.MaterialOverride(matWhite)
-			render.SetColorModulation(0, 0, 0)
-			render.SetBlend(1)
-
-            local ok, err = pcall(CDeath.ragdollEnt.DrawModel, CDeath.ragdollEnt)
-
-            render.SetBlend(1)
-            render.SetColorModulation(1, 1, 1)
-            render.MaterialOverride(nil)
-            render.SuppressEngineLighting(false)
-            cam.IgnoreZ(false)
-            cam.End3D()
-
-            if not ok then ErrorNoHaltWithStack(tostring(err)) end
-        end
-
-        local textFadeIn = math.Clamp(stageElapsed / DEATH_TEXT_FADE_IN, 0, 1)
-        local textAlpha = math.floor(textFadeIn * overlayAlpha * (1 - fadeProgress))
-        local shake = 5 * (1 - textFadeIn)
-        local text = CDeath.deathMessage.title
-        local desc = CDeath.deathMessage.desc
-        local slide = 1 - ((1 - textFadeIn) ^ 3)
-        local textX = Lerp(slide, -650, 70) + math.sin(CurTime() * 95) * shake
-        local textY = sh / 2 - 60 + math.cos(CurTime() * 110) * shake
-        draw.SimpleText(text, "DeathEffect_HG_Large", textX, textY, Color(0, 0, 0, textAlpha), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-        draw.SimpleText(desc, "DeathEffect_HG_Desc", textX + 6, textY + 85, Color(0, 0, 0, textAlpha), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-        local causeText = hg and hg.SimpleHealth and hg.SimpleHealth.GetDeathCauseText and hg.SimpleHealth.GetDeathCauseText()
-        if causeText then
-            draw.SimpleText(causeText, "DeathEffect_HG_Desc", textX + 6, textY + 125, Color(0, 0, 0, textAlpha), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-        end
-
-        local hint = "press [SPACE] or [BACKSPACE] to skip"
-        local hintAlpha = math.floor(textFadeIn * overlayAlpha * 0.45)
-        draw.SimpleText(hint, "DeathEffect_Hint", sw / 2, sh - 36, Color(0, 0, 0, hintAlpha), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-    end
+		local alpha = math.floor((1 - fadeOutProgress) * 255)
+		if CDeath.silent then
+			surface.SetDrawColor(0, 0, 0, alpha)
+			surface.DrawRect(0, 0, sw, sh)
+		end
+		local textAlpha = math.floor(math.Clamp((stageElapsed - SILENT_TEXT_DELAY) / SILENT_TEXT_FADE_IN, 0, 1) * alpha)
+		draw.SimpleText(CDeath.silentMessage, "DeathEffect_HG", sw / 2, sh / 2, Color(200, 200, 200, textAlpha), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+		local causeText = hg and hg.SimpleHealth and hg.SimpleHealth.GetDeathCauseText and hg.SimpleHealth.GetDeathCauseText()
+		if causeText then
+			draw.SimpleText(causeText, "DeathEffect_HG_Desc", sw / 2, sh / 2 + 55, Color(200, 200, 200, textAlpha), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+		end
+	end
 
 end
 local function CinematicDeathOverlay()

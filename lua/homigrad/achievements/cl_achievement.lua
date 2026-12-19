@@ -2,7 +2,6 @@ hg.achievements = hg.achievements or {}
 hg.achievements.achievements_data = hg.achievements.achievements_data or {}
 hg.achievements.achievements_data.player_achievements = hg.achievements.achievements_data.player_achievements or {}
 hg.achievements.achievements_data.created_achevements = {}
-hg.achievements.achievements_data.rarity = hg.achievements.achievements_data.rarity or {}
 
 hg.achievements.MenuPanel = hg.achievements.MenuPanel or nil
 
@@ -106,7 +105,6 @@ end
 
 local function AchievementGetSortedEntries()
     local created = hg and hg.achievements and hg.achievements.achievements_data and hg.achievements.achievements_data.created_achevements or {}
-    local rarity = hg and hg.achievements and hg.achievements.achievements_data and hg.achievements.achievements_data.rarity or {}
     local localach = AchievementGetLocalTable()
     local entries = {}
 
@@ -132,7 +130,6 @@ local function AchievementGetSortedEntries()
             percent = percent,
             completed = completed,
             status = completed and "Completed" or (percent > 0 and "In Progress" or "Locked"),
-            rarity = rarity[key],
             obtained_at = playerAchievement and playerAchievement.obtained_at
         }
     end
@@ -880,7 +877,6 @@ end
 net.Receive("req_ach",function()
     hg.achievements.achievements_data.created_achevements = net.ReadTable()
     hg.achievements.achievements_data.player_achievements[tostring(LocalPlayer():SteamID())] = net.ReadTable()
-    hg.achievements.achievements_data.rarity = net.ReadTable()
 
     if IsValid(hg.achievements.MenuPanel) then
         hg.achievements.MenuPanel:UpdateValues()
@@ -894,20 +890,12 @@ end)
 hg.achievements.NewAchievements = hg.achievements.NewAchievements or {}
 local AchTable = hg.achievements.NewAchievements
 local function PlayAchievementSound()
-    sound.PlayFile("sound/uncommon.MP3", "noplay", function(channel, errorID, errorName)
-        if IsValid(channel) then
-            channel:SetVolume(0.5)
-            channel:Play()
-            return
-        end
-
-        surface.PlaySound("homigrad/vgui/achievement_earned.ogg")
-    end)
+    surface.PlaySound("yay.mp3")
 end
 
 net.Receive("hg_NewAchievement",function()
     local now = CurTime()
-    local Ach = {start = now, time = now + 7.5, name = net.ReadString(), img = net.ReadString(), rarity = net.ReadString()}
+    local Ach = {start = now, time = now + 7.5, name = net.ReadString(), img = net.ReadString()}
     table.insert(AchTable,1,Ach)
 	PlayAchievementSound()
 end)
