@@ -549,7 +549,7 @@ local function doDislocate(org, key, dmg, segment)
 		sendThought(org, limbInjuryText(org, "Your " .. limbName[key] .. " is dislocated at the " .. jointName[key][segment] .. ".", "dislocated_" .. key), "thought_dislocated" .. key .. segment, 1, Color(255, 220, 220))
 	else
 		org.injuryThoughtTime = CurTime()
-		notifyOwner(org, hg.Thoughts.Pick(org.owner, (key == "rarm" or key == "larm") and "dislocated_arm" or "dislocated_leg") or "", true, "dislocated" .. key, 2)
+		notifyOwner(org, "", true, "dislocated" .. key, 2)
 	end
 
 	timer.Simple(0, function() hg.LightStunPlayer(org.owner,2) end)
@@ -619,7 +619,7 @@ local function fractureLegSegment(org, key, segment, dmg, otherBroken)
 	if hasNewThoughts(org) then
 		sendThought(org, limbInjuryText(org, "Your " .. segmentName[key][segment] .. " is broken.", "broken_" .. key), "thought_broke" .. key .. segment, 1, Color(255, 210, 210))
 	else
-		notifyBoneBreak(org, key, hg.Thoughts.Pick(org.owner, "broke_leg") or "", "broke" .. key .. segment)
+		notifyBoneBreak(org, key, "", "broke" .. key .. segment)
 	end
 
 	timer.Simple(0, function() hg.LightStunPlayer(org.owner,2) end)
@@ -688,7 +688,7 @@ local function fractureArmSegment(org, key, segment, dmg, otherBroken)
 	if hasNewThoughts(org) then
 		sendThought(org, limbInjuryText(org, "Your " .. segmentName[key][segment] .. " is broken.", "broken_" .. key), "thought_broke" .. key .. segment, 1, Color(255, 210, 210))
 	else
-		notifyBoneBreak(org, key, hg.Thoughts.Pick(org.owner, "broke_arm") or "", "broke" .. key .. segment)
+		notifyBoneBreak(org, key, "", "broke" .. key .. segment)
 	end
 
 	playBoneFractureSound(org.owner)
@@ -883,9 +883,6 @@ local function spine(org, bone, dmg, dmgInfo, number, boneindex, dir, hit, ricoc
 	if oldDmg < breakThreshold and org[name] >= breakThreshold and org.isPly then
 		if name ~= "spine3" then playBoneFractureSound(org.owner) end
 		if hg.QueuePainScream then hg.QueuePainScream(org.owner) end
-		if IsValid(org.owner) and org.owner:IsPlayer() and !hasNewThoughts(org) then
-			notifyOwner(org, hg.Thoughts.Pool(org.owner, "spine_paralysis", name) or "", true, name, 2)
-		end
 		sendThought(org, "Your spine is broken.", "thought_" .. name, 4, Color(255, 210, 210))
 		if name == "spine3" then
 			org.spine3AcutePainUntil = CurTime() + 1.5
@@ -1220,7 +1217,6 @@ input_list.jaw = function(org, bone, dmg, dmgInfo, boneindex, dir, hit, ricochet
 	hg.AddHarmToAttacker(dmgInfo, (org.jaw - oldDmg) * 3, "Jaw bone damage harm")
 
 	if org.jaw == 1 and (org.jaw - oldDmg) > 0 and org.isPly then
-		if !hasNewThoughts(org) then notifyOwner(org, hg.Thoughts.Pick(org.owner, "jaw_broken") or "", true, "jaw", 2) end
 		sendThought(org, "Your jaw is broken.", "thought_jaw", 4, Color(255, 210, 210))
 	end
 
@@ -1654,7 +1650,7 @@ local function upper_limb(org, bone, dmg, dmgInfo, amputate_key, limb_key, segme
 		if hasNewThoughts(org) then
 			sendThought(org, limbInjuryText(org, "Your " .. segmentName[limb_key][segment] .. " is broken.", "broken_" .. limb_key), "thought_broke" .. limb_key .. segment, 1, Color(255, 210, 210))
 		else
-			notifyBoneBreak(org, limb_key, hg.Thoughts.Pick(org.owner, (limb_key == "rarm" or limb_key == "larm") and "broke_arm" or "broke_leg") or "", "broke" .. limb_key .. segment)
+			notifyBoneBreak(org, limb_key, "", "broke" .. limb_key .. segment)
 		end
 
 		playBoneFractureSound(org.owner)

@@ -385,56 +385,19 @@ end)
 
 
 
-local lowoxy = {
-	"I NEED AIR... I CAN'T BREATHE...",
-	"IM SUFFOCATING TO FUCKING DEATH.",
-	"WHY CANT I BREATHE. I NEED AIR...",
-	"IT'S GETTING HARDER TO BREATHE... I NEED AIR...",
-	"I CANT FUCKING BREATHE."
-}
-
-local multiCauseDying = {
-	"Everything is fading... I don't think I can keep going.",
-	"My body is shutting down...",
-	"I can't stay awake much longer...",
-}
-
 local function notifyCriticalHypoxia(org)
 	local owner = org.owner
 	if not IsValid(owner) or not owner:IsPlayer() then return end
 	local now = CurTime()
 	if (org.nextCriticalStatusNotify or 0) > now then return end
 
-	local bleedingOut = (tonumber(org.blood) or 5000) <= 3000
-	local dying = bleedingOut and not org.lastCriticalThoughtDying
-	org.lastCriticalThoughtDying = dying
-
-	if dying then
-		owner:Thought(multiCauseDying[math.random(#multiCauseDying)], 28, "hypoxia_critical_dying", 0, color_red3)
+	if hg.organism.GetAirHunger(org) < hg.organism.AIR_HUNGER.starving then
+		owner:Thought(hg.Thoughts.Pick(owner, "hypoxia_critical_dying") or "", 28, "hypoxia_critical_dying", 0, color_red3)
 	else
-		owner:Thought(lowoxy[math.random(#lowoxy)], 28, "hypoxia_critical_air", 0, color_red3)
+		owner:Thought(hg.Thoughts.Pick(owner, "hypoxia_critical") or "", 28, "hypoxia_critical_air", 0, color_red3)
 	end
 	org.nextCriticalStatusNotify = now + 24
 end
-
-local not_enough_intake = {
-
-	//"I have to breathe...",
-
-	//"I gotta take a break...",
-
-	//"Need a break from this... to breathe...",
-
-	//"Resting sounds like a nice idea.",
-	"I need to breathe...",
-	"I'm struggling to get air.",
-}
-
-local barely_breathing = {
-	"Breathing is so hard for some reason...",
-	"I can't get enough air in...",
-	"Every breath feels weak...",
-}
 
 local function oxygenIntakeThoughtExpired(ply)
 	local current = IsValid(ply) and ply.organism
@@ -443,7 +406,8 @@ local function oxygenIntakeThoughtExpired(ply)
 	local oxygen = tonumber(current.o2[1]) or 30
 	local intake = tonumber(current.o2.curregen) or 0
 	local demand = tonumber(current.losing_oxy) or 0
-	return current.heartstop or current.otrub or (current.analgesia or 0) > 1.5 or intake >= demand or oxygen <= 12 or oxygen >= 25
+	return current.heartstop or current.otrub or (current.analgesia or 0) > 1.5 or intake >= demand or oxygen <= 12
+		or hg.organism.GetAirHunger(current) < hg.organism.AIR_HUNGER.notice
 end
 
 local function barelyBreathingThoughtExpired(ply)
@@ -454,57 +418,6 @@ local function barelyBreathingThoughtExpired(ply)
 	local demand = tonumber(current.losing_oxy) or 0
 	return current.heartstop or current.otrub or current.choking or (current.analgesia or 0) > 1.5 or intake < demand or intake >= demand * 1.3
 end
-
-local hypercapnia_phrases = {
-	"My head is pounding and I feel so drowsy...",
-	"Everything is spinning... I can't breathe it out...",
-	"I feel heavy... like I'm suffocating slowly...",
-}
-
-local low_stamina = {
-	"I'm tired of this...",
-	"I need to slow down and catch my breath...",
-	"I can barely keep going...",
-}
-
-local drop_mask = {
-	"Drop the fucking mask.",
-	"I cant breathe in this mask...",
-	"It's fucking disgusting in this mask, I cant breathe...",
-	"Fucking stinks... Gotta take this mask off...",
-}
-
-local intracranial_bleed_phrases = {
-	"I have a really bad pounding headache...",
-	"My head feels like it's about to burst...",
-	"There's this awful pressure building in my skull...",
-	"Something's really wrong inside my head...",
-	"My head is throbbing like crazy...",
-}
-
-
-
-local drugged = {
-
-	"Ohhh hohoohoooo Ie-like it.....",
-
-	"Fukkenh awesomee..... ffffeeelin gooooood..",
-
-	"That's theh sStuffff DUDeeee",
-
-	"I reallly like whatEvER I'm feeling right now....",
-
-	"Oh yeahhhh this feels gooood!",
-
-	"I want to feel likhe this for theRRRREST of my life",
-
-	"Why am I here even?.. wWhatever whuhhh heh",
-
-	"Whoa re you? Gett outtaheree...",
-
-	"Don't want anything else... this is pERRRfect!..",
-
-}
 
 
 
@@ -549,6 +462,21 @@ local BREATH_HOLD_USE_MUL = 0.3
 
 function hg.organism.GetBreathHoldUseMul(org)
 	return org.holdingbreath and BREATH_HOLD_USE_MUL or 1
+end
+
+hg.organism.AIR_HUNGER = {
+	start = 45,
+	range = 20,
+	simpleRange = 10,
+	notice = 0.2,
+	starving = 0.35,
+}
+
+function hg.organism.GetAirHunger(org)
+	if not org then return 0 end
+	local cfg = hg.organism.AIR_HUNGER
+	if org.simpleMode then return math.Clamp((tonumber(org.co2) or 0) / cfg.simpleRange, 0, 1) end
+	return math.Clamp(((tonumber(org.paco2) or 40) - cfg.start) / cfg.range, 0, 1)
 end
 
 function hg.organism.UpdateBreathRecovery(org, timeValue)
@@ -677,7 +605,7 @@ local function updateCO2(owner, org, timeValue, ventilating, exerting, staminaVa
 	org.paco2 = paco2
 
 	local drugDrive = 1 - math.Clamp(tonumber(org.drugRespiratoryDepression) or 0, 0, 1)
-	local chemoDrive = math.max((paco2 - cfg.driveStart) / cfg.driveRange, (lactate - 2) / 6, hypoxia)
+	local chemoDrive = math.max((paco2 - cfg.driveStart) / cfg.driveRange, (lactate - 2) / 6)
 	org.breathPanic = math.Clamp(math.Clamp(chemoDrive, 0, 1) * drugDrive + math.Clamp(tonumber(org.panicattack) or 0, 0, 1) * 0.6, 0, 1)
 
 	local etco2Target = 0
@@ -1073,7 +1001,7 @@ module[2] = function(owner, org, timeValue)
 		co2 = updateCO2(owner, org, timeValue, ventilating, activelyExerting, staminaValue, coldOxygenUseMul)
 	elseif ventilating then
 		local gasImpairment = 1 - math.Clamp(lungGasExchange * airwayGasExchange * thoracicGasExchange, 0, 1)
-		local retention = math.Clamp(bradyapnea * 0.6 + gasImpairment * 0.5, 0, 1)
+		local retention = math.Clamp(bradyapnea * 0.6 + gasImpairment * 0.5 + (org.heartstop and 1 or 0), 0, 1)
 		local co2Target = 30 * retention
 		co2 = math.Approach(co2, co2Target, timeValue * (co2Target > co2 and 0.4 or 0.6 * (1 + breathRecovery * 3)))
 	else
@@ -1093,7 +1021,7 @@ module[2] = function(owner, org, timeValue)
 		org.consciousness = math.min(org.consciousness, math.Clamp(1 - (co2 - 12) / 12, 0, 1))
 	end
 	if org.isPly and not org.otrub and not org.heartstop and co2 > 8 then
-		org.owner:Notify(hypercapnia_phrases[math.random(#hypercapnia_phrases)], 40, "hypercapnia", 2)
+		org.owner:Notify("", 40, "hypercapnia", 2)
 	end
 
 	if success then
@@ -1389,19 +1317,19 @@ module[2] = function(owner, org, timeValue)
 
 			if o2[1] < 15 then
 
-				org.owner:Notify("DROP THE FUCKING MASK", 25, "take_gasmask2", 0, nil, color_red2)
+				org.owner:Notify("", 25, "take_gasmask2", 0, nil, color_red2)
 
 			else
 
-				org.owner:Notify(drop_mask[math.random(#drop_mask)], 15, "take_gasmask", 0)
+				org.owner:Notify("", 15, "take_gasmask", 0)
 
 			end
 
 		else
 
-			if o2[1] < 25 and o2[1] > 12 then
+			if o2[1] > 12 and hg.organism.GetAirHunger(org) >= hg.organism.AIR_HUNGER.notice then
 
-				org.owner:Notify(not_enough_intake[math.random(#not_enough_intake)], 61, "oxygen_lowintake", 3, oxygenIntakeThoughtExpired)
+				org.owner:Notify("", 61, "oxygen_lowintake", 3, oxygenIntakeThoughtExpired)
 
 			end
 
@@ -1421,7 +1349,7 @@ module[2] = function(owner, org, timeValue)
 
 	if org.isPly and not org.otrub and not org.holdingbreath and not org.choking and o2.curregen >= losing_oxy and o2.curregen < losing_oxy * 1.3 and org.analgesia <= 1.5 and !org.heartstop then
 
-		org.owner:Notify(barely_breathing[math.random(#barely_breathing)], 45, "barely_breathing", 2, barelyBreathingThoughtExpired)
+		org.owner:Notify("", 45, "barely_breathing", 2, barelyBreathingThoughtExpired)
 
 	end
 
@@ -1432,7 +1360,7 @@ module[2] = function(owner, org, timeValue)
 	local exertionLoad = org.exertionLoad or 0
 	if org.isPly and not org.otrub and not org.choking and (exertionLoad > 0.45 or staminaValue < 30 and exertionLoad > 0.2) and org.analgesia <= 1.5 and !org.heartstop then
 
-		org.owner:Notify(low_stamina[math.random(#low_stamina)], 50, "low_stamina", 3)
+		org.owner:Notify("", 50, "low_stamina", 3)
 
 	end
 
@@ -1442,7 +1370,7 @@ module[2] = function(owner, org, timeValue)
 	local painkiller = tonumber(org.painkiller) or 0
 	if analgesia > 1.5 or painkiller > 2.4 then
 
-		org.owner:Notify(drugged[math.random(#drugged)], 30, "drugged", 0, nil, color_white)
+		org.owner:Notify("", 30, "drugged", 0, nil, color_white)
 
 	end
 
@@ -1787,7 +1715,7 @@ kaz
 		end
 
 		if org.brainHemorrhage > 0.08 then
-			org.owner:Notify(intracranial_bleed_phrases[math.random(#intracranial_bleed_phrases)], true, "intracranial_bleed", 8)
+			org.owner:Notify("", true, "intracranial_bleed", 8)
 		else
 
 			org.owner:ResetNotification("intracranial_bleed")

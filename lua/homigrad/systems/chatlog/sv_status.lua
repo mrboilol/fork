@@ -356,7 +356,10 @@ local function InspectLines(ply, org)
 	if (tonumber(org.shock) or 0) > 40 then add("You feel cold and clammy, like you are going into shock.") end
 
 	local o2 = OxygenLevel(org)
-	if o2 < 8 then add("You are suffocating.") elseif o2 < 15 then add("You are short of breath.") end
+	local airHunger = hg.organism.GetAirHunger and hg.organism.GetAirHunger(org) or 0
+	if airHunger >= 0.7 then add("You are suffocating.")
+	elseif airHunger >= 0.2 then add("You are short of breath.")
+	elseif o2 < 15 then add("You feel light-headed and your vision is dimming.") end
 
 	local co2 = tonumber(org.co2) or 0
 	if co2 > 22 then add("Your head pounds and you can barely stay awake from the stale air in your lungs.")

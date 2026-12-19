@@ -80,16 +80,27 @@ local function getArrestCauses(org, o2Value, bloodNow, normalBloodVolume, termin
 	return max(bloodLoss, heartDamage), max(hypoxia, pain), hypoxia
 end
 
+hg.organism.ArrestRhythm = {
+	peaBase = 0.08,
+	peaBloodLoss = 0.17,
+	vfDecay = 0.0025,
+	vfBloodDecay = 0.006,
+	vfLateDecay = 0.012,
+	vfLateStart = 120,
+	vfLateRamp = 360,
+}
+
 local function updateArrestRhythm(org, timeValue, o2Value, bloodNow, normalBloodVolume, terminalFailure)
 	local now = CurTime()
-	local perfusion, electrical, hypoxia = getArrestCauses(org, o2Value, bloodNow, normalBloodVolume, terminalFailure)
+	local perfusion, _, hypoxia = getArrestCauses(org, o2Value, bloodNow, normalBloodVolume, terminalFailure)
 	local rhythm = org.arrestRhythm
+	local cfg = hg.organism.ArrestRhythm
 
 	if not rhythm then
 		local shockable = org.fibrillation or org.ventricularTachycardia
 			or org.terminalRhythm == "ventricular_fibrillation" or org.terminalRhythm == "terminal_tachycardia"
-		local peaWeight = perfusion * 1.5
-		org.arrestRhythm = (not shockable and math.Rand(0, 1) < peaWeight / (peaWeight + electrical + 0.2)) and "pea" or "vf"
+		local peaChance = cfg.peaBase + perfusion * cfg.peaBloodLoss
+		org.arrestRhythm = (not shockable and math.Rand(0, 1) < peaChance) and "pea" or "vf"
 		org.arrestRhythmSince = now
 		return
 	end
@@ -98,7 +109,7 @@ local function updateArrestRhythm(org, timeValue, o2Value, bloodNow, normalBlood
 	local roll = math.Rand(0, 1)
 	if rhythm == "vf" then
 		if elapsed < 4 then return end
-		local hazard = 0.0035 + perfusion * 0.06 + Clamp(elapsed - 60, 0, 240) / 240 * 0.01
+		local hazard = cfg.vfDecay + perfusion * cfg.vfBloodDecay + Clamp(elapsed - cfg.vfLateStart, 0, cfg.vfLateRamp) / cfg.vfLateRamp * cfg.vfLateDecay
 		if roll < hazard * timeValue then
 			org.arrestRhythm = "pea"
 			org.arrestRhythmSince = now
@@ -260,7 +271,7 @@ function hg.organism.UpdateCardiacRhythm(owner, org, timeValue, s)
 		if coldGiveUp and not org.heartstop and not restartCirculationActive then
 			org.heartstop = true
 			org.coldPumpFailure = 0.5
-			org.arrestRhythm = math.Rand(0, 1) < coldHeart * hg.organism.CardiacDrive.giveUpAsystole and "asystole" or "pea"
+			org.arrestRhythm = math.Rand(0, 1) < coldHeart * hg.organism.CardiacDrive.giveUpAsystole and "asystole" or "vf"
 			org.arrestRhythmSince = CurTime()
 		end
 		if org.temperature > 42 then org.heartstop = true end
@@ -331,7 +342,7 @@ function hg.organism.UpdateCardiacRhythm(owner, org, timeValue, s)
 		org.ecgState = hg.organism.GetECGState(org.heartbeat or 0, false, org)
 	end
 
-	if org.heartstop and org.terminalCirculatoryFailure and bloodNow <= (tonumber(hg.organism.BLEEDOUT_DEATH_BLOOD) or 2000) and not restartCirculationActive then
+	if org.heartstop and org.arrestRhythm ~= "vf" and org.terminalCirculatoryFailure and bloodNow <= (tonumber(hg.organism.BLEEDOUT_DEATH_BLOOD) or 2000) and not restartCirculationActive then
 		org.terminalHeartbeat = math.Approach(org.terminalHeartbeat or org.heartbeat or 0, 0, timeValue * 9)
 		org.heartbeat = org.terminalHeartbeat
 		org.arrestRhythm = org.heartbeat < 1 and "asystole" or "pea"

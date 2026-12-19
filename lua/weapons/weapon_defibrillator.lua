@@ -444,6 +444,13 @@ local function ApplyAEDShock(org, accidental)
 	MarkAEDResuscitation(org)
 end
 
+local function IsAsystole(org)
+	if not org then return false end
+	local simple = hg.SimpleHealth and hg.SimpleHealth.GetState and hg.SimpleHealth.GetState(org)
+	if simple then return simple.flatline == true end
+	return org.ecgState == "asystole" or org.terminalRhythm == "asystole"
+end
+
 local function BeginAEDShock(defib, ply, getTarget, uses, accidental)
 	if not SetAEDState(defib, "charging") then return end
 	if defib.AEDCharging or defib.AEDShocked then return end
@@ -476,7 +483,9 @@ local function BeginAEDShock(defib, ply, getTarget, uses, accidental)
 		PlayAEDSound(defib, AEDSounds.shocksound, 85, 100, 2)
 		PlayAEDSound(defib, AEDSounds.shockdelivered, 75, 100, 3)
 		ShockChest(target, 2)
+		local wasAsystole = IsAsystole(org)
 		ApplyAEDShock(org, accidental)
+		if wasAsystole and not accidental and not IsAsystole(org) then hook.Run("HG_AsystoleShocked", ply, target) end
 		PlayAEDSound(defib, (not accidental and org and org.alive and not org.heartstop and not org.fibrillation) and AEDSounds.shocksuccess or AEDSounds.shockfailed, 75, 100, 2)
 
 		if org then

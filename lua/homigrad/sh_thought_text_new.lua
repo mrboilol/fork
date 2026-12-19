@@ -2,50 +2,6 @@ hg.ThoughtText = hg.ThoughtText or {}
 hg.ThoughtText.new = {}
 local N = hg.ThoughtText.new
 
--- descriptive status section
-
-N.descriptive_status = {
-	heartstop = {
-		"Your heart has stopped.",
-		"You can't feel your heartbeat anymore.",
-		"Your chest is silent. Your heart is not beating.",
-	},
-	lowoxy = {
-		"Your oxygen levels are critically low.",
-		"You are suffocating.",
-		"Your vision is tunneling as you run out of air.",
-	},
-	lowoxy_mild = {
-		"Your oxygen levels are low.",
-		"You are struggling to breathe.",
-		"You are getting lightheaded from a lack of air.",
-		"Your breathing is shallow and fast.",
-	},
-	shortbreath = {
-		"Your oxygen levels are low.",
-		"You can't get enough air.",
-		"Your chest is tight.",
-		"You are panting, and it isn't helping.",
-	},
-	neardeath = {
-		"Your body is shutting down.",
-		"Your pulse is failing.",
-		"Everything is growing dark and distant.",
-		"You can barely feel your own body.",
-	},
-	blood2 = {
-		"You are bleeding out.",
-		"You have lost far too much blood.",
-		"Your body is running out of blood.",
-		"You are cold, weak and fading.",
-	},
-	blood_mild = {
-		"You are losing a lot of blood.",
-		"Your skin is turning pale and cold.",
-		"You feel weak from blood loss.",
-	},
-}
-
 -- condition section
 
 N.conditions = {
@@ -63,7 +19,6 @@ N.conditions = {
     take_gasmask = {"Your gas mask is restricting airflow.", "Your gas mask is making it hard to breathe."},
     take_gasmask2 = {"The gas mask is preventing you from breathing.", "You can't breathe due to a gas mask."},
     oxygen_lowintake = {"You cant get enough air.", "You are struggling to breathe."},
-    lowoxy = {"You are low on oxygen.", "Your oxygen level is critically low."},
     cervical_paralysis = {"Your neck is broken. You can't move."},
     drugged = {"You have been drugged.", "You are overdosing."},
     pneumothorax1 = {"Air or blood is accumulating around a lung.", "Something is building up around your lungs."},
@@ -71,7 +26,6 @@ N.conditions = {
     pneumothorax3 = {"A chest injury is preventing you from breathing.", "Something around your lungs prevents breathing."},
     brain = {"You have a brain injury.", "You are brain damaged."},
     intracranial_bleed = {"You have intracranial bleeding.", "Your head is starting to hurt."},
-    blood2 = {"You are losing a dangerous amount of blood.", "Blood loss is making you feel weak."},
     internalbleed = {"Something is bleeding inside.", "You are internally bleeding."},
     nosebleed = {"Something makes your nose bleed.", "Your nose is bleeding."},
     hungry = {"You need food.", "You are hungry.", "You are becoming hungry.", "Hunger is causing stomach discomfort.", "You have not eaten recently.", "You should find food."},
@@ -79,7 +33,6 @@ N.conditions = {
     thirsty = {"You need water.", "You are thirsty.", "Your mouth is dry.", "You should find something to drink."},
     thirsty_severe = {"You are severely dehydrated.", "Dehydration is taking a serious toll on your body.", "Your lips are cracking.", "Dehydration is making you dizzy."},
     heart = {"Your heart is not functioning properly.", "Something is wrong with your heart."},
-    heartstop = {"You are undergoing cardiac arrest.", "Your heart has stopped."},
     painfrommoving = {"My leg hurts when I move.", "I can't move comfortably on this leg."},
     broken_rleg = {"Your right leg is broken.", "You fractured your right leg."},
     broken_lleg = {"Your left leg is broken.", "You fractured your left leg."},
@@ -108,8 +61,6 @@ N.conditions = {
     cotard_wake = {"You woke up disoriented.", "You are awake but confused."},
     hg_torso_initial = {"Your torso has been severed.", "You have suffered a catastrophic torso injury."},
     hg_torso_pain = {"Your torso wound is causing severe pain.", "You are suffering from a catastrophic torso injury."},
-    pain = {"I'm in severe pain.", "My injuries hurt so much."},
-    pain_severe = {"I'm in extreme pain.", "The pain is overwhelming me."},
     cold = {"Your body temperature is dangerously low.", "You are becoming hypothermic."},
     freezing = {"Your body temperature is critically low.", "You are suffering from severe hypothermia."},
     numb = {"Your body is becoming numb from the cold.", "You are severely hypothermic."},
@@ -121,9 +72,6 @@ N.conditions = {
     med_err_dose = {"You administered the wrong dosage.", "You introduced the wrong dosage."},
     med_err_bandage = {"You failed to properly bandage the wound.", "Something went wrong while bandaging."},
     med_error_actor = {"You botched the treatment.", "Something went wrong during treatment."},
-    neardeath = {"I'm close to death.", "My body is shutting down."},
-    lowoxy_mild = {"You are short on oxygen.", "You feel lightheaded."},
-    blood_mild = {"You have lost some blood.", "Blood loss is making you feel lightheaded."},
     bomb_disarm = {"That was close.", "You barely made it out of that."},
     touched_hot_thing = {"You shouldn't have touched that.", "It burns your hand."},
     ragdoll_almostfall = {"I'm at my limit.", "I can't hold on much longer."},

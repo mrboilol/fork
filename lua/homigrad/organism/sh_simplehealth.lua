@@ -147,9 +147,11 @@ SimpleHealth.Config = {
 		adrenalineStart = 0.5,
 		adrenalineFull = 2.5,
 		adrenalineRiskCut = 0.6,
+		fibrillationShare = 0.8,
 	},
 
 	fibrillation = {
+		degradeTime = 180,
 		rate = 300,
 		jitter = 40,
 		deathTime = 45,

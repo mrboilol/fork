@@ -582,10 +582,11 @@ local function flatlineChance(org, state)
 	return chance * (1 - getAdrenalineTolerance(org) * flatlineConfig.adrenalineRiskCut) * (1 - surgeProtection)
 end
 
-local function startFibrillation(owner, org, state)
+local function startFibrillation(owner, org, state, rolled)
 	state.fibrillating = true
 	state.fibrillationStart = CurTime()
 	state.fibrillationExtraTime = nil
+	state.fibrillationRolled = rolled or nil
 	hook.Run("hg/simplehealth/fibrillation-changed", owner, org, true)
 end
 
@@ -608,6 +609,8 @@ local function stopFibrillation(owner, org, state)
 
 	state.fibrillating = nil
 	state.fibrillationStart = nil
+	state.fibrillationRolled = nil
+	state.healthFlatline = nil
 	state.heartRate = CONFIG.heart.restartRate
 	state.flatlineGraceUntil = CurTime() + CONFIG.flatline.grace
 	hook.Run("hg/simplehealth/fibrillation-changed", owner, org, false)
@@ -616,6 +619,19 @@ local function stopFibrillation(owner, org, state)
 end
 
 local function tickFibrillation(owner, org, state, timeValue)
+	if state.fibrillationRolled and CurTime() - (state.fibrillationStart or CurTime()) >= CONFIG.fibrillation.degradeTime then
+		state.fibrillating = nil
+		state.fibrillationStart = nil
+		state.fibrillationRolled = nil
+		hook.Run("hg/simplehealth/fibrillation-changed", owner, org, false)
+		startFlatline(owner, org, state)
+
+		return
+	end
+	if state.fibrillationRolled and isFibrillationCauseActive(org, state) then
+		state.fibrillationRolled = nil
+		state.fibrillationStart = CurTime()
+	end
 	if state.fibrillating or state.flatline then return end
 	if (tonumber(org.blood) or CONFIG.contamination.normalBlood) <= CONFIG.deathBlood or state.heartRate >= getFibrillationRateLimit(org) then startFibrillation(owner, org, state) end
 end
@@ -706,7 +722,11 @@ local function tickFlatline(owner, org, state, timeValue)
 	if (state.flatlineGraceUntil or 0) > CurTime() then return end
 	if math.Rand(0, 1) < flatlineChance(org, state) * timeValue then
 		state.healthFlatline = state.health <= SimpleHealth.GetCritThresholds(state) or nil
-		startFlatline(owner, org, state)
+		if math.Rand(0, 1) < CONFIG.flatline.fibrillationShare then
+			startFibrillation(owner, org, state, true)
+		else
+			startFlatline(owner, org, state)
+		end
 	end
 end
 
@@ -842,7 +862,7 @@ local function updateCrit(org, state)
 	state.crit = severe and CRIT_HARD or healthCrit
 	org.critical = state.crit == CRIT_HARD
 	state.lethalCrit = severe or (org.otrub and healthCrit == CRIT_SOFT and not needleSoft and not isBreathing(state))
-	state.lethalFromHealth = state.lethalCrit and healthCrit ~= CRIT_NONE and not state.fibrillating and (not state.flatline or state.healthFlatline) or nil
+	state.lethalFromHealth = state.lethalCrit and healthCrit ~= CRIT_NONE and not (state.fibrillating and not state.fibrillationRolled) and (not (state.flatline or state.fibrillating) or state.healthFlatline) or nil
 	org.simpleControlMul = state.crit == CRIT_HARD and CONFIG.hardCritControlMul or state.crit == CRIT_SOFT and CONFIG.softCritControlMul or nil
 
 	if state.crit == CRIT_HARD or state.crit == CRIT_SOFT then
@@ -875,13 +895,14 @@ local function updateCountdown(owner, org, state)
 	end
 
 	local bleedOut = drowsy and blood < bleedConfig.rollBelow and (blood < bleedConfig.start or state.bleedRoll)
-	state.countdownBleed = not state.fibrillating and bleedOut or nil
+	local timedFib = state.fibrillating and not state.fibrillationRolled
+	state.countdownBleed = not timedFib and bleedOut or nil
 
 	local oxyLimit = state.crit == CRIT_HARD and oxyConfig.hardCritCountdownStart or oxyConfig.countdownStart
 
 	if not incapEnabled() then
 		state.countdownStart = nil
-	elseif state.fibrillating then
+	elseif timedFib then
 		state.countdownStart = state.fibrillationStart
 	elseif bleedOut or (org.otrub and state.oxy > oxyLimit) then
 		state.countdownStart = state.countdownStart or now
@@ -892,12 +913,12 @@ local function updateCountdown(owner, org, state)
 	local counting = state.countdownStart ~= nil
 	state.countdownChoked = counting and (state.countdownChoked or state.airwayBlocked) or nil
 
-	if state.fibrillating then
+	if timedFib then
 		local extraTime = getAdrenalineTolerance(org) * CONFIG.fibrillation.adrenalineExtraTime
 		state.fibrillationExtraTime = math.max(state.fibrillationExtraTime or 0, extraTime)
 	end
 
-	local duration = state.fibrillating and CONFIG.fibrillation.deathTime + state.fibrillationExtraTime or state.countdownChoked and oxyConfig.airwayCountdownTime or state.countdownBleed and bleedConfig.time or oxyConfig.countdownTime
+	local duration = timedFib and CONFIG.fibrillation.deathTime + state.fibrillationExtraTime or state.countdownChoked and oxyConfig.airwayCountdownTime or state.countdownBleed and bleedConfig.time or oxyConfig.countdownTime
 	state.countdownDuration = duration
 
 	if counting ~= wasCounting then
@@ -907,7 +928,7 @@ local function updateCountdown(owner, org, state)
 	local convulsing = counting and (org.convulsing or org.seizureActive)
 	if convulsing and not state.convulseCut and state.countdownStart + duration - now > oxyConfig.convulseRemaining then
 		state.countdownStart = now + oxyConfig.convulseRemaining - duration
-		if state.fibrillating then state.fibrillationStart = state.countdownStart end
+		if timedFib then state.fibrillationStart = state.countdownStart end
 	end
 	state.convulseCut = convulsing or nil
 
@@ -1389,7 +1410,7 @@ local function tickResuscitation(owner, org, state, timeValue)
 		if state.fibrillating and math.Rand(0, 1) < CONFIG.fibrillation.cprConvertChance then stopFibrillation(owner, org, state) end
 	end
 
-	if (org.cprSupportUntil or 0) > now and state.countdownStart and not state.fibrillating then
+	if (org.cprSupportUntil or 0) > now and state.countdownStart and not (state.fibrillating and not state.fibrillationRolled) then
 		local remaining = state.countdownStart + (state.countdownDuration or oxyConfig.countdownTime) - now
 		if remaining > oxyConfig.cprHoldAbove then state.countdownStart = state.countdownStart + timeValue end
 	end
@@ -1798,12 +1819,21 @@ local function tickSymptoms(owner, org, state)
 	tickBloodThoughts(owner, org, state)
 	tickHealthThoughts(owner, org, state)
 
-	if state.oxy >= oxyConfig.gaspAt and not state.gasping then
+	local airHunger = organism.GetAirHunger(org)
+	local airConfig = organism.AIR_HUNGER
+	if airHunger >= airConfig.starving and not state.gasping then
 		state.gasping = true
 		hg.ChatLog.Emit("airgasp", owner)
 		if not org.otrub then stateThought(owner, "gasp", "I can't breathe...") end
-	elseif state.oxy < oxyConfig.gaspAt - oxyConfig.gaspHysteresis then
+	elseif airHunger < airConfig.notice then
 		state.gasping = false
+	end
+
+	if state.oxy >= oxyConfig.gaspAt and not state.gasping and not state.oxyFading then
+		state.oxyFading = true
+		if not org.otrub then stateThought(owner, "oxyfade", "Everything is going dim...") end
+	elseif state.oxy < oxyConfig.gaspAt - oxyConfig.gaspHysteresis then
+		state.oxyFading = false
 	end
 
 	local nausea = tonumber(org.wantToVomit) or 0

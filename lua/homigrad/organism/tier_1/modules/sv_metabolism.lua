@@ -110,9 +110,9 @@ module[2] = function(owner, org, timeValue)
 
 	if hungerEnabled and org.isPly and owner:IsPlayer() and not org.otrub then
 		if org.hungry > 70 then
-			owner:Notify(hg.Thoughts.Pick(owner, "hungry_severe") or "", needDelay(org.hungry, 40), "hungry_severe", 0, nil, colorRed)
+			owner:Notify("", needDelay(org.hungry, 40), "hungry_severe", 0, nil, colorRed)
 		elseif org.hungry > 40 then
-			owner:Notify(hg.Thoughts.Pick(owner, "hungry") or "", needDelay(org.hungry, 40), "hungry", 0)
+			owner:Notify("", needDelay(org.hungry, 40), "hungry", 0)
 		end
 	end
 
@@ -167,9 +167,9 @@ module[2] = function(owner, org, timeValue)
 
 		if org.isPly and owner:IsPlayer() and not org.otrub then
 			if org.thirst > 60 then
-				owner:Notify(hg.Thoughts.Pick(owner, "thirsty_severe") or "", needDelay(org.thirst, 30), "thirsty_severe", 0, nil, colorRed)
+				owner:Notify("", needDelay(org.thirst, 30), "thirsty_severe", 0, nil, colorRed)
 			elseif org.thirst > 30 then
-				owner:Notify(hg.Thoughts.Pick(owner, "thirsty") or "", needDelay(org.thirst, 30), "thirsty", 0)
+				owner:Notify("", needDelay(org.thirst, 30), "thirsty", 0)
 			end
 		end
 	else

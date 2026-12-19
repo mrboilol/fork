@@ -441,6 +441,20 @@ T.short_breath = {
 	"The edges of my vision are going dark... I need air...",
 }
 
+T.hypoxia_critical = {
+	"I NEED AIR... I CAN'T BREATHE...",
+	"IM SUFFOCATING TO FUCKING DEATH.",
+	"WHY CANT I BREATHE. I NEED AIR...",
+	"IT'S GETTING HARDER TO BREATHE... I NEED AIR...",
+	"I CANT FUCKING BREATHE.",
+}
+
+T.hypoxia_critical_dying = {
+	"Everything is fading... I don't think I can keep going.",
+	"My body is shutting down...",
+	"I can't stay awake much longer...",
+}
+
 -- combat section
 
 T.combat = {

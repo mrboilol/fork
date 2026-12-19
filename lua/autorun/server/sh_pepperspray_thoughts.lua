@@ -96,6 +96,6 @@ if SERVER then
             nextThoughtTime[id] = savedCD
             return
         end
-		ply:Notify(str, 1, statusThoughtKey or "phrase", 1, nil, Color(255, 255, 255))
+		ply:Notify(str, 1, hg.StatusThoughtKey(statusThoughtKey), 1, nil, Color(255, 255, 255))
     end)
 end

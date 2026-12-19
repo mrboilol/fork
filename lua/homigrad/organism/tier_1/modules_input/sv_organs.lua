@@ -564,6 +564,7 @@ hitArtery = function(artery, org, dmg, dmgInfo, boneindex, dir, hit, impact, for
 	end
 
 	org[artery] = math.min(arteryDamage + 1, 1)
+	hook.Run("HG_ArteryPunctured", org, artery, dmgInfo)
 
 	local owner = org.owner
 

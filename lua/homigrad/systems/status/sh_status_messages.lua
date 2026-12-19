@@ -416,20 +416,8 @@ hg.VoicedStatusKeys = {
 	neardeath = true,
 }
 
-function hg.DescribeStatusThought(ply, key)
-	if not IsValid(ply) then return end
-	if hg.VoicedStatusKeys[key] then return end
-	local pool = hg.Thoughts.Pool(ply, "descriptive_status", key)
-	if not istable(pool) or #pool == 0 then return end
+function hg.StatusThoughtKey(key)
+	if not key then return "phrase" end
 
-	local org = ply.organism
-	local pick
-	for _ = 1, 4 do
-		pick = pool[math.random(#pool)]
-		if not org or pick ~= org.lastDescriptiveStatus then break end
-	end
-
-	if org then org.lastDescriptiveStatus = pick end
-
-	return pick
+	return hg.VoicedStatusKeys[key] and "voice_" .. key or key
 end

@@ -297,43 +297,59 @@ net.Receive("req_ach", function(len, ply)
 end)
 
 //if !hg.init_ach then
-    -- braindeath
-    hg.achievements.CreateAchievementType("brain",1,0,"Die from hypoxia.","TYPE KILL IN CONSOLE YOU FUCKING NIG", nil, false)
-    -- death from drugs
-    hg.achievements.CreateAchievementType("drugs",1,0,"Die from opioids overdose.","Overstimulated", nil, false)
-    -- TERMINATOR
-    hg.achievements.CreateAchievementType("illbeback",3,0,"Get shot in the head and get up alive.","I'll be back", nil, true)
-    -- kill everyone
-    hg.achievements.CreateAchievementType("killemall",1,0,"Kill everyone being a traitor and win the round\nplayers on the server should be more than 9.","Kill Em All", nil, false)
-    -- russian roulette
-    hg.achievements.CreateAchievementType("deadlygambling",10,0,"Pull the trigger of an empty revolver 10 times in one life.","Deadly Gambling", nil, true)
-    -- lobotomized kill
-    hg.achievements.CreateAchievementType("lobotomygaming",1,0,"Kill the traitor while having brain damage","Hydrogen bomb vs Lobotomized patient", nil, false)
-    -- hot potato
-    hg.achievements.CreateAchievementType("hotpotato",1,0,"Kill the traitor using his own grenade","Hot Potato", nil, false)
-    -- please calm down
-    hg.achievements.CreateAchievementType("bking", 1, 0, "Something terrible happened on that plane...", "Sir please calm down", nil, false)
-    hg.achievements.CreateAchievementType("deadinside", 100, 0, "Die 100 times.", "Dead Inside", nil, true)
-    hg.achievements.CreateAchievementType("socialite", 250, 0, "Send 250 chat messages.", "Socialite", nil, true)
-    hg.achievements.CreateAchievementType("wakeupcall", 25, 0, "Wake up from unconscious state 25 times.", "Wake Up Call", nil, true)
+    hg.achievements.CreateAchievementType("brain",1,0,"die of hypoxia","TYPE KILL IN CONSOLE YOU FUCKING NIG", nil, false)
+    hg.achievements.CreateAchievementType("drugs",1,0,"die with a painkiller overdose in your system","horse tranq", nil, false)
+    hg.achievements.CreateAchievementType("illbeback",3,0,"get shot in the head and live, may come with brain damage","and then i walk in", nil, true)
+    hg.achievements.CreateAchievementType("killemall",1,0,"kill every innocent as a traitor and win the round, 10+ players needed","Violent person", nil, false)
+    hg.achievements.CreateAchievementType("deadlygambling",10,0,"pull the trigger of a revolver on an empty chamber 10 times in one life","Gambling but better", nil, true)
+    hg.achievements.CreateAchievementType("lobotomygaming",1,0,"kill the traitor while having brain damage","Hydrogen bomb vs Lobotomized doy", nil, false)
+    hg.achievements.CreateAchievementType("hotpotato",1,0,"kill a traitor with his own grenade","Hot Potato", nil, false)
+    hg.achievements.CreateAchievementType("bking", 1, 0, "something terrible happened on that plane...", "Sir please calm down", nil, false)
+    hg.achievements.CreateAchievementType("potty_mouth", 1, 0, "wow you kiss your mother with that mouth?", "Potty Mouth", nil, false)
+    hg.achievements.CreateAchievementType("worse_than_hitler", 1, 0, "youre actually horrible", "Worse than Hitler", nil, false)
+    hg.achievements.CreateAchievementType("deadinside", 100, 0, "die 100 times", "you suck", nil, true)
+    hg.achievements.CreateAchievementType("socialite", 250, 0, "send 250 chat messages", "Socialite", nil, true)
+    hg.achievements.CreateAchievementType("wakeupcall", 25, 0, "wake up from unconscious state 25 times", "Slightly concussed", nil, true)
     hg.achievements.CreateAchievementType("headmagnet", 50, 0, "Take 50 hits to the head and survive long enough to count them.", "Head Magnet", nil, true)
     hg.achievements.CreateAchievementType("veteran", 100, 0, "Finish 100 rounds.", "Veteran", nil, true)
-    hg.achievements.CreateAchievementType("meet_wiley", 1, 0, "Meet player with SteamID STEAM_0:0:601135498.", "Meet Wiley", nil, false)
-    hg.achievements.CreateAchievementType("meet_lazzy", 1, 0, "Meet player with SteamID STEAM_0:1:458217437.", "Meet Lazzy", nil, false)
-    hg.achievements.CreateAchievementType("whole_team_is_here", 1, 0, "Meet all of Wiley's best friends on the server at the same time.", "Whole team is here!", nil, false)
-    hg.achievements.CreateAchievementType("butterfingers", 4, 0, "Lose 4 limbs. Apparently they were optional.", "Nick Vujicic", nil, true)
-    hg.achievements.CreateAchievementType("human_bowling", 10, 0, "Knock 10 people down with flying ragdolls.", "Human Bowling", nil, true)
-    hg.achievements.CreateAchievementType("professional_looter", 50, 0, "Check 50 inventories that do not belong to you. Evidence is temporary.", "Professional Looter", nil, true)
-    hg.achievements.CreateAchievementType("this_is_fine", 10, 0, "Catch fire 10 times. Remain optimistic.", "Bacon", nil, true)
-    hg.achievements.CreateAchievementType("dying_light", 25, 0, "Dropkick 25 people. Kyle Crane would be proud.", "Dying Light", nil, true)
-    hg.achievements.CreateAchievementType("git_gud", 1, 0, "Kill yourself with your own grenade.", "Git Gud", nil, false)
-    hg.achievements.CreateAchievementType("london", 28, 0, "Take 28 knife wounds in one life. OI! Where are you going mate?", "London", nil, true)
-    hg.achievements.CreateAchievementType("john_wicks_heir", 439, 0, "Deliver 439 fatal pistol headshots. The Baba Yaga returns.", "John Wick's Heir", nil, true)
-    hg.achievements.CreateAchievementType("pan_shot", 1, 0, "Stop a bullet with a frying pan or cooking pot helmet.", "Pan Shot", nil, false)
-    -- Splinter Cell: unlocks weapon_sam_fisher_glock
-    hg.achievements.CreateAchievementType("samfisher", 10, 0, "Kill 10 enemies with a silenced weapon.", "Splinter Cell", "entities/sam.png", true)
-    hg.achievements.CreateAchievementType("brawler", 1, 0, "Win a Brawl round.", "Brawler", nil, false)
-    hg.achievements.CreateAchievementType("tooth_fairy", 1, 0, "Knock out all of someone's teeth with a single hit.", "Hunter: Call of the wild", nil, false)
+    hg.achievements.CreateAchievementType("meet_wiley", 1, 0, "someone joined the server", "and then gael walks in", nil, false)
+    hg.achievements.CreateAchievementType("meet_lazzy", 1, 0, "someone joined the server", "and then john walks in", nil, false)
+    hg.achievements.CreateAchievementType("meet_santiago", 1, 0, "someone joined the server", "and then santiago walks in", nil, false)
+    hg.achievements.CreateAchievementType("meet_zack", 1, 0, "someone joined the server", "and then zack walks in", nil, false)
+    hg.achievements.CreateAchievementType("whole_team_is_here", 1, 0, "yayayyayay", "the perfect world", nil, false)
+    hg.achievements.CreateAchievementType("hooray", 1, 0, "join gomigrad shitsmearer edition", "Hooray!", nil, false)
+    hg.achievements.CreateAchievementType("butterfingers", 4, 0, "lose 4 limbs, according to cagsualties unknown it will probably be ok", "average SAW-01", nil, true)
+    hg.achievements.CreateAchievementType("human_bowling", 10, 0, "knock 10 people down with a flying ragdoll", "Human Bowling", nil, true)
+    hg.achievements.CreateAchievementType("professional_looter", 50, 0, "look at 50 inventories that arent yours, whatcha looking for?", "project zomboid", nil, true)
+    hg.achievements.CreateAchievementType("this_is_fine", 10, 0, "catch fire 10 times.. you noob..", "This is fine.", nil, true)
+    hg.achievements.CreateAchievementType("dying_light", 25, 0, "dropkick 25 doys, hoyaa!", "Dying Light", nil, true)
+    hg.achievements.CreateAchievementType("git_gud", 1, 0, "die to your own grenade", "are we serious", nil, false)
+    hg.achievements.CreateAchievementType("london", 28, 0, "get 28 STAB WOUNDS in one life. YOU REALLY WOULDNT GIVE HIM A CHANCE HUH?", "London", nil, true)
+    hg.achievements.CreateAchievementType("john_wicks_heir", 439, 0, "kill 439 people with pistol headshots, wow what a chad", "John Wick's Heir", nil, true)
+    hg.achievements.CreateAchievementType("pan_shot", 1, 0, "stop a bullet with a frying pan or a pot helmet", "Pan Shot!", nil, false)
+    hg.achievements.CreateAchievementType("samfisher", 10, 0, "kill 10 doys with a silenced weapon", "Splinter Cell", "entities/sam.png", true)
+    hg.achievements.CreateAchievementType("brawler", 1, 0, "win a brawl round", "Brawler", nil, false)
+    hg.achievements.CreateAchievementType("tooth_fairy", 1, 0, "knock out all of someone's teeth in a blow", "Hunter: Call of the wild", nil, false)
+    hg.achievements.CreateAchievementType("charlie_kirk", 1, 0, "we carry the flame", "Charlie Kirk", nil, false)
+    hg.achievements.CreateAchievementType("kinky", 1, 0, "im scared to get in a fight because what if they choke me out and i ???", "Kinky", nil, false)
+    hg.achievements.CreateAchievementType("why", 1, 0, "put that away", "Why?", nil, false)
+    hg.achievements.CreateAchievementType("ungrateful", 1, 0, "end yourself", "Ungrateful", nil, false)
+    hg.achievements.CreateAchievementType("scurvy", 1, 0, "die to a secondary condition", "Scurvy", nil, false)
+    hg.achievements.CreateAchievementType("death_by_1000_cuts", 1, 0, "die a slow, peaceful death", "Death by 1000 Cuts", nil, false)
+    hg.achievements.CreateAchievementType("unwilling", 1, 0, "get depressed", "Unwilling", nil, false)
+    hg.achievements.CreateAchievementType("pepper_spray_10s", 1, 0, "pick a number from 1 to 10..", "10 seconds.. of pepper spray!", nil, false)
+    hg.achievements.CreateAchievementType("marcus_weaver", 1, 0, "AAGGH AAAGH AAHAWEHAGHHHGHAAAAA", "Marcus Weaver", nil, false)
+    hg.achievements.CreateAchievementType("wait_what_how", 1, 0, "shock asystole back to a rhythm, you cant do that in real life btw", "wait what how did you do that", nil, false)
+
+    local function giveOnce(ply, key)
+        if not IsValid(ply) or not ply:IsPlayer() then return false end
+
+        local info = hg.achievements.GetAchievementInfo(key)
+        if not info then return false end
+        if (hg.achievements.GetPlayerAchievement(ply, key).value or 0) >= info.needed_value then return false end
+
+        return hg.achievements.SetPlayerAchievement(ply, key, info.needed_value)
+    end
 
     //hg.init_ach = true
 //end
@@ -580,33 +596,111 @@ hook.Add("HG_OnWakeOtrub","hg_illbeback_Acchivment",function(ply)
     end
 end)
 
-local tblToFind_bking = {
-    {"sir","sir"},
-    {"сэр","sir"},
-    {"please","please"},
-    {"пожалуйста","please"},
-    {"calm down","calm down"},
-	{"успокойтесь","calm down"}
+local BKING_SWEAR_WORDS = {
+    "nigger",
+    "huy",
+    "bitch",
+    "blackie",
+    "cotton picker",
 }
-hook.Add("HG_PlayerChatSent","burgerking",function(ply, txt)
-    hg.achievements.AddPlayerAchievement(ply, "socialite", 1)
-    local bking = {
-        ["sir"] = false,
-        ["please"] = false,
-        ["calm down"] = false
-    }
-    for _, v in ipairs(tblToFind_bking) do
-        local found = string.find( txt:lower(), v[1] )
-        --print(found)
-        if found then
-            bking[v[2]] = true
-        end
-    end
 
-    if bking["sir"] and bking["please"] and bking["calm down"] then
-        hg.achievements.SetPlayerAchievement(ply,"bking",1)
-		if ply.PS_AddItem then ply:PS_AddItem("burger king crown") end
+local POTTY_MOUTH_WORDS = {
+    "shit",
+    "fuck",
+    "asshole",
+    "dickhead",
+    "bullshit",
+}
+
+local WORSE_THAN_HITLER_WORDS = {
+    "doodle face",
+    "booger nose",
+    "poopy head",
+    "stinky butt",
+    "dummy head",
+    "dang",
+    "heck",
+    "gosh",
+    "jeez",
+    "jerk",
+    "darn",
+    "fudge",
+    "shoot",
+    "crap",
+    "golly",
+    "gee",
+    "geez",
+    "drat",
+    "fiddlesticks",
+    "blimey",
+    "egad",
+    "poo",
+    "poop",
+    "fart",
+    "butt",
+    "booty",
+    "dork",
+    "dweeb",
+    "meanie",
+    "stupid",
+    "idiot",
+    "dummy",
+    "silly goose",
+    "stinky",
+    "booger",
+    "snot",
+    "yucky",
+    "icky",
+    "poopy",
+    "wedgie",
+    "nincompoop",
+    "numbskull",
+    "doofus",
+    "goofball",
+    "butthead",
+    "jeepers",
+    "holy moly",
+    "son of a gun",
+    "sugar",
+    "shucks",
+    "oh my gosh",
+    "freaking",
+    "frickin",
+    "flipping",
+}
+
+local function buildWordPatterns(words)
+    local patterns = {}
+    for _, word in ipairs(words) do
+        local normalized = string.Trim((string.gsub(string.lower(word), "[%p%s]+", " ")))
+        if normalized ~= "" then patterns[#patterns + 1] = " " .. normalized .. " " end
     end
+    return patterns
+end
+
+local bkingPatterns = buildWordPatterns(BKING_SWEAR_WORDS)
+local pottyMouthPatterns = buildWordPatterns(POTTY_MOUTH_WORDS)
+local worseThanHitlerPatterns = buildWordPatterns(WORSE_THAN_HITLER_WORDS)
+
+local function chatContains(padded, patterns)
+    for _, pattern in ipairs(patterns) do
+        if string.find(padded, pattern, 1, true) then return true end
+    end
+    return false
+end
+
+hook.Add("HG_PlayerSay", "hg_chat_achievements", function(ply, _, text)
+    if not IsValid(ply) or not isstring(text) then return end
+
+    hg.achievements.AddPlayerAchievement(ply, "socialite", 1)
+
+    local padded = " " .. (string.gsub(string.lower(text), "[%p%s]+", " ")) .. " "
+
+    if chatContains(padded, bkingPatterns) and giveOnce(ply, "bking") and ply.PS_AddItem then
+        ply:PS_AddItem("burger king crown")
+    end
+    if chatContains(padded, pottyMouthPatterns) then giveOnce(ply, "potty_mouth") end
+    if chatContains(padded, worseThanHitlerPatterns) then giveOnce(ply, "worse_than_hitler") end
 end)
 
 hook.Add("HG_RoundFinished", "hg_roundsplayed_achievement", function()
@@ -617,86 +711,52 @@ hook.Add("HG_RoundFinished", "hg_roundsplayed_achievement", function()
     end
 end)
 
-local WILEY_STEAM_ID = "STEAM_0:0:601135498"
-local LAZZY_STEAM_ID = "STEAM_0:1:458217437"
-local WILEY_FRIENDS_STEAM_IDS = {
-    ["STEAM_0:1:460477593"] = true,
-    ["STEAM_0:1:458217437"] = true,
-    ["STEAM_0:1:466499179"] = true
+local MEET_PLAYERS = {
+    {key = "meet_wiley", steamID64 = "76561199131432021"},
+    {key = "meet_lazzy", steamID64 = "76561199218713005"},
+    {key = "meet_santiago", steamID64 = ""},
+    {key = "meet_zack", steamID64 = "76561199185826849"},
 }
 
-local function TryGiveMeetWileyAchievement(ply)
-    if not IsValid(ply) then return end
-    if ply:SteamID() == WILEY_STEAM_ID then return end
-
+local function findOnlineBySteamID64(steamID64)
     for _, target in player.Iterator() do
-        if IsValid(target) and target ~= ply and target:SteamID() == WILEY_STEAM_ID then
-            hg.achievements.SetPlayerAchievement(ply, "meet_wiley", 1)
-            return
-        end
+        if IsValid(target) and target:SteamID64() == steamID64 then return target end
     end
 end
 
-local function TryGiveMeetLazzyAchievement(ply)
-    if not IsValid(ply) then return end
-    if ply:SteamID() == LAZZY_STEAM_ID then return end
+local function giveMeetAchievements(ply)
+    local joinedID = ply:SteamID64()
+    local configured = 0
+    local present = 0
+
+    for _, person in ipairs(MEET_PLAYERS) do
+        if person.steamID64 == "" then continue end
+
+        configured = configured + 1
+        local online = findOnlineBySteamID64(person.steamID64)
+
+        if joinedID == person.steamID64 then
+            giveOnce(ply, "hooray")
+            for _, other in player.Iterator() do
+                if other ~= ply then giveOnce(other, person.key) end
+            end
+        elseif online then
+            giveOnce(ply, person.key)
+        end
+
+        if online then present = present + 1 end
+    end
+
+    if configured == 0 or present < configured then return end
 
     for _, target in player.Iterator() do
-        if IsValid(target) and target ~= ply and target:SteamID() == LAZZY_STEAM_ID then
-            hg.achievements.SetPlayerAchievement(ply, "meet_lazzy", 1)
-            return
-        end
+        giveOnce(target, "whole_team_is_here")
     end
 end
 
-local function AreAllWileyFriendsOnline()
-    local found = {
-        ["STEAM_0:1:460477593"] = false,
-        ["STEAM_0:1:458217437"] = false,
-        ["STEAM_0:1:466499179"] = false
-    }
-
-    for _, target in player.Iterator() do
-        if IsValid(target) and WILEY_FRIENDS_STEAM_IDS[target:SteamID()] then
-            found[target:SteamID()] = true
-        end
-    end
-
-    return found["STEAM_0:1:460477593"] and found["STEAM_0:1:458217437"] and found["STEAM_0:1:466499179"]
-end
-
-local function TryGiveWholeTeamIsHereAchievement()
-    if not AreAllWileyFriendsOnline() then return end
-
-    for _, target in player.Iterator() do
-        if IsValid(target) then
-            hg.achievements.SetPlayerAchievement(target, "whole_team_is_here", 1)
-        end
-    end
-end
-
-hook.Add("PlayerInitialSpawn", "hg_meet_wiley_achievement", function(ply)
+hook.Add("PlayerInitialSpawn", "hg_meet_achievements", function(ply)
     timer.Simple(2, function()
-        if not IsValid(ply) then return end
-        TryGiveMeetWileyAchievement(ply)
-        TryGiveMeetLazzyAchievement(ply)
-        TryGiveWholeTeamIsHereAchievement()
-
-        if ply:SteamID() == WILEY_STEAM_ID then
-            for _, target in player.Iterator() do
-                if IsValid(target) and target ~= ply then
-                    hg.achievements.SetPlayerAchievement(target, "meet_wiley", 1)
-                end
-            end
-        end
-
-        if ply:SteamID() == LAZZY_STEAM_ID then
-            for _, target in player.Iterator() do
-                if IsValid(target) and target ~= ply then
-                    hg.achievements.SetPlayerAchievement(target, "meet_lazzy", 1)
-                end
-            end
-        end
+        if IsValid(ply) then giveMeetAchievements(ply) end
     end)
 end)
 
@@ -776,4 +836,144 @@ hook.Add("Player_Death", "hg_splinter_cell_achievement", function(victim)
     if not hit or CurTime() - hit.time > 30 or not IsValid(hit.attacker) then return end
 
     hg.achievements.AddPlayerAchievement(hit.attacker, "samfisher", 1)
+end)
+
+hook.Add("HomigradDamage", "hg_death_cause_track", function(victim, dmgInfo)
+    if not IsValid(victim) or not victim:IsPlayer() then return end
+    if (tonumber(dmgInfo:GetDamage()) or 0) <= 0 then return end
+
+    victim.AchLastDamage = {attacker = dmgInfo:GetAttacker(), time = CurTime(), type = dmgInfo:GetDamageType()}
+end)
+
+hook.Add("PlayerSpawn", "hg_death_cause_reset", function(ply)
+    ply.AchLastDamage = nil
+    ply.AchArtery = nil
+    ply.AchChoke = nil
+    ply.AchPepperTime = nil
+end)
+
+hook.Add("HG_ArteryPunctured", "hg_artery_achievements", function(org, artery, dmgInfo)
+    local victim = org.owner
+    if IsValid(victim) and victim:IsPlayer() then victim.AchArtery = true end
+
+    if artery ~= "arteria" or not dmgInfo then return end
+    if not (dmgInfo:IsDamageType(DMG_BULLET) or dmgInfo:IsDamageType(DMG_BUCKSHOT)) then return end
+
+    local attacker = dmgInfo:GetAttacker()
+    if IsValid(attacker) and attacker:IsPlayer() and attacker ~= victim then
+        giveOnce(attacker, "charlie_kirk")
+    end
+end)
+
+hook.Add("HG_AsystoleShocked", "hg_wait_what_how_achievement", function(ply)
+    giveOnce(ply, "wait_what_how")
+end)
+
+hook.Add("WeaponEquip", "hg_why_achievement", function(wep)
+    if not IsValid(wep) then return end
+
+    local class = wep:GetClass()
+    if class ~= "weapon_slugcat" and class ~= "weapon_ags_30_handheld" then return end
+
+    timer.Simple(0, function()
+        if IsValid(wep) then giveOnce(wep:GetOwner(), "why") end
+    end)
+end)
+
+local SELF_EXCLUDED_DAMAGE = bit.bor(DMG_BLAST, DMG_BURN, DMG_FALL, DMG_DROWN, DMG_POISON)
+
+local function wasSelfInflicted(ply, org)
+    if org.simpleDeathCause == "suicide" then return true end
+
+    local last = ply.AchLastDamage
+    if not last or last.attacker ~= ply or CurTime() - last.time > 30 then return false end
+
+    return bit.band(last.type, SELF_EXCLUDED_DAMAGE) == 0
+end
+
+local function hadArterialBleed(ply, org)
+    return ply.AchArtery or org.neckslit or (istable(org.arterialwounds) and #org.arterialwounds > 0)
+end
+
+local function hasChronicCondition(org)
+    local ph = tonumber(org.bloodph)
+    return (tonumber(org.hepaticFailure) or 0) >= 0.5
+        or (tonumber(org.renalFailure) or 0) >= 0.5
+        or (tonumber(org.uremia) or 0) >= 0.5
+        or (tonumber(org.septicShock) or 0) >= 0.3
+        or (ph ~= nil and (ph < 6.9 or ph > 7.8))
+end
+
+hook.Add("PlayerDeath", "hg_death_cause_achievements", function(ply)
+    local org = ply.organism
+    if not istable(org) then return end
+
+    local choke = ply.AchChoke
+    if choke and CurTime() - choke.time <= 20 then giveOnce(choke.choker, "kinky") end
+
+    if wasSelfInflicted(ply, org) then
+        giveOnce(ply, "ungrateful")
+        return
+    end
+
+    local simple = org.simpleDeathCause
+    local last = ply.AchLastDamage
+    local recentDamage = last and CurTime() - last.time <= 30
+    local brainDead = (tonumber(org.brain) or 0) >= (hg.organism.BRAIN_DEATH or 1)
+    local lowBlood = (tonumber(org.blood) or 5000) <= (hg.organism.BLEEDOUT_DEATH_BLOOD or 2000)
+
+    if simple == "bleed" or (not simple and lowBlood and not brainDead) then
+        if not hadArterialBleed(ply, org) then giveOnce(ply, "death_by_1000_cuts") end
+        return
+    end
+
+    if simple == "toxin" or (not simple and not recentDamage and hasChronicCondition(org)) then
+        giveOnce(ply, "scurvy")
+        return
+    end
+
+    if simple == "suffocate" or (not simple and not brainDead and (tonumber(org.brainoxygen) or 1) < 0.16) then
+        giveOnce(ply, "brain")
+    end
+end)
+
+local function noteChoke(choker, victim)
+    if not IsValid(choker) or not choker:IsPlayer() or not IsValid(victim) or not victim:IsPlayer() or choker == victim then return end
+
+    victim.AchChoke = {choker = choker, time = CurTime()}
+end
+
+timer.Create("hg_achievement_status_scan", 0.5, 0, function()
+    local now = CurTime()
+
+    for _, ply in player.Iterator() do
+        if not ply:Alive() then continue end
+
+        local rag = ply.FakeRagdoll
+        if IsValid(rag) then
+            if IsValid(rag.Strangler) then noteChoke(rag.Strangler, ply) end
+
+            local leftHand, rightHand = rag.ConsLH, rag.ConsRH
+            if IsValid(leftHand) and IsValid(rightHand) and IsValid(leftHand.choking) and leftHand.choking == rightHand.choking then
+                noteChoke(ply, hg.RagdollOwner(leftHand.choking))
+            end
+        end
+
+        local ability = ply.Ability_Choke
+        if ability then noteChoke(ply, ability.Victim) end
+
+        local org = ply.organism
+        if istable(org) then
+            local choke = ply.AchChoke
+            if choke and org.incapacitated and now - choke.time <= 20 then giveOnce(choke.choker, "kinky") end
+            if (tonumber(org.tasered) or 0) > now then giveOnce(ply, "marcus_weaver") end
+            if (tonumber(org.depression) or 0) >= 0.6 then giveOnce(ply, "unwilling") end
+        end
+
+        local lastSpray = ply:GetNWFloat("PS_LastHitTime", 0)
+        if lastSpray > 0 and now - lastSpray <= 0.6 then
+            ply.AchPepperTime = (ply.AchPepperTime or 0) + 0.5
+            if ply.AchPepperTime >= 10 then giveOnce(ply, "pepper_spray_10s") end
+        end
+    end
 end)

@@ -59,10 +59,6 @@ function Thoughts.GetDemeanor(ply)
 	end
 end
 
-function Thoughts.UsesNewThoughts(ply)
-	return true
-end
-
 local function resolveVariant(pool, variant)
 	if not istable(pool) or pool[1] ~= nil then return pool end
 	if variant == nil then return pool end
@@ -105,17 +101,16 @@ local function applyLayer(layer, id, pool, variant)
 	return pool
 end
 
-local function basePool(ply, id)
+local function basePool(id)
 	local text = hg.ThoughtText
-	local mode = Thoughts.UsesNewThoughts(ply) and text.new or text.legacy
-	local pool = mode and mode[id]
+	local pool = text.new and text.new[id]
 	if pool == nil then pool = text[id] end
 
 	return pool
 end
 
 function Thoughts.Pool(ply, id, variant)
-	local pool = resolveVariant(basePool(ply, id), variant)
+	local pool = resolveVariant(basePool(id), variant)
 	pool = applyLayer(Thoughts.GetDemeanor(ply), id, pool, variant)
 
 	return applyLayer(Thoughts.GetPersonality(ply), id, pool, variant)

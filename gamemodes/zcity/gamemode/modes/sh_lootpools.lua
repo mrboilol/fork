@@ -6,7 +6,6 @@ local LootBlacklist = hg.LootBlacklist
 
 for _, class in ipairs({
 	"weapon_hg_nunchuks",
-	"weapon_thaumaturgic_arm",
 	"weapon_ballistic_shield",
 	"weapon_callbomber",
 	"weapon_hg_bow",
@@ -17,7 +16,6 @@ for _, class in ipairs({
 	"weapon_hg_crossbow",
 	"weapon_spawnmenu_pda",
 	"weapon_hg_snowball",
-	"weapon_henchman_usp",
 	"weapon_hg_wire",
 	"weapon_ags_30_handheld",
 	"weapon_fn40gl",
@@ -25,7 +23,6 @@ for _, class in ipairs({
 	"weapon_hg_rpg",
 	"weapon_hg_eft_rshg",
 	"weapon_ptrd_fun_auto",
-	"weapon_bleeding_musket",
 	"weapon_kord",
 	"weapon_alien3",
 	"weapon_oicw",
@@ -117,7 +114,6 @@ LP.Sidearms = {
 	{1.2, "weapon_osapb"},
 	{1.2, "weapon_chiappa_rhino"},
 	{1, "weapon_tkpd"},
-	{1, "weapon_henchman_usp"},
 
 	{2, "weapon_glock17"},
 	{2, "weapon_cz75"},

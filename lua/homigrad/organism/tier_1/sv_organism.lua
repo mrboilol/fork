@@ -2220,11 +2220,10 @@ hook.Add("Org Think", "Main", function(owner, org, timeValue)
 			org.likely_phrase = 0
 			local str, statusThoughtKey = hg.get_status_message(owner)
 			if str and str != "" then
-				str = hg.DescribeStatusThought(owner, statusThoughtKey) or str
 				local dyingThought = statusThoughtKey == "heartstop" or statusThoughtKey == "lowoxy" or statusThoughtKey == "blood2" or statusThoughtKey == "neardeath"
 				local statusCooldown = dyingThought and math.Rand(9, 13) or math.Rand(15, 22)
 				org.nextStatusThought = CurTime() + statusCooldown
-				owner:Thought(str, statusCooldown, hg.VoicedStatusKeys[statusThoughtKey] and "voice_" .. statusThoughtKey or statusThoughtKey or "phrase", 1, Color(255, math.Clamp(1 / hg.likely_to_phrase(owner) * 255, 0, 255), math.Clamp(1 / hg.likely_to_phrase(owner) * 255, 0, 255), 255))
+				owner:Thought(str, statusCooldown, hg.StatusThoughtKey(statusThoughtKey), 1, Color(255, math.Clamp(1 / hg.likely_to_phrase(owner) * 255, 0, 255), math.Clamp(1 / hg.likely_to_phrase(owner) * 255, 0, 255), 255))
 			end
 		end
 		if not org.otrub and not org.heartstop and CurTime() >= (org.nextFaintThought or 0)
