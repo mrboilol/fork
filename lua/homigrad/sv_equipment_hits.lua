@@ -1419,6 +1419,7 @@ local function TraceHeldWeaponShot(startPos, endPos, shooter, damage, force, ori
                 end
             end
         end
+        if hg.PulseShieldActive and hg.PulseShieldActive(ply) then continue end
         if hg.Appearance and hg.Appearance.TraceAccessoryShot then
             hg.Appearance.TraceAccessoryShot(body, startPos, endPos, seen, hits, projectileRadius)
         end

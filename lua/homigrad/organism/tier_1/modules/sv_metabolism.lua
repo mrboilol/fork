@@ -14,6 +14,7 @@ local THIAMINE_STARVE_FADE = 1 / 60
 local HYDRATION_BASE_DRAIN = 0.06
 local HYDRATION_HEAT_DRAIN = 0.03
 local HYDRATION_FEVER_DRAIN = 0.04
+local HYDRATION_SWEAT_DRAIN = 0.12
 local THIRST_START = 35
 local THIRST_RISE = 0.35
 local THIRST_FALL = 2
@@ -151,7 +152,7 @@ module[2] = function(owner, org, timeValue)
 	local demand = max((tonumber(org.metabolicDemand) or 1) - 1, 0)
 
 	if thirstEnabled then
-		local sweat = HYDRATION_BASE_DRAIN + heat * HYDRATION_HEAT_DRAIN + max(tonumber(org.fever) or 0, 0) * HYDRATION_FEVER_DRAIN
+		local sweat = HYDRATION_BASE_DRAIN + heat * HYDRATION_HEAT_DRAIN + max(tonumber(org.fever) or 0, 0) * HYDRATION_FEVER_DRAIN + max(tonumber(org.sweat) or 0, 0) * HYDRATION_SWEAT_DRAIN
 		org.hydration = Clamp((org.hydration or 100) - timeValue * sweat * TraitMul(org, "thirst_drain", 1), 0, 100)
 
 		local target = Clamp((THIRST_START - org.hydration) / THIRST_START, 0, 1) * 100

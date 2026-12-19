@@ -466,6 +466,83 @@ if SERVER then
         net.SendPVS(center)
     end
 
+    local SHOCK_MELEE_CHANCE = 0.35
+    local SHOCK_REACH = 140
+    local SHOCK_COOLDOWN = 0.6
+    local REBOUND_CHANCE = 0.85
+    local UNARMED_CLASSES = {weapon_hg_coolhands = true, weapon_hands_sh = true, weapon_fists = true}
+
+    local function shockAttacker(ply, attacker, strength)
+        if (attacker.HEVShieldShockNext or 0) > CurTime() then return end
+        attacker.HEVShieldShockNext = CurTime() + SHOCK_COOLDOWN
+
+        timer.Simple(0, function()
+            if not IsValid(attacker) or not IsValid(ply) then return end
+            if attacker:IsPlayer() and not attacker:Alive() then return end
+            local body = attacker:IsPlayer() and hg.GetCurrentCharacter(attacker) or attacker
+
+            local shock = DamageInfo()
+            shock:SetDamage(math.Rand(4, 8) * strength)
+            shock:SetDamageType(DMG_BURN)
+            shock:SetAttacker(ply)
+            shock:SetInflictor(ply)
+            shock:SetDamagePosition(body:WorldSpaceCenter())
+            attacker:TakeDamageInfo(shock)
+
+            local tesla = EffectData()
+            tesla:SetOrigin(body:WorldSpaceCenter())
+            tesla:SetEntity(body)
+            tesla:SetMagnitude(6)
+            tesla:SetScale(1)
+            util.Effect("TeslaHitboxes", tesla, true, true)
+            body:EmitSound("ambient/energy/spark" .. math.random(1, 6) .. ".wav", 75, math.random(95, 110))
+
+            if attacker:IsPlayer() then
+                if math.Rand(0, 1) < 0.5 * strength then hg.StunPlayer(attacker, math.Rand(1.5, 3) * strength) end
+            elseif attacker:IsNPC() and hg.StaggerNPC then
+                hg.StaggerNPC(attacker, (attacker:GetPos() - ply:GetPos()):GetNormalized() * 150, 1.5 * strength)
+            end
+        end)
+    end
+
+    local function reboundDir(trace, dmgInfo)
+        local dir = isvector(trace.Normal) and trace.Normal or dmgInfo:GetDamageForce():GetNormalized()
+        local normal = isvector(trace.HitNormal) and trace.HitNormal:LengthSqr() > 0.5 and trace.HitNormal or -dir
+        if dir:Dot(normal) >= 0 then normal = -dir end
+        local out = dir - 2 * dir:Dot(normal) * normal
+        out:Add(VectorRand() * 0.25)
+        out:Normalize()
+        return out
+    end
+
+    local function conduct(ply, dmgInfo)
+        local attacker = dmgInfo:GetAttacker()
+
+        if dmgInfo:IsDamageType(DMG_BULLET + DMG_BUCKSHOT) then
+            local active = hg.ActiveBallisticHit
+            local bullet = active and active.bullet
+            if bullet and active.trace and not bullet.IsFragment and math.Rand(0, 1) < REBOUND_CHANCE then
+                bullet.HGShieldRebound = reboundDir(active.trace, dmgInfo)
+            end
+            return
+        end
+
+        if not dmgInfo:IsDamageType(DMG_CLUB + DMG_SLASH) then return end
+        if not IsValid(attacker) or attacker == ply or not (attacker:IsPlayer() or attacker:IsNPC()) then return end
+        local attackerBody = attacker:IsPlayer() and hg.GetCurrentCharacter(attacker) or attacker
+        if attackerBody:WorldSpaceCenter():DistToSqr(ply:WorldSpaceCenter()) > SHOCK_REACH ^ 2 then return end
+
+        local inflictor = dmgInfo:GetInflictor()
+        if IsValid(inflictor) and inflictor == attacker and attacker.GetActiveWeapon then inflictor = attacker:GetActiveWeapon() end
+        local unarmed = not IsValid(inflictor) or inflictor == attacker or UNARMED_CLASSES[inflictor:GetClass()] == true
+
+        if unarmed then
+            shockAttacker(ply, attacker, 1)
+        elseif math.Rand(0, 1) < SHOCK_MELEE_CHANCE then
+            shockAttacker(ply, attacker, 0.6)
+        end
+    end
+
     function hg.PulseShieldBlock(ply, ent, dmgInfo)
         if not hg.PulseShieldActive(ply) then return false end
         local damage = dmgInfo:GetDamage()
@@ -473,9 +550,22 @@ if SERVER then
 
         setPower(ply, ply.HEV.Power - damage * SHIELD_DRAIN)
         shieldEffects(ply, ent, dmgInfo:GetDamagePosition())
+        conduct(ply, dmgInfo)
         dmgInfo:SetDamage(0)
+        dmgInfo:SetDamageForce(vector_origin)
         return true
     end
+
+    function hg.PulseShieldOwner(ent)
+        if not IsValid(ent) then return end
+        local ply = ent:IsPlayer() and ent or hg.RagdollOwner and hg.RagdollOwner(ent)
+        if hg.PulseShieldActive(ply) then return ply end
+    end
+
+    hook.Add("EntityTakeDamage", "HG_PulseShield", function(ent, dmgInfo)
+        local ply = hg.PulseShieldOwner(ent)
+        if ply and hg.PulseShieldBlock(ply, ent, dmgInfo) then return true end
+    end, HOOK_HIGH or -1)
 end
 
 if CLIENT then
@@ -549,10 +639,15 @@ if CLIENT then
     local oldAmmoTxt = 0
     local o2lerp = 0
     local posSight = Vector(ScrW(),ScrH(),0)
+    local function previewing(ply)
+        return ply == LocalPlayer() and hg.HudEdit ~= nil and hg.HudEdit.PreviewSuit == "Gordon"
+    end
+
     function CLASS.HUDPaint(self)
         if not self:Alive() then return end
-        if not hg.HasHEVHelmet(self) then return end
-        local hasSuit = self:GetNetVar("HEVSuit")
+        local preview = previewing(self)
+        if not hg.HasHEVHelmet(self) and not preview then return end
+        local hasSuit = self:GetNetVar("HEVSuit") or preview
 
         local FRT = FrameTime() * 5
         if hasSuit then
@@ -668,19 +763,49 @@ if CLIENT then
     end
 
     local hevMat = Material("sprites/mat_jack_helmoverlay_r")
-    hook.Add("RenderScreenspaceEffects","HEV_helmet",function()
-        if not hg.HasHEVHelmet(lply) then return end
-        if lply:Alive() then
-			surface.SetDrawColor(255,132,0,200)
-			surface.SetMaterial(hevMat)
-			surface.DrawTexturedRectRotated((ScrW()/2) - 5, (ScrH()/2) - 5, ScrW()  + 10, ScrH() + 450,180)
-        end
+    local function drawSuitHud()
         render.PushFilterMag(TEXFILTER.ANISOTROPIC)
         render.PushFilterMin(TEXFILTER.ANISOTROPIC)
             CLASS.HUDPaint(lply)
             if hg.DrawSuitECG then hg.DrawSuitECG(lply) end
         render.PopFilterMag()
         render.PopFilterMin()
+    end
+
+    local function hudFxEnabled()
+        return not hg.HudFx or hg.HudFx.Enabled()
+    end
+
+    hg.HudLayouts = hg.HudLayouts or {}
+    hg.HudLayouts.Gordon = function()
+        local fx = hg.HudFx
+        if not fx then return {} end
+        local sizeW, sizeH = ScrW() * 0.12, ScrH() * 0.075
+
+        return {
+            fx.PanelRect("medicine", 0.065, 0.115, "HEVFontDefault", "HEVFontSmall", "Medicine"),
+            fx.PanelRect("armor", 0.19, 0.115, "HEVFontDefault", "HEVFontSmall", "Armor"),
+            fx.PanelRect("ammo", 0.945, 0.115, "HEVFontDefault", "HEVFontSmall", "Ammo"),
+            fx.PanelRect("blood", 0.035, 0.2, nil, "HEVFontSmall", "Blood/Ml"),
+            {label = "o2", x = ScrW() * 0.035, y = ScrH() * 0.2 + sizeH * 0.15, w = sizeW, h = ScrH() * 0.008},
+            hg.SuitECGRect and hg.SuitECGRect(),
+        }
+    end
+
+    hook.Add("RenderScreenspaceEffects","HEV_helmet",function()
+        if not hg.HasHEVHelmet(lply) and not previewing(lply) then return end
+        if lply:Alive() then
+			surface.SetDrawColor(255,132,0,200)
+			surface.SetMaterial(hevMat)
+			surface.DrawTexturedRectRotated((ScrW()/2) - 5, (ScrH()/2) - 5, ScrW()  + 10, ScrH() + 450,180)
+        end
+        if hudFxEnabled() then drawSuitHud() end
+    end)
+
+    hook.Add("HUDPaint","HEV_hud",function()
+        if hudFxEnabled() then return end
+        if not hg.HasHEVHelmet(lply) and not previewing(lply) then return end
+        drawSuitHud()
     end)
 
 end

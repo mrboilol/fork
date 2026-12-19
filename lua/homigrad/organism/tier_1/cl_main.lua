@@ -594,7 +594,7 @@ function hg.DrawIncapacitatedText()
 	remDeathStateColor.a = math.Clamp((INCAPACITATION_DEATH_TIME - remaining) / 2, 0, 1) * 255
 	local binding = input.LookupBinding("giveup")
 	binding = binding and binding ~= "" and string.upper(binding) or "K"
-	draw.SimpleText("Press " .. binding .. " to give up.", "HomigradFontTypewriterSmall", ScrW() / 2, ScrH() * 0.62 + ScreenScale(18), Color(210, 210, 210, remDeathStateColor.a * 0.8), TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
+	draw.SimpleText("Press " .. binding .. " to give up.", "HomigradFontTypewriterSmall", ScrW() / 2, ScrH() * 0.62 + ScreenScale(18), Color(225, 225, 225, remDeathStateColor.a * (170 / 255)), TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
 end
 
 hook.Add("Post Post Pre Post Processing", "organism-effects", function()

@@ -76,24 +76,12 @@ local achievement_color_text_dim = Color(160,160,160)
 local achievement_color_accent = Color(192,57,43)
 local achievement_gradient_right = Color(18,18,18,65)
 local achievement_overlay = Color(100,100,100,35)
-local achievement_bg = Color(10,10,19,235)
-local achievement_card = Color(20,20,30,120)
-local achievement_card_strong = Color(15,15,20,120)
+local achievement_bg = Color(10,10,10,235)
+local achievement_card = Color(20,20,20,120)
+local achievement_card_strong = Color(15,15,15,120)
 local achievement_border = Color(255,255,255,90)
 local achievement_placeholder = Material("homigrad/vgui/models/star.png", "smooth")
-local achievement_rarity_colors = {
-    Uncommon = Color(92, 184, 92),
-    Rare = Color(65, 135, 230),
-    Epic = Color(156, 82, 220),
-    Legendary = Color(240, 151, 40),
-    Mythic = Color(235, 62, 122),
-    Exotic = Color(235, 55, 45)
-}
-
-local function AchievementGetRarityColor(rarity)
-    local name = istable(rarity) and rarity.name or rarity
-    return achievement_rarity_colors[name] or achievement_rarity_colors.Uncommon
-end
+local achievement_tint = Color(175, 175, 175)
 
 local function AchievementFormatObtainedAt(timestamp)
     timestamp = tonumber(timestamp)
@@ -617,9 +605,8 @@ function hg.DrawAchievmentsMenu(ParentPanel)
     local detailIcon = vgui.Create("DPanel", detailContent)
     detailIcon:SetSize(MenuUnit(120), MenuUnit(120))
     detailIcon.IconMat = achievement_placeholder
-    detailIcon.RarityColor = achievement_rarity_colors.Uncommon
     detailIcon.Paint = function(self, w, h)
-        local rarityColor = self.RarityColor or achievement_rarity_colors.Uncommon
+        local rarityColor = achievement_tint
         surface.SetDrawColor(0, 0, 0, 120)
         surface.DrawRect(0, 0, w, h)
         surface.SetDrawColor(rarityColor.r, rarityColor.g, rarityColor.b, 210)
@@ -662,9 +649,8 @@ function hg.DrawAchievmentsMenu(ParentPanel)
 
     local detailBar = vgui.Create("DPanel", detailContent)
     detailBar.Progress = 0
-    detailBar.RarityColor = achievement_rarity_colors.Uncommon
     detailBar.Paint = function(self, w, h)
-        local rarityColor = self.RarityColor or achievement_rarity_colors.Uncommon
+        local rarityColor = achievement_tint
         surface.SetDrawColor(0, 0, 0, 160)
         surface.DrawRect(0, 0, w, h)
         surface.SetDrawColor(rarityColor.r, rarityColor.g, rarityColor.b, 220)
@@ -774,7 +760,7 @@ function hg.DrawAchievmentsMenu(ParentPanel)
             row.Paint = function(self, w, h)
                 local active = achievement_active_key == self.Entry.key
                 local alpha = 110 + math.floor((self.HoverLerp or 0) * 40)
-                local rarityColor = AchievementGetRarityColor(self.Entry.rarity)
+                local rarityColor = achievement_tint
                 local percentText = self.Entry.percent .. "%"
                 local percentFont = "ZCity_Ach_Tiny"
                 local nameFont = "ZCity_Ach_Small"
@@ -822,20 +808,12 @@ function hg.DrawAchievmentsMenu(ParentPanel)
         end
 
         detailIcon.IconMat = entry.image or achievement_placeholder
-        detailIcon.RarityColor = AchievementGetRarityColor(entry.rarity)
         detailName.DisplayText = string.upper(entry.name)
-        local rarity = entry.rarity
-        local rarityText = "Rarity: Unknown"
-        if rarity and (tonumber(rarity.total) or 0) > 0 then
-            rarityText = string.format("Rarity: %s | %.2f%% (%d / %d players)", tostring(rarity.name or "Unknown"), tonumber(rarity.percent) or 0, tonumber(rarity.owners) or 0, tonumber(rarity.total) or 0)
-        end
         local obtainedText = entry.completed and (" | Obtained: " .. AchievementFormatObtainedAt(entry.obtained_at)) or ""
-        detailStatus:SetText(entry.status .. " | " .. rarityText .. obtainedText)
-        detailStatus:SetTextColor(AchievementGetRarityColor(entry.rarity))
+        detailStatus:SetText(entry.status .. obtainedText)
         detailDesc:SetText(entry.description ~= "" and entry.description or "No description provided.")
         detailProgress:SetText(entry.current .. " / " .. entry.needed .. " progress")
         detailBar.Progress = entry.progress
-        detailBar.RarityColor = AchievementGetRarityColor(entry.rarity)
         detailContent:InvalidateLayout(true)
     end
 
@@ -915,20 +893,10 @@ end)
 
 hg.achievements.NewAchievements = hg.achievements.NewAchievements or {}
 local AchTable = hg.achievements.NewAchievements
-local achievement_rarity_sounds = {
-    Uncommon = "uncommon.MP3",
-    Rare = "rare.MP3",
-    Epic = "Epic.MP3",
-    Legendary = "legendary.MP3",
-    Mythic = "Mythic.MP3",
-    Exotic = "exotic.MP3"
-}
-
-local function PlayAchievementSound(rarity)
-    local fileName = achievement_rarity_sounds[rarity] or achievement_rarity_sounds.Uncommon
-    sound.PlayFile("sound/" .. fileName, "noplay", function(channel, errorID, errorName)
+local function PlayAchievementSound()
+    sound.PlayFile("sound/uncommon.MP3", "noplay", function(channel, errorID, errorName)
         if IsValid(channel) then
-            channel:SetVolume(1)
+            channel:SetVolume(0.5)
             channel:Play()
             return
         end
@@ -940,18 +908,8 @@ end
 net.Receive("hg_NewAchievement",function()
     local now = CurTime()
     local Ach = {start = now, time = now + 7.5, name = net.ReadString(), img = net.ReadString(), rarity = net.ReadString()}
-    Ach.sparks = {}
-    for i = 1, 12 do
-        Ach.sparks[i] = {
-            x = math.Rand(0.08, 0.32),
-            y = math.Rand(0.15, 0.85),
-            speed = math.Rand(0.05, 0.14),
-            size = math.Rand(1, 3),
-            phase = math.Rand(0, math.pi * 2)
-        }
-    end
     table.insert(AchTable,1,Ach)
-	PlayAchievementSound(Ach.rarity)
+	PlayAchievementSound()
 end)
 
 hook.Add("HUDPaint","hg_NewAchievement", function()
@@ -962,49 +920,36 @@ hook.Add("HUDPaint","hg_NewAchievement", function()
         if ach.time < now then table.remove(AchTable, i) continue end
 
         ach.img = isstring(ach.img) and Material(ach.img, "smooth") or ach.img
-        local rarityColor = AchievementGetRarityColor(ach.rarity)
         local elapsed = now - ach.start
         local remaining = ach.time - now
         local enter = math.ease.OutCubic(math.Clamp(elapsed / 0.45, 0, 1))
         local leave = math.ease.InCubic(math.Clamp(remaining / 0.55, 0, 1))
         local visibility = math.min(enter, leave)
-        local cardW = math.Clamp(ScrW() * 0.27, 380, 560)
-        local cardH = math.Clamp(ScrH() * 0.105, 94, 126)
-        local margin = math.max(20, ScrH() * 0.025)
+        local cardW = math.Clamp(ScrW() * 0.17, 250, 340)
+        local cardH = math.Clamp(ScrH() * 0.058, 52, 68)
+        local margin = math.max(16, ScrH() * 0.02)
         local x = ScrW() * 0.5 - cardW * 0.5
-        local targetY = margin + (i - 1) * (cardH + 12)
+        local targetY = margin + (i - 1) * (cardH + 8)
         local y = targetY - (1 - visibility) * (cardH + margin)
-        draw.RoundedBox(8, x, y, cardW, cardH, Color(9, 10, 16, 245 * visibility))
-        draw.RoundedBox(8, x, y, cardW, cardH, Color(rarityColor.r * 0.12, rarityColor.g * 0.12, rarityColor.b * 0.12, 190 * visibility))
-        surface.SetDrawColor(rarityColor.r, rarityColor.g, rarityColor.b, 245 * visibility)
-        surface.DrawRect(x, y, 5, cardH)
-        surface.DrawOutlinedRect(x, y, cardW, cardH, 2)
+        draw.RoundedBox(4, x, y, cardW, cardH, Color(12, 12, 12, 225 * visibility))
+        surface.SetDrawColor(70, 70, 70, 200 * visibility)
+        surface.DrawOutlinedRect(x, y, cardW, cardH, 1)
 
-        local iconSize = cardH - 24
-        local iconX, iconY = x + 16, y + 12
-        draw.RoundedBox(6, iconX, iconY, iconSize, iconSize, Color(0, 0, 0, 145 * visibility))
-        surface.SetDrawColor(rarityColor.r, rarityColor.g, rarityColor.b, 255 * visibility)
+        local iconSize = cardH - 20
+        local iconX, iconY = x + 10, y + 10
+        surface.SetDrawColor(175, 175, 175, 230 * visibility)
         surface.SetMaterial(ach.img or achievement_placeholder)
-        surface.DrawTexturedRect(iconX + 8, iconY + 8, iconSize - 16, iconSize - 16)
+        surface.DrawTexturedRect(iconX, iconY, iconSize, iconSize)
 
-        local textX = iconX + iconSize + 17
-        draw.SimpleText(string.upper(ach.rarity or "Uncommon") .. " ACHIEVEMENT", "ZCity_Ach_Tiny", textX, y + 20, rarityColor, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-        local availableTextW = cardW - (textX - x) - 18
+        local textX = iconX + iconSize + 12
+        local availableTextW = cardW - (textX - x) - 12
         local displayName = ach.name
-        surface.SetFont("HomigradFontMedium")
+        surface.SetFont("ZCity_Ach_Small")
         while #displayName > 3 and surface.GetTextSize(displayName) > availableTextW do
             displayName = displayName:sub(1, -2)
         end
         if displayName ~= ach.name then displayName = displayName:sub(1, -4) .. "..." end
-        draw.SimpleText(displayName, "HomigradFontMedium", textX, y + cardH * 0.53, Color(255, 255, 255, 255 * visibility), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-        draw.SimpleText("ACHIEVEMENT UNLOCKED", "ZCity_Ach_Tiny", textX, y + cardH - 20, Color(180, 185, 195, 230 * visibility), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-
-        for _, spark in ipairs(ach.sparks or {}) do
-            local sparkX = x + cardW * ((spark.x + elapsed * spark.speed) % 0.35)
-            local sparkY = y + cardH * spark.y + math.sin(now * 3 + spark.phase) * 5
-            local sparkAlpha = (90 + math.sin(now * 6 + spark.phase) * 70) * visibility
-            surface.SetDrawColor(rarityColor.r, rarityColor.g, rarityColor.b, sparkAlpha)
-            surface.DrawRect(sparkX, sparkY, spark.size, spark.size)
-        end
+        draw.SimpleText(displayName, "ZCity_Ach_Small", textX, y + cardH * 0.4, Color(215, 215, 215, 255 * visibility), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        draw.SimpleText("ACHIEVEMENT UNLOCKED", "ZCity_Ach_Tiny", textX, y + cardH * 0.72, Color(120, 120, 120, 230 * visibility), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
     end
 end)

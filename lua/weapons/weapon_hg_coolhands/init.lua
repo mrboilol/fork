@@ -144,9 +144,15 @@ local chokeMinStrength = 0.15
 local chokeStunTime = 3
 local chokeStruggleGain = 0.1
 local chokeInterruptDrop = 0.1
+local chokeStruggleArmCost = 5
+local chokeStruggleCoreCost = 2.5
 
 local function GetChokeArmStrength(ply)
-	return (hg.GetArmEffectiveness(ply, "larm") + hg.GetArmEffectiveness(ply, "rarm")) * 0.5
+	local arms = (hg.GetArmEffectiveness(ply, "larm") + hg.GetArmEffectiveness(ply, "rarm")) * 0.5
+	local stamina = ply.organism and ply.organism.stamina
+	local armStamina = stamina and (stamina.arms or hg.LIMB_STAMINA_MAX) or hg.LIMB_STAMINA_MAX
+
+	return arms * (0.35 + 0.65 * math.Clamp(armStamina / hg.LIMB_STAMINA_MAX, 0, 1))
 end
 
 local function GetChokeMobility(victim)
@@ -180,10 +186,17 @@ function hg.ChokeStruggle(victim)
 	local ability = math.Clamp((GetChokeMobility(victim) - 0.3) / 0.7, 0, 1)
 	state.bar = state.bar + chokeStruggleGain * ability ^ 1.5 * (1.6 - 0.9 * strength)
 
+	local chokerOrg = state.by.organism
+	if chokerOrg and chokerOrg.stamina and ability > 0 then
+		hg.organism.ConsumeLimbStamina(chokerOrg, "arms", chokeStruggleArmCost * ability)
+		chokerOrg.stamina.subadd = (chokerOrg.stamina.subadd or 0) + chokeStruggleCoreCost * ability
+	end
+
 	if state.bar >= 1 then
 		local choker = state.by
 		victim.hgChoke = nil
 		choker.hgChokeUntil = nil
+		choker:SetNWFloat("hgChokeUntil", 0)
 		hg.LightStunPlayer(choker, chokeStunTime)
 		victim:Notify("You break free.", 4, "hand_choke_free")
 		choker:Notify("They broke your hold.", 4, "hand_choke_broken")
@@ -212,6 +225,7 @@ function SWEP:ChokeThink(ply, victim, org)
 	state.bar = math.max(state.bar - 0.12 * (0.3 + 0.7 * strength) * dt, 0)
 	ply.hgChokeUntil = now + 0.3
 	ply.hgChokeVictim = victim
+	if ply:GetNWFloat("hgChokeUntil", 0) < now + 0.2 then ply:SetNWFloat("hgChokeUntil", now + 0.5) end
 
 	if org.o2 and org.o2[1] then
 		org.o2[1] = math.max(org.o2[1] - 7 * strength * dt, 0)
@@ -232,6 +246,7 @@ hook.Add("EntityTakeDamage", "HG_ChokeInterrupt", function(ent, dmginfo)
 		local victim = ent.hgChokeVictim
 		if attacker == ent or attacker == victim then return end
 		ent.hgChokeUntil = nil
+		ent:SetNWFloat("hgChokeUntil", 0)
 		if IsValid(victim) then victim.hgChoke = nil end
 		timer.Simple(0, function()
 			if IsValid(ent) then hg.LightStunPlayer(ent, chokeStunTime) end

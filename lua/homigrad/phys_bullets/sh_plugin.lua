@@ -647,14 +647,33 @@ PLUGIN.PenetrationDamageMul = {
 						hg.BallisticDamageTrace = hg.BallisticDamageTrace or setmetatable({}, {__mode = "k"})
 						hg.BallisticDamageTrace[dmg] = table.Copy(trace)
 						local previousHit = hg.ActiveBallisticHit
-						hg.ActiveBallisticHit = {trace = hg.BallisticDamageTrace[dmg], processed = hg.EquipmentImpact and hg.EquipmentImpact.ProcessedDamage[dmg]}
-						if not (trace.Entity:IsWeapon() and not IsValid(trace.Entity:GetOwner())) then
+						hg.ActiveBallisticHit = {trace = hg.BallisticDamageTrace[dmg], processed = hg.EquipmentImpact and hg.EquipmentImpact.ProcessedDamage[dmg], bullet = self}
+						local shieldOwner = hg.PulseShieldOwner and hg.PulseShieldOwner(trace.Entity)
+						if shieldOwner then
+							hg.PulseShieldBlock(shieldOwner, trace.Entity, dmg)
+						elseif not (trace.Entity:IsWeapon() and not IsValid(trace.Entity:GetOwner())) then
 							trace.Entity:DispatchTraceAttack(dmg, trace, dir)
 						end
 						hg.ActiveBallisticHit = previousHit
 						hg.BallisticDamageTrace[dmg] = nil
 						hg.BallisticDamageInfo[dmg] = nil
 						if IsValid(ballisticInflictor) and ballisticInflictor.bullet == self then ballisticInflictor.bullet = previousBullet end
+
+						local rebound = self.HGShieldRebound
+						if(rebound)then
+							self.HGShieldRebound = nil
+							len_before = len_before * 0.85
+							len = len_before
+							vel_normal = rebound
+							vel_vector = rebound * len
+							self.Vel = vel_vector
+							self.Pos = trace.HitPos + rebound * 4
+							self.Damage = (self.Damage or 0) * 0.8
+							self.TraceFilter = trace.Entity
+							PLUGIN.PlayImpactSound(trace, true)
+
+							goto phys_bullets_continue
+						end
 
 						if(trace.Entity.organism)then
 							if(HG_BulletImpactSounds)then

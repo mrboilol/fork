@@ -9,6 +9,9 @@ function hg.organism.OrganSystemsEnabled()
 	return hg_huyorgans:GetBool()
 end
 
+hg.organism.INCAP_SOFT_TIME = 25
+hg.organism.INCAP_TRACK_TIME = 20
+
 function hg.organism.IncapacitationEnabled()
 	return hg_incapacitation:GetBool()
 end
@@ -273,6 +276,8 @@ hook.Add("Org Clear", "Main", function(org)
 	org.lastSeizureTemperature = org.temperature
 	org.deathStateEnd = nil
 	org.deathStateRemaining = nil
+	org.incapSoft = nil
+	org.incapSoftRemaining = nil
 	org.deathStateKilled = nil
 	org.fatalBrainDeath = nil
 	org.tmpBrainLossBase = nil
@@ -586,6 +591,7 @@ local function send_organism(org, ply, recipientForce, reliable)
 	sendtable.critical = org.critical
 	sendtable.incapacitated = org.incapacitated
 	sendtable.deathStateEnd = org.deathStateEnd or 0
+	sendtable.incapSoft = org.incapSoft or 0
 	sendtable.berserkActive2 = org.silentBerserk and false or org.berserkActive2
 	sendtable.noradrenalineActive = org.noradrenalineActive
 	sendtable.superfighter = org.superfighter
@@ -610,7 +616,7 @@ local function send_organism(org, ply, recipientForce, reliable)
 		"incapReason", "deathCause", "defibDeathGrace", "brainRate", "uncon_timer", "otrubMinUntil", "fatalDamageQueued",
 		"softBrute", "softBurn", "deepBrute", "deepBurn", "permTissue", "muscle", "painStage", "breathLabored",
 		"bloodph", "bicarb", "hepaticFailure", "hepaticToxin", "septicShock", "acidosis", "alkalosis", "infection", "antibiotics", "wbc", "leukopenia",
-		"simpleMode", "simple", "fever", "paco2", "lactaid", "sepsisSource", "renalFailure", "heatProduction", "shivering", "metabolicDemand",
+		"simpleMode", "simple", "fever", "paco2", "lactaid", "sepsisSource", "renalFailure", "heatProduction", "shivering", "metabolicDemand", "sweat", "exertionWork", "exertionHeat", "exertionPerfusionDeficit",
 		"chronicStrain", "pulseDeficit", "clotBurden", "pulmonaryEmbolism", "streptokinase", "hydration", "hemothoraxL", "hemothoraxR",
 		"citrate", "thiamine", "stimulant", "tranexamic_acid", "naloxone", "fearadd", "goodmood", "hopelessness", "desolation", "resignation", "medical_infection",
 		"brainFog", "cerebralHypoperfusion", "cerebralFlowMul", "rhabdo", "myoglobin", "hyperkalemia", "peritonitis", "gutPerforation", "uremia", "acidContractility", "catecholamineResponse", "thirst", "regeneratehp", "bodyoxygen"
@@ -848,7 +854,7 @@ local function send_bareinfo(org, force, reliable)
 		"ventricularTachycardia", "terminalRhythm", "rhythmRecoveryUntil", "defibDeathGrace",
 		"softBrute", "softBurn", "deepBrute", "deepBurn", "permTissue", "muscle", "painStage", "breathLabored",
 		"bloodph", "bicarb", "hepaticFailure", "hepaticToxin", "septicShock", "acidosis", "alkalosis", "infection", "antibiotics", "wbc", "leukopenia",
-		"simpleMode", "simple", "fever", "paco2", "lactaid", "sepsisSource", "renalFailure", "heatProduction", "shivering", "metabolicDemand",
+		"simpleMode", "simple", "fever", "paco2", "lactaid", "sepsisSource", "renalFailure", "heatProduction", "shivering", "metabolicDemand", "sweat", "exertionWork", "exertionHeat", "exertionPerfusionDeficit",
 		"chronicStrain", "pulseDeficit", "clotBurden", "pulmonaryEmbolism", "streptokinase", "hydration", "hemothoraxL", "hemothoraxR",
 		"citrate", "thiamine", "stimulant", "tranexamic_acid", "naloxone", "fearadd", "goodmood", "hopelessness", "desolation", "resignation", "medical_infection",
 		"brainFog", "cerebralHypoperfusion", "cerebralFlowMul", "rhabdo", "myoglobin", "hyperkalemia", "peritonitis", "gutPerforation", "uremia", "acidContractility", "catecholamineResponse", "thirst", "regeneratehp", "bodyoxygen"
@@ -2074,21 +2080,38 @@ hook.Add("Org Think", "Main", function(owner, org, timeValue)
 	local incapacitationEnabled = not hg.organism.IncapacitationEnabled or hg.organism.IncapacitationEnabled()
 	local terminalIncapacitation = (incapacitationEnabled or org.simpleMode) and org.otrub and org.incapacitated
 	if isPly and owner:Alive() and terminalIncapacitation then
-		org.deathStateEnd = org.deathStateEnd or CurTime() + (org.deathStateRemaining or 45)
-		org.deathStateRemaining = nil
-		if (org.defibDeathGrace or 0) > CurTime() then org.deathStateEnd = org.defibDeathGrace end
-
 		local now = CurTime()
 		local lastTick = org.deathStateLastTick or now
 		org.deathStateLastTick = now
 		local elapsedTick = math.max(now - lastTick, 0)
-		if owner.DefibInProgress or (org.epinephrineResuscitationUntil or 0) > now then
-			org.deathStateEnd = org.deathStateEnd + elapsedTick * 0.9
-		elseif (org.cprSupportUntil or 0) > now and org.deathStateEnd - now > 20 then
-			org.deathStateEnd = org.deathStateEnd + elapsedTick
+
+		if not org.deathStateEnd and not org.simpleMode then
+			if org.deathStateRemaining then
+				org.deathStateEnd = now + org.deathStateRemaining
+				org.deathStateRemaining = nil
+				org.incapSoft = nil
+			else
+				local soft = org.incapSoft or org.incapSoftRemaining or hg.organism.INCAP_SOFT_TIME
+				org.incapSoftRemaining = nil
+				local rescue = math.Clamp(((tonumber(org.brainoxygen) or 0) - 0.16) / 0.54, 0, 1)
+				local rate = Lerp(rescue, -1, 0.5)
+				if owner.DefibInProgress or (org.epinephrineResuscitationUntil or 0) > now then rate = math.max(rate, 0) end
+				soft = math.min(soft + rate * elapsedTick, hg.organism.INCAP_SOFT_TIME)
+				if soft <= 0 or org.critical then
+					org.incapSoft = nil
+					org.deathStateEnd = now + hg.organism.INCAP_TRACK_TIME
+				else
+					org.incapSoft = soft
+				end
+			end
+		end
+		if not org.incapSoft then
+			org.deathStateEnd = org.deathStateEnd or now + (org.deathStateRemaining or hg.organism.INCAP_TRACK_TIME)
+			org.deathStateRemaining = nil
+			if (org.defibDeathGrace or 0) > now then org.deathStateEnd = math.max(org.deathStateEnd, org.defibDeathGrace) end
 		end
 
-		if CurTime() >= org.deathStateEnd and not org.deathStateKilled then
+		if org.deathStateEnd and now >= org.deathStateEnd and not org.deathStateKilled then
 			org.deathStateKilled = true
 			hg.organism.SetDeathCause(org, "death-state timer expired (unconscious + incapacitated)")
 			if org.analgesia > 1.5 or org.painkiller > 2.4 then
@@ -2100,10 +2123,14 @@ hook.Add("Org Think", "Main", function(owner, org, timeValue)
 	else
 		if hg_deathtimer_restart:GetBool() then
 			org.deathStateRemaining = nil
+			org.incapSoftRemaining = nil
 		elseif org.deathStateEnd then
 			org.deathStateRemaining = math.max(org.deathStateEnd - CurTime(), 0)
+		elseif org.incapSoft then
+			org.incapSoftRemaining = org.incapSoft
 		end
 		org.deathStateEnd = nil
+		org.incapSoft = nil
 		org.deathStateLastTick = nil
 		org.deathStateKilled = nil
 	end
@@ -2197,7 +2224,7 @@ hook.Add("Org Think", "Main", function(owner, org, timeValue)
 				local dyingThought = statusThoughtKey == "heartstop" or statusThoughtKey == "lowoxy" or statusThoughtKey == "blood2" or statusThoughtKey == "neardeath"
 				local statusCooldown = dyingThought and math.Rand(9, 13) or math.Rand(15, 22)
 				org.nextStatusThought = CurTime() + statusCooldown
-				owner:Thought(str, statusCooldown, statusThoughtKey or "phrase", 1, Color(255, math.Clamp(1 / hg.likely_to_phrase(owner) * 255, 0, 255), math.Clamp(1 / hg.likely_to_phrase(owner) * 255, 0, 255), 255))
+				owner:Thought(str, statusCooldown, hg.VoicedStatusKeys[statusThoughtKey] and "voice_" .. statusThoughtKey or statusThoughtKey or "phrase", 1, Color(255, math.Clamp(1 / hg.likely_to_phrase(owner) * 255, 0, 255), math.Clamp(1 / hg.likely_to_phrase(owner) * 255, 0, 255), 255))
 			end
 		end
 		if not org.otrub and not org.heartstop and CurTime() >= (org.nextFaintThought or 0)

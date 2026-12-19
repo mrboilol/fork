@@ -642,12 +642,9 @@ local function clearMedicalState()
 end
 
 function coarse.Tier(region)
-	local soft, bone = tissue[region] or 0, severity[region] or 0
-	if broken[region] and not partial[region] or soft >= K.COARSE.BLACK then return 3 end
-	if partial[region] or bone >= K.COARSE.RED or soft >= K.COARSE.RED then return 2 end
-	if bone >= K.COARSE.YELLOW or soft >= K.COARSE.YELLOW then return 1 end
+	local boneLoss = broken[region] and not partial[region] and K.COARSE.BROKEN_LOSS or (severity[region] or 0) * K.COARSE.BONE_LOSS
 
-	return 0
+	return K.COARSE.Stage(combine(boneLoss, tissue[region] or 0))
 end
 
 function coarse.Update()
@@ -655,19 +652,14 @@ function coarse.Update()
 		coarse[region] = coarse.Tier(region)
 	end
 	for _, limb in ipairs(K.LIMBS) do
-		local upper, lower = limb.upper, limb.lower
-		local upDisl, downDisl = dislocated[limb.dislocKeys.up], dislocated[limb.dislocKeys.down]
-		if upDisl then coarse[upper] = math.max(coarse[upper], 2) end
-		if downDisl then coarse[lower] = math.max(coarse[lower], 2) end
-		if upDisl and downDisl then coarse[upper], coarse[lower] = 3, 3 end
-		if limb.hand then coarse[limb.hand] = coarse[lower] end
+		if limb.hand then coarse[limb.hand] = coarse[limb.lower] end
 	end
 end
 
 local function updateMedicalState(ply, body)
 	clearMedicalState()
 	local localPly = LocalPlayer()
-	coarse.detailed = not IsValid(localPly) or localPly:GetNWBool("hg_chipped")
+	coarse.detailed = not IsValid(localPly) or (hg.IsHudChipped and hg.IsHudChipped(localPly) or localPly:GetNWBool("hg_chipped"))
 
 	local org = ply.new_organism or ply.organism
 	if not istable(org) and IsValid(body) and body ~= ply then org = body.new_organism or body.organism end
@@ -895,10 +887,11 @@ local function flatStops(value)
 	return last[2], last[3], last[4]
 end
 
-local function setFlatFill(region, shade)
+local function setFlatFill(region)
 	local red, green, blue
-	local tier = not coarse.detailed and K.COARSE.COLORS[coarse[region] or 0]
-	if tier then
+	local stage = not coarse.detailed and K.COARSE.STAGES[coarse[region] or 0]
+	if stage then
+		local tier = stage[2]
 		red, green, blue = tier[1], tier[2], tier[3]
 	elseif coarse.detailed then
 		red, green, blue = flatStops(tissue[region] or 0)
@@ -906,26 +899,18 @@ local function setFlatFill(region, shade)
 		red, green, blue = K.FLAT.HEALTHY[1], K.FLAT.HEALTHY[2], K.FLAT.HEALTHY[3]
 	end
 
-	local bleed = math_Clamp(bleedLevel[region] or 0, 0, 1)
-	if bleed > 0 and not tourniquet[region] then
-		local t = bleed * K.FLAT.BLEED_TINT
-		if arterial[region] then t = t * (1 - K.CFG.ARTERIAL_PULSE_DEPTH * (0.5 + 0.5 * math_sin(CurTime() * pulseHz * K.CFG.TAU))) end
-		local tint = K.FLAT.BLEED
-		red, green, blue = red + (tint[1] - red) * t, green + (tint[2] - green) * t, blue + (tint[3] - blue) * t
-	end
-
-	setDrawColor(red * shade, green * shade, blue * shade, 255)
+	setDrawColor(red, green, blue, 255 * K.FLAT.LAYER_ALPHA)
 end
 
-local function setBoneFill(region, shade)
+local function setBoneFill(region)
 	if not partial[region] then
 		local color = K.FLAT.BROKEN
-		setDrawColor(color[1] * shade, color[2] * shade, color[3] * shade, 255)
+		setDrawColor(color[1], color[2], color[3], 255)
 		return
 	end
 
 	local red, green, blue = flatStops(severity[region] or 0)
-	setDrawColor(red * shade, green * shade, blue * shade, 255)
+	setDrawColor(red, green, blue, 255)
 end
 
 local function drawShapeExtras(shape, ax, ay, bx, by, r)
@@ -963,51 +948,101 @@ local function placeShape(shape)
 	shape.px, shape.py, shape.qx, shape.qy, shape.pr = ax, ay, bx, by, r
 end
 
-local function drawSplitShape(shape, x, y, r, shade)
+local function drawSplitFill(shape, x, y, r)
 	local angle = splitAngle(shape, x, y)
-	local near, far = angle + math.pi * 0.5, angle - math.pi * 0.5
-	setFlatFill(shape.region, shade)
-	polyHalfCircle(x, y, r, near)
-	setFlatFill(shape.splitRegion, shade)
-	polyHalfCircle(x, y, r, far)
-	if not coarse.detailed then return end
+	setFlatFill(shape.region)
+	polyHalfCircle(x, y, r, angle + math.pi * 0.5)
+	setFlatFill(shape.splitRegion)
+	polyHalfCircle(x, y, r, angle - math.pi * 0.5)
+end
 
+local function drawSplitBones(shape, x, y, r)
+	local angle = splitAngle(shape, x, y)
 	if broken[shape.region] then
-		setBoneFill(shape.region, shade)
-		polyHalfCircle(x, y, boneRod(shape.region, r), near)
+		setBoneFill(shape.region)
+		polyHalfCircle(x, y, boneRod(shape.region, r), angle + math.pi * 0.5)
 	end
 	if broken[shape.splitRegion] then
-		setBoneFill(shape.splitRegion, shade)
-		polyHalfCircle(x, y, boneRod(shape.splitRegion, r), far)
+		setBoneFill(shape.splitRegion)
+		polyHalfCircle(x, y, boneRod(shape.splitRegion, r), angle - math.pi * 0.5)
 	end
 end
 
-local function drawFlatShape(shape)
+local function shapeExtend(shape, r)
+	return shape.limb and r * K.FLAT.LIMB_EXTEND or r
+end
+
+local function shapeRound(shape)
+	return shape.region == "skull" and 1 or K.FLAT.CORNER
+end
+
+local function drawShapeFill(shape)
 	placeShape(shape)
 	local ax, ay, bx, by, r = shape.px, shape.py, shape.qx, shape.qy, shape.pr
-	local shade = math_Clamp(1 + shape.depth * K.FLAT.DEPTH_SHADE, K.FLAT.SHADE_MIN, K.FLAT.SHADE_MAX)
 	if shape.splitRegion then
-		drawSplitShape(shape, ax, ay, r, shade)
-	else
-		local region = shape.region
-		local extend = shape.limb and r * K.FLAT.LIMB_EXTEND or r
-		local round = region == "skull" and 1 or K.FLAT.CORNER
-		setFlatFill(region, shade)
-		polyRoundBox(ax, ay, bx, by, r, extend, r * round)
-		if coarse.detailed and broken[region] then
-			local rod = boneRod(region, r)
-			setBoneFill(region, shade)
-			polyRoundBox(ax, ay, bx, by, rod, shape.limb and extend or rod, rod * round)
+		drawSplitFill(shape, ax, ay, r)
+		return
+	end
+
+	setFlatFill(shape.region)
+	polyRoundBox(ax, ay, bx, by, r, shapeExtend(shape, r), r * shapeRound(shape))
+end
+
+local function drawShapeDetail(shape)
+	local ax, ay, bx, by, r = shape.px, shape.py, shape.qx, shape.qy, shape.pr
+	if coarse.detailed then
+		if shape.splitRegion then
+			drawSplitBones(shape, ax, ay, r)
+		elseif broken[shape.region] then
+			local rod = boneRod(shape.region, r)
+			setBoneFill(shape.region)
+			polyRoundBox(ax, ay, bx, by, rod, shape.limb and shapeExtend(shape, r) or rod, rod * shapeRound(shape))
 		end
 	end
 
 	drawShapeExtras(shape, ax, ay, bx, by, r)
 end
 
+local function drawShapeBleed(shape)
+	local region, split = shape.region, shape.splitRegion
+	local ax, ay, bx, by = shape.px, shape.py, shape.qx, shape.qy
+	local r = shape.pr + 1
+	local color = K.FLAT.BLEED_OUTLINE
+	if split then
+		local angle = splitAngle(shape, ax, ay)
+		for side = 1, 2 do
+			local part = side == 1 and region or split
+			local alpha = not tourniquet[part] and DRAW.BleedOutlineAlpha(bleedLevel[part], arterial[part], pulseHz) or 0
+			if alpha > 0 then
+				setDrawColor(color[1], color[2], color[3], 255 * alpha)
+				polyHalfCircle(ax, ay, r, angle + (side == 1 and 0.5 or -0.5) * math.pi)
+			end
+		end
+		return
+	end
+
+	local alpha = not tourniquet[region] and DRAW.BleedOutlineAlpha(bleedLevel[region], arterial[region], pulseHz) or 0
+	if alpha <= 0 then return end
+
+	setDrawColor(color[1], color[2], color[3], 255 * alpha)
+	polyRoundBox(ax, ay, bx, by, r, shapeExtend(shape, shape.pr) + 1, shape.pr * shapeRound(shape) + 1)
+end
+
 local function drawCircles()
 	table.sort(circleOrder, farthestFirst)
+	DRAW.StencilMarkBody()
+	DRAW.LayerBlend()
 	for i = 1, circleCount do
-		drawFlatShape(circles[circleOrder[i]])
+		drawShapeFill(circles[circleOrder[i]])
+	end
+	DRAW.StencilOutsideBody()
+	DRAW.OverBlend()
+	for i = circleCount, 1, -1 do
+		drawShapeBleed(circles[circleOrder[i]])
+	end
+	render.SetStencilEnable(false)
+	for i = 1, circleCount do
+		drawShapeDetail(circles[circleOrder[i]])
 	end
 end
 
@@ -1324,7 +1359,10 @@ local pixelTarget, pixelMaterial
 
 local function renderFigure()
 	local hudScale = hg.HudEdit and hg.HudEdit.Scale("subrosa") or 1
-	local size = ScrH() * K.CFG.PANEL_SIZE_FRACTION * (focus.active and focus.scale or hudScale)
+	local tpHud = not focus.active and hg.BodyStatusTP
+	local sx, sy
+	if tpHud then sx, sy = tpHud.ShoulderAnchor(getBodyEntity(LocalPlayer())) end
+	local size = ScrH() * K.CFG.PANEL_SIZE_FRACTION * (focus.active and focus.scale or hudScale) * (sx and tpHud.SHOULDER_SCALE or 1)
 	pixelScale = size / (K.CFG.FIGURE_EXTENT * K.DISPLAY_SPINE)
 	outlineWidth = math.max(K.SHAPE.OUTLINE_WIDTH * ScrH() / K.REFERENCE_SCREEN_HEIGHT, 1)
 	centerX = focus.active and focus.x or ScrH() * K.CFG.PANEL_MARGIN_FRACTION + size * 0.5
@@ -1339,7 +1377,10 @@ local function renderFigure()
 	end
 	targetZ = K.CFG.TARGET_HEIGHT * K.DISPLAY_SPINE
 
-	if not focus.active and hg.HudEdit then
+	if sx then
+		centerX = math.Clamp(sx, size * 0.5, ScrW() - size * 0.5)
+		centerY = math.Clamp(sy - size * 0.5, size * 0.5, ScrH() - size * 0.5)
+	elseif not focus.active and hg.HudEdit then
 		local ox, oy = hg.HudEdit.Offset("subrosa")
 		centerX = math.Clamp(centerX + ox, size * 0.25, ScrW() - size * 0.25)
 		centerY = math.Clamp(centerY + oy, size * 0.5, ScrH() - size * 0.5)
@@ -1355,8 +1396,8 @@ local function renderFigure()
 
 	local rtSize = K.FLAT.RT_SIZE
 	if not pixelTarget then
-		pixelTarget = GetRenderTargetEx("hg_bodystatus_pixel", rtSize, rtSize, RT_SIZE_LITERAL, MATERIAL_RT_DEPTH_NONE, 1 + 4 + 8 + 256 + 512, 0, IMAGE_FORMAT_RGBA8888)
-		pixelMaterial = CreateMaterial("hg_bodystatus_pixel", "UnlitGeneric", {
+		pixelTarget = GetRenderTargetEx("hg_bodystatus_pixel_stencil", rtSize, rtSize, RT_SIZE_LITERAL, MATERIAL_RT_DEPTH_SHARED, 1 + 4 + 8 + 256 + 512, 0, IMAGE_FORMAT_RGBA8888)
+		pixelMaterial = CreateMaterial("hg_bodystatus_pixel_stencil", "UnlitGeneric", {
 			["$basetexture"] = pixelTarget:GetName(),
 			["$translucent"] = "1",
 			["$vertexalpha"] = "1",
@@ -1365,9 +1406,11 @@ local function renderFigure()
 	end
 
 	local span = size * K.FLAT.REGION
-	local pixel = math.max(math.floor(K.FLAT.PIXEL * ScrH() / K.REFERENCE_SCREEN_HEIGHT + 0.5), 1, span / rtSize)
+	local pixel = math.max(math.floor(K.FLAT.PIXEL * ScrH() / K.REFERENCE_SCREEN_HEIGHT + 0.5), 1)
+	pixel = pixel * math.ceil(span / (rtSize * pixel))
 	local cells = math.min(math.ceil(span / pixel), rtSize)
-	local originX, originY = math.floor(centerX - cells * pixel * 0.5), math.floor(centerY - cells * pixel * 0.5)
+	local originX = math.floor((centerX - cells * pixel * 0.5) / pixel) * pixel
+	local originY = math.floor((centerY - cells * pixel * 0.5) / pixel) * pixel
 	local screenX, screenY, screenScale = centerX, centerY, pixelScale
 	centerX, centerY = (screenX - originX) / pixel, (screenY - originY) / pixel
 	pixelScale, rasterScale = screenScale / pixel, pixel
@@ -1375,7 +1418,7 @@ local function renderFigure()
 	local alphaMul, fade = surface.GetAlphaMultiplier(), displayFade
 	render.PushRenderTarget(pixelTarget)
 	render.OverrideAlphaWriteEnable(true, true)
-	render.Clear(0, 0, 0, 0)
+	render.Clear(0, 0, 0, 0, true, true)
 	cam.Start2D()
 	surface.SetAlphaMultiplier(1)
 	displayFade = 1
@@ -1383,6 +1426,8 @@ local function renderFigure()
 	queueBody()
 	local ok, err = pcall(drawCircles)
 	if ok and not focus.active then ok, err = pcall(drawDislocations) end
+	render.OverrideBlend(false)
+	render.SetStencilEnable(false)
 	displayFade = fade
 	surface.SetAlphaMultiplier(alphaMul)
 	cam.End2D()
@@ -1391,10 +1436,8 @@ local function renderFigure()
 	centerX, centerY, pixelScale, rasterScale = screenX, screenY, screenScale, 1
 	if not ok then error(err, 0) end
 
-	local uv = cells / rtSize
-	surface.SetMaterial(pixelMaterial)
-	surface.SetDrawColor(255, 255, 255, 255 * displayFade)
-	surface.DrawTexturedRectUV(originX, originY, cells * pixel, cells * pixel, 0, 0, uv, uv)
+	local uv, bias = cells / rtSize, 0.25 / (rtSize * pixel)
+	DRAW.DrawLayered(pixelMaterial, originX, originY, cells * pixel, cells * pixel, bias, bias, uv + bias, uv + bias, displayFade * K.FLAT.ALPHA)
 end
 
 local idleProxy
@@ -1430,14 +1473,15 @@ local function drawBodyStatus(subject)
 
 	local ply = subject or LocalPlayer()
 	local body = getBodyEntity(ply)
-	trackedBody = not focus.active and body or nil
+	local idle = focus.active or (hg.BodyStatusTP and hg.BodyStatusTP.IdleOn())
+	trackedBody = not idle and body or nil
 	if not IsValid(body) or body:IsDormant() then return end
 	woundSource = ply:Alive() and ply or body
 
 	local now = CurTime()
 	local snap = body ~= lastBody or now - lastDrawTime > K.CFG.SNAP_AFTER_HIDDEN
 	if snap then smoothValid[K.POINT.PELVIS] = false end
-	if focus.active then
+	if idle then
 		local proxy = getIdleProxy(body:GetModel())
 		if not proxy then return end
 		captureBones(proxy)
@@ -1462,6 +1506,24 @@ local function drawBodyStatus(subject)
 end
 
 hg.BodyStatus = hg.BodyStatus or {}
+
+function hg.BodyStatus.ReadBleeding(ply, body, outLevel, outArterial)
+	for _, region in ipairs(K.REGIONS) do
+		outLevel[region], outArterial[region] = 0, false
+	end
+
+	local org = ply.new_organism or ply.organism
+	if not istable(org) and IsValid(body) and body ~= ply then org = body.new_organism or body.organism end
+	if not istable(org) then return K.DEFAULT_PULSE / K.SECONDS_PER_MINUTE end
+
+	local source = ply:Alive() and ply or body
+	collectWounds(org, source.wounds, source.arterialwounds)
+	for _, region in ipairs(K.REGIONS) do
+		outLevel[region], outArterial[region] = bleedLevel[region], arterial[region]
+	end
+
+	return math_Clamp((tonumber(org.pulse) or K.DEFAULT_PULSE) / K.SECONDS_PER_MINUTE, 0.5, 3)
+end
 
 function hg.BodyStatus.DrawOther(subject, x, y, scale, alpha)
 	if IsValid(subject) and subject:IsRagdoll() and hg.RagdollOwner then subject = hg.RagdollOwner(subject) or subject end

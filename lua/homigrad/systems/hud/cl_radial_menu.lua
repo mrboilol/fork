@@ -321,7 +321,6 @@ local surface, draw, hook, IsColor, IsValid, math, input = surface, draw, hook, 
 local radialBackgroundColor = Color(0, 0, 0, 220)
 local radialRingColor = Color(0, 0, 0, 255)
 local radialInnerColor = Color(0, 0, 0, 0)
-local radialOutlineColor = Color(255, 255, 255, 255)
 local radialTextColor = Color(245, 245, 245, 255)
 local radialFallbackTextColor = Color(18, 18, 18, 255)
 local radialCenterTextAlpha = 0
@@ -391,27 +390,6 @@ local function DrawFilledCircle(x, y, radius, segments, color)
 	draw.NoTexture()
 	surface.SetDrawColor(color)
 	surface.DrawPoly(poly)
-end
-
-local function DrawCircleRing(x, y, innerRadius, outerRadius, segments, color)
-	draw.NoTexture()
-	surface.SetDrawColor(color)
-
-	for i = 0, segments - 1 do
-		local ang1 = math.rad((i / segments) * -360)
-		local ang2 = math.rad(((i + 1) / segments) * -360)
-		local sin1 = math.sin(ang1)
-		local cos1 = math.cos(ang1)
-		local sin2 = math.sin(ang2)
-		local cos2 = math.cos(ang2)
-
-		surface.DrawPoly({
-			{ x = x + sin1 * outerRadius, y = y + cos1 * outerRadius },
-			{ x = x + sin2 * outerRadius, y = y + cos2 * outerRadius },
-			{ x = x + sin2 * innerRadius, y = y + cos2 * innerRadius },
-			{ x = x + sin1 * innerRadius, y = y + cos1 * innerRadius }
-		})
-	end
 end
 
 local function GetRadialIcon(option)
@@ -599,8 +577,6 @@ local function DrawRadialItemDescription(option, itemX, itemY, directionX, iconS
 
 	surface.SetDrawColor(0, 0, 0, 195 * alpha)
 	surface.DrawRect(boxX, boxY, textWidth + padding * 2, boxHeight)
-	surface.SetDrawColor(235, 235, 235, 90 * alpha)
-	surface.DrawOutlinedRect(boxX, boxY, textWidth + padding * 2, boxHeight, 1)
 
 	for index, line in ipairs(lines) do
 		local y = boxY + padding + (index - 1) * lineHeight
@@ -857,11 +833,8 @@ local function CreateRadialMenu(options_arg, bAutoClose)
 		surface.DrawRect(0, 0, w, h)
 
 		DrawFilledCircle(centerX, centerY, outerRadius, radialDrawSegments, Color(radialRingColor.r, radialRingColor.g, radialRingColor.b, radialRingColor.a * viewLerp))
-		local outlineWidth = 1.75 * modernHudScale * viewLerp
 		local centerSubject = IsValid(options1.title) and options1.title.GetPlayerColor and options1.title or lply
 		local plyColor = centerSubject:GetPlayerColor():ToColor()
-		DrawCircleRing(centerX, centerY, outerRadius, outerRadius + outlineWidth, radialDrawSegments, Color(plyColor.r, plyColor.g, plyColor.b, radialOutlineColor.a * viewLerp))
-		DrawCircleRing(centerX, centerY, innerRadius - outlineWidth, innerRadius, radialDrawSegments, Color(plyColor.r, plyColor.g, plyColor.b, radialOutlineColor.a * viewLerp))
 
 		local hoveredText = nil
 

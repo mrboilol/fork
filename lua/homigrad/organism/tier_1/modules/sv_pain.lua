@@ -512,10 +512,6 @@ module[2] = function(owner, org, timeValue)
 	hg.organism.UpdatePainShock(org, min(org.pain_turn * pain_fake_threshold, painConfig.shock.hardLimit), timeValue)
 	org.nearpainlimit = not org.otrub and (org.pain >= org.pain_turn * pain_fake_threshold or org.painCollapsed == true)
 	org.painStage = hg.organism.GetPainStage(org.pain)
-	if org.isPly and org.pain >= painConfig.stages[4] and not org.otrub and IsValid(owner) and owner.Notify and owner:GetInfoNum("hg_newthoughts", 0) <= 0 then
-		local sharpPain = hg.sharp_pain
-		owner:Notify(sharpPain and sharpPain[math.random(#sharpPain)] or "AAAAAAAAAAAAAGHH!", 8, "pain_scream", 0, nil, Color(255, 80, 80))
-	end
 
 	local headApplied = spine2Broken and add or math.min(queuedHeadPain, add)
 	local bodyApplied = add - headApplied

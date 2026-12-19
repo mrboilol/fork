@@ -141,6 +141,7 @@ end)
 local drawFinalVitalsVignettes
 hook.Add("RenderScreenspaceEffects", "homigrad", function()
 	if RENDERING_SCOPE then return end
+	if hg.HudFx then hg.HudFx.Draw() end
 	tab["$pp_colour_brightness"] = 0
 	tab["$pp_colour_contrast"] = 1
 	tab["$pp_colour_colour"] = 1
@@ -1707,7 +1708,10 @@ hook.Add("Think", "HG_EngulfedFireSound", function()
 	engulfedFireStation:SetVolume(engulfedFireVolume)
 end)
 
-hook.Add("PreDrawHUD", "HG_FinalVitalsVignettes", drawFinalVitalsVignettes)
+hook.Add("PreDrawHUD", "HG_FinalVitalsVignettes", function()
+	drawFinalVitalsVignettes()
+	if hg.HudFx then hg.HudFx.Begin() end
+end)
 
 function canRetrySound(key, station)
 	if IsValid(station) and station:GetState() == GMOD_CHANNEL_PLAYING then return false end
@@ -2701,7 +2705,7 @@ hook.Add("Post Post Processing", "ItHurts", function()
 			end
 
 			local lowO2Audio = ((org.o2[1] or 30) + (org.CO or 0)) < 25 or (simpleState and simpleState.oxy >= 50)
-			local dyingAudioTarget = simpleState and simpleDying or math.max(math.Clamp((lowO2Audio and (o2 - 1) / 99 or 0) +(brain > 0.2 and (brain - 0.2) * 2.5 or 0), 0, 1.2), simpleDying)
+			local dyingAudioTarget = simpleState and simpleDying or math.max(math.Clamp((lowO2Audio and math.max(o2 - 50, 0) / 50 or 0) +(brain > 0.2 and (brain - 0.2) * 2.5 or 0), 0, 1.2), simpleDying)
 			if bleedDyingSeverity > 0 then
 				dyingAudioTarget = math.max(dyingAudioTarget, bleedDyingSeverity * 1.15)
 			end
@@ -2710,6 +2714,7 @@ hook.Add("Post Post Processing", "ItHurts", function()
 			end
 
 			dyingAudioFade = LerpFT(simpleState and dyingAudioTarget < dyingAudioFade and 0.1 or 0.035, dyingAudioFade, dyingAudioTarget)
+			if dyingAudioTarget <= 0 and dyingAudioFade < 0.02 then dyingAudioFade = 0 end
 			local rawConsciousVol = math.Clamp(dyingAudioFade * (incapacitated and Lerp(incapacitationProgress, 0.9, 0.55) or 1), 0, 1.2)
 			local consciousVol = rawConsciousVol * hg.screeneffects_config.dyingSoundVolumeMul
 			terminalDyingVolume = incapacitated and consciousVol or 0
@@ -3166,7 +3171,7 @@ hook.Add("Post Post Processing", "ItHurts", function()
 		hg.SetHellVolume(0)
 	end
 
-	hg.screeneffects_sound.criticalFade = LerpFT(0.03, hg.screeneffects_sound.criticalFade or 0, (painMode == 6 or painMode == 7) and math.Clamp(((hg.GetCardiacSeverity and hg.GetCardiacSeverity(org) or 0) - hg.screeneffects_config.criticalSeverityStart) / (1 - hg.screeneffects_config.criticalSeverityStart), 0, 1) * hg.screeneffects_config.criticalLoopVolume or 0)
+	hg.screeneffects_sound.criticalFade = LerpFT(0.03, hg.screeneffects_sound.criticalFade or 0, (painMode == 6 or painMode == 7) and (not hg.GetHeartSoundTier or hg.GetHeartSoundTier(org) >= 3) and math.Clamp(((hg.GetCardiacSeverity and hg.GetCardiacSeverity(org) or 0) - hg.screeneffects_config.criticalSeverityStart) / (1 - hg.screeneffects_config.criticalSeverityStart), 0, 1) * hg.screeneffects_config.criticalLoopVolume or 0)
 	hg.ScreenEffectsLoop("criticalLoop", hg.screeneffects_config.criticalLoopPath, org.otrub and 0 or hg.screeneffects_sound.criticalFade)
 	hg.ScreenEffectsLoop("criticalLoopOtrub", hg.screeneffects_config.criticalLoopOtrubPath, org.otrub and hg.screeneffects_sound.criticalFade or 0)
 	hg.screeneffects_sound.wrapsFade = LerpFT(org.convulsing and 0.06 or 0.03, hg.screeneffects_sound.wrapsFade or 0, painMode == 7 and math.max(org.otrub and math.Clamp((O2Lerp - 20) / 80 + (brain > hg.organism.BRAIN_COMA and (brain - hg.organism.BRAIN_COMA) * 5 or 0), 0, 1) or 0, org.convulsing and not (GetConVar("hg_incapacitation") and GetConVar("hg_incapacitation"):GetBool()) and 1 or 0) or 0)
@@ -3694,7 +3699,7 @@ net.Receive("headtrauma_flash", function()
 	local trigger_tinnitus = net.ReadBool()
 
 	local lply = LocalPlayer()
-	if not IsValid(lply) then return end
+	if not IsValid(lply) or not lply:Alive() then return end
 	if lply.organism and lply.organism.otrub then return end
 
 	if trigger_tinnitus then
@@ -3885,5 +3890,6 @@ hook.Add("Think", "hg_asphyxiation_track", function()
 	end
 
 	asphyxiationFade = LerpFT(0.02, asphyxiationFade, target)
+	if target <= 0 and asphyxiationFade < 0.01 then asphyxiationFade = 0 end
 	AsphyxiationStation:SetVolume(asphyxiationFade * snd_musicvolume:GetFloat())
 end)

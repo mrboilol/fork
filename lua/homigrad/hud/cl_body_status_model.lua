@@ -1,4 +1,5 @@
 local K = include("homigrad/hud/cl_body_status_data.lua")
+local DRAW = include("homigrad/hud/cl_body_status_draw.lua")
 
 local IsValid = IsValid
 local CurTime = CurTime
@@ -9,7 +10,7 @@ local math_Clamp = math.Clamp
 local math_exp = math.exp
 local math_max = math.max
 
-local cvar = CreateClientConVar("hg_simplesubrosa", "1", true, false, "1 - sub rosa shows a flat white silhouette of your real pose tinted by damage instead of circles", 0, 1)
+local cvar = CreateClientConVar("hg_simplesubrosa", "1", true, false, "1 - sub rosa shows your real pose as flat layered body parts tinted by damage instead of circles", 0, 1)
 
 function hg.SimpleSubRosaEnabled()
 	return cvar:GetBool() and (not hg.SubRosaEnabled or hg.SubRosaEnabled())
@@ -24,28 +25,123 @@ local CFG = {
 	STRETCH_FACTOR = 4,
 	STRETCH_SLACK = 12,
 	FIT_SMOOTH_RATE = 6,
-	OUTLINE_PIXELS = 2,
 	DISLOCATION = 0.85,
 	TISSUE_BLACK = 0.95,
 	QUANT = 20,
-	OVERLAY_PULL = 6,
 	JAW_PLANE_LIFT = 0.35,
 	JAW_PLANE_TILT = 0.5,
 	STALE_CAPTURE = 2,
 	CAMERA_DISTANCE = 500,
+	RT_SIZE = 512,
+	SHOULDER_SCALE = 0.6,
+	SHOULDER_SMOOTH_RATE = 10,
+	SHOULDER_BONES = {"ValveBiped.Bip01_L_Clavicle", "ValveBiped.Bip01_L_UpperArm"},
 }
 
-local STOPS = {
-	{0, 1, 1, 1},
-	{0.5, 1, 0.84, 0.16},
-	{1, 0.85, 0.1, 0.1},
+local TP = {
+	idleCvar = CreateClientConVar("hg_subrosa_tpidle", "1", true, false, "1 - the body figure stays in an idle pose instead of copying your pose", 0, 1),
+	shoulderCvar = CreateClientConVar("hg_subrosa_shoulder", "1", true, false, "1 - in third person the body figure floats over your left shoulder", 0, 1),
+	SHOULDER_SCALE = CFG.SHOULDER_SCALE,
 }
-local BLACK = {0.07, 0.07, 0.07}
+hg.BodyStatusTP = TP
 
-local flatMat = CreateMaterial("hg_simplesubrosa_flat", "UnlitGeneric", {
+function TP.Active()
+	return hg.ThirdPersonActive and hg.ThirdPersonActive() or false
+end
+
+function TP.IdleOn()
+	return TP.idleCvar:GetBool()
+end
+
+function TP.ShoulderAnchor(body)
+	if not TP.shoulderCvar:GetBool() or not TP.Active() or not IsValid(body) then
+		TP.sx = nil
+		return
+	end
+
+	local bone
+	for _, name in ipairs(CFG.SHOULDER_BONES) do
+		bone = body:LookupBone(name)
+		if bone then break end
+	end
+	local matrix = bone and body:GetBoneMatrix(bone)
+	if not matrix then return end
+
+	local screen = matrix:GetTranslation():ToScreen()
+	if not screen.visible then return end
+
+	if TP.sx then
+		local blend = 1 - math_exp(-FrameTime() * CFG.SHOULDER_SMOOTH_RATE)
+		TP.sx = TP.sx + (screen.x - TP.sx) * blend
+		TP.sy = TP.sy + (screen.y - TP.sy) * blend
+	else
+		TP.sx, TP.sy = screen.x, screen.y
+	end
+
+	return TP.sx, TP.sy
+end
+
+function TP.ShoulderRect(body)
+	if not TP.ShoulderAnchor(body) then return end
+
+	local hudScale = (hg.HudEdit and hg.HudEdit.Scale("subrosa") or 1) * CFG.SHOULDER_SCALE
+	local w, h = ScrH() * CFG.WIDTH_FRACTION * hudScale, ScrH() * CFG.HEIGHT_FRACTION * hudScale
+	local x = math_Clamp(TP.sx - w * 0.5, 0, ScrW() - w)
+	local y = math_Clamp(TP.sy - h, 0, ScrH() - h)
+
+	return math.floor(x), math.floor(y), math.floor(w), math.floor(h)
+end
+
+function TP.IdleEntity(model)
+	local ent = TP.idleEnt
+	if IsValid(ent) and ent:GetModel() == model then return ent end
+	if IsValid(ent) then ent:Remove() end
+
+	ent = ClientsideModel(model, RENDERGROUP_OPAQUE)
+	TP.idleEnt = ent
+	if not IsValid(ent) then return end
+
+	ent:SetNoDraw(true)
+	ent:SetPos(vector_origin)
+	ent:SetAngles(angle_zero)
+	local seq = ent:SelectWeightedSequence(ACT_HL2MP_IDLE)
+	if not seq or seq < 0 then seq = ent:LookupSequence("idle_all_01") end
+	if seq and seq >= 0 then ent:ResetSequence(seq) end
+
+	return ent
+end
+
+function TP.IdlePose(body)
+	if not TP.idleCvar:GetBool() then
+		if IsValid(TP.idleEnt) then TP.idleEnt:Remove() end
+		TP.idleEnt = nil
+		return
+	end
+
+	local ent = TP.IdleEntity(body:GetModel())
+	if not ent then return end
+
+	local duration = ent:SequenceDuration()
+	ent:SetCycle(duration > 0 and (CurTime() / duration) % 1 or 0)
+	ent:InvalidateBoneCache()
+	ent:SetupBones()
+
+	return ent
+end
+
+local STOPS = {}
+for index, stop in ipairs(K.FLAT.STOPS) do
+	STOPS[index] = {stop[1], stop[2] / 255, stop[3] / 255, stop[4] / 255}
+end
+local BLACK = {K.FLAT.BROKEN[1] / 255, K.FLAT.BROKEN[2] / 255, K.FLAT.BROKEN[3] / 255}
+
+local flatMat = CreateMaterial("hg_simplesubrosa_layer", "UnlitGeneric", {
 	["$basetexture"] = "color/white",
 	["$model"] = 1,
 	["$nocull"] = 1,
+	["$translucent"] = 1,
+	["$vertexalpha"] = 1,
+	["$ignorez"] = 1,
 })
 
 local NAMED_REGIONS = {
@@ -87,6 +183,9 @@ local BELOW_SPINE1 = {"abdomen", "pelvis", "llegup", "lleg", "rlegup", "rleg"}
 local BELOW_SPINE2 = {"chest", "abdomen", "pelvis", "llegup", "lleg", "rlegup", "rleg"}
 
 local level, black, missing = {}, {}, {}
+local dislocatedPoints, jointBones = {}, {}
+local bleed, bleedArterial = {}, {}
+local bleedPulse = 1.2
 local detailed = true
 local baseVisible = {}
 local tinted, tintedCount = {}, 0
@@ -151,11 +250,8 @@ local function regionKey(region)
 	if black[region] then return -1 end
 
 	if not detailed then
-		local value = level[region] or 0
-		if value >= K.COARSE.RED then return CFG.QUANT end
-		if value >= K.COARSE.YELLOW then return CFG.QUANT * 0.5 end
-
-		return 0
+		local stage = K.COARSE.Stage(level[region] or 0)
+		return stage > 0 and CFG.QUANT + stage or 0
 	end
 
 	return math.floor((level[region] or 0) * CFG.QUANT + 0.5)
@@ -163,6 +259,10 @@ end
 
 local function keyColor(key)
 	if key < 0 then return BLACK[1], BLACK[2], BLACK[3] end
+	if key > CFG.QUANT then
+		local color = K.COARSE.STAGES[key - CFG.QUANT][2]
+		return color[1], color[2], color[3]
+	end
 
 	local value = key / CFG.QUANT
 	for index = 2, #STOPS do
@@ -190,14 +290,10 @@ local function updateLimbs(org)
 		if hand then
 			missing[hand] = missing[lower] or org[hand .. "amputated"] == true
 		end
-
-		local upDisl = not missing[upper] and segmentDislocated(org, limb.base, "up")
-		local downDisl = not missing[upper] and segmentDislocated(org, limb.base, "down")
-		if upDisl then mark(upper, CFG.DISLOCATION) end
-		if downDisl then mark(lower, CFG.DISLOCATION) end
-		if upDisl and downDisl then
-			black[upper], black[lower] = true, true
-			if hand then black[hand] = true end
+		if not missing[upper] then
+			for segment, point in pairs(limb.joints) do
+				if segmentDislocated(org, limb.base, segment) then dislocatedPoints[#dislocatedPoints + 1] = point end
+			end
 		end
 	end
 end
@@ -243,11 +339,12 @@ end
 
 local function updateMedicalState(ply, body)
 	local localPly = LocalPlayer()
-	detailed = not IsValid(localPly) or localPly:GetNWBool("hg_chipped")
+	detailed = not IsValid(localPly) or (hg.IsHudChipped and hg.IsHudChipped(localPly) or localPly:GetNWBool("hg_chipped"))
 	for _, region in ipairs(REGIONS) do
 		level[region], black[region], missing[region] = 0, false, false
 	end
 
+	table.Empty(dislocatedPoints)
 	local org = ply.new_organism or ply.organism
 	if not istable(org) and IsValid(body) and body ~= ply then org = body.new_organism or body.organism end
 	if istable(org) then
@@ -259,6 +356,10 @@ local function updateMedicalState(ply, body)
 		updateTorso(org)
 	end
 
+	if hg.BodyStatus and hg.BodyStatus.ReadBleeding then
+		bleedPulse = hg.BodyStatus.ReadBleeding(ply, body, bleed, bleedArterial)
+		bleed.abdomen, bleedArterial.abdomen = bleed.pelvis, bleedArterial.pelvis
+	end
 	buildGroups()
 end
 
@@ -338,6 +439,9 @@ local function buildBoneMap(ent)
 	ids.head = lookupFirst(ent, B.HEAD)
 	ids.lThigh, ids.rThigh = lookupFirst(ent, B.L_THIGH), lookupFirst(ent, B.R_THIGH)
 	ids.lArm, ids.rArm = lookupFirst(ent, B.L_UPPERARM), lookupFirst(ent, B.R_UPPERARM)
+	for point, bone in pairs(K.LIMB_POINT_BONES) do
+		jointBones[point] = lookupFirst(ent, bone)
+	end
 	local eyes = ent:LookupAttachment("eyes")
 	ids.eyes = eyes and eyes > 0 and eyes or nil
 end
@@ -611,64 +715,146 @@ local function drawPass(ent, r, g, b)
 	ent:DrawModel()
 end
 
-local function drawHeadOverlay(root)
-	if missing.skull or skullKey == 0 and jawKey == 0 then return end
+local function keyPass(ent, key)
+	drawPass(ent, keyColor(key))
+end
 
+local function drawSplitHead(root)
 	local head = regionProxy("skull")
 	local normal, distance = headClipPlane(root)
 	if not normal then
-		if skullKey ~= 0 then drawPass(head, keyColor(skullKey)) end
+		keyPass(head, skullKey)
 		return
 	end
 
 	local previous = render.EnableClipping(true)
-	if skullKey ~= 0 then
-		render.PushCustomClipPlane(normal, distance)
-		drawPass(head, keyColor(skullKey))
-		render.PopCustomClipPlane()
-	end
-	if jawKey ~= 0 then
-		render.PushCustomClipPlane(-normal, -distance)
-		drawPass(head, keyColor(jawKey))
-		render.PopCustomClipPlane()
-	end
+	render.PushCustomClipPlane(normal, distance)
+	keyPass(head, skullKey)
+	render.PopCustomClipPlane()
+	render.PushCustomClipPlane(-normal, -distance)
+	keyPass(head, jawKey)
+	render.PopCustomClipPlane()
 	render.EnableClipping(previous)
 end
 
-local function drawOverlays(root)
-	for index = 1, tintedCount do
-		local region = tinted[index]
-		drawPass(regionProxy(region), keyColor(regionKey(region)))
+local regionHasBones = {}
+
+local function drawRegions(root)
+	for _, region in ipairs(REGIONS) do
+		regionHasBones[region] = false
 	end
-	if not hasJawBone then drawHeadOverlay(root) end
+	for i = 0, boneCount - 1 do
+		if haveWorld[i] and writable[i] then regionHasBones[boneRegion[i]] = true end
+	end
+
+	render.SetStencilEnable(true)
+	render.SetStencilWriteMask(255)
+	render.SetStencilTestMask(255)
+	render.ClearStencil()
+	render.SetStencilCompareFunction(STENCIL_NOTEQUAL)
+	render.SetStencilPassOperation(STENCIL_REPLACE)
+	render.SetStencilFailOperation(STENCIL_KEEP)
+	render.SetStencilZFailOperation(STENCIL_KEEP)
+	DRAW.LayerBlend()
+	render.SetBlend(K.FLAT.LAYER_ALPHA)
+
+	local layer = 0
+	for _, region in ipairs(REGIONS) do
+		if regionHasBones[region] and not missing[region] then
+			layer = layer + 1
+			render.SetStencilReferenceValue(layer)
+			if region == "skull" and not hasJawBone then
+				drawSplitHead(root)
+			else
+				keyPass(regionProxy(region), regionKey(region))
+			end
+		end
+	end
+
+	render.SetBlend(1)
+	render.OverrideBlend(false)
+	render.SetStencilEnable(false)
 end
 
-local OUTLINE_DIRS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {0.7071, 0.7071}, {-0.7071, 0.7071}, {0.7071, -0.7071}, {-0.7071, -0.7071}}
-
-local function startCam(x, y, w, h, half, dy, dz, pull)
+local function startCam(x, y, w, h, half, dy, dz)
 	local halfW = half * w / h
 	local camX = math_max(CFG.CAMERA_DISTANCE, boundsMax.x + half)
 	cam.Start({
 		type = "3D",
 		x = x, y = y, w = w, h = h,
-		origin = Vector(camX - (pull or 0), fitY + dy, fitZ + dz),
+		origin = Vector(camX, fitY + (dy or 0), fitZ + (dz or 0)),
 		angles = Angle(0, 180, 0),
 		ortho = {left = -halfW, right = halfW, top = -half, bottom = half},
 		znear = 1, zfar = camX - boundsMin.x + half,
 	})
 end
 
-local function drawOutline(x, y, w, h, half)
-	local step = 2 * half / h * math_max(1, CFG.OUTLINE_PIXELS * ScrH() / 1080)
-	for _, dir in ipairs(OUTLINE_DIRS) do
-		startCam(x, y, w, h, half, dir[1] * step, dir[2] * step)
-		if dir == OUTLINE_DIRS[1] then render.ClearDepth() end
-		local ok, err = pcall(drawPass, proxy, 0, 0, 0)
-		cam.End()
-		if not ok then return false, err end
+local OUTLINE_DIRS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}}
+
+local function regionBleedAlpha(region)
+	if missing[region] or not regionHasBones[region] then return 0 end
+
+	local level, art = bleed[region], bleedArterial[region]
+	if region == "skull" and not hasJawBone then
+		level, art = math_max(level or 0, bleed.jaw or 0), art or bleedArterial.jaw
 	end
 
-	return true
+	return DRAW.BleedOutlineAlpha(level, art, bleedPulse)
+end
+
+local function drawBleedOutlines(w, h, half)
+	local cell = 2 * half / h
+	local color = K.FLAT.BLEED_OUTLINE
+	render.SetStencilEnable(true)
+	DRAW.StencilOutsideBody()
+	DRAW.OverBlend()
+	for _, region in ipairs(REGIONS) do
+		local alpha = regionBleedAlpha(region)
+		if alpha > 0 then
+			render.SetBlend(alpha)
+			for _, dir in ipairs(OUTLINE_DIRS) do
+				startCam(0, 0, w, h, half, dir[1] * cell, dir[2] * cell)
+				drawPass(regionProxy(region), color[1] / 255, color[2] / 255, color[3] / 255)
+				cam.End()
+			end
+		end
+	end
+	render.SetBlend(1)
+	render.OverrideBlend(false)
+	render.SetStencilEnable(false)
+end
+
+local jointColor = Color(K.COLOR.DISLOCATION[1], K.COLOR.DISLOCATION[2], K.COLOR.DISLOCATION[3])
+
+local function drawDislocations(spineLength)
+	local radius = K.RADIUS.JOINT * spineLength
+	render.MaterialOverride()
+	render.SetColorModulation(1, 1, 1)
+	render.SetBlend(1)
+	render.SetColorMaterial()
+	cam.IgnoreZ(true)
+	for _, point in ipairs(dislocatedPoints) do
+		local bone = jointBones[point]
+		if bone and haveWorld[bone] then
+			render.DrawSphere(localMats[bone]:GetTranslation(), radius, 8, 8, jointColor)
+		end
+	end
+	cam.IgnoreZ(false)
+	render.MaterialOverride(flatMat)
+end
+
+local pixelTarget, pixelMaterial
+
+local function ensureTarget()
+	if pixelTarget then return end
+
+	pixelTarget = GetRenderTargetEx("hg_simplesubrosa_pixel", CFG.RT_SIZE, CFG.RT_SIZE, RT_SIZE_LITERAL, MATERIAL_RT_DEPTH_SHARED, 1 + 4 + 8 + 256 + 512, 0, IMAGE_FORMAT_RGBA8888)
+	pixelMaterial = CreateMaterial("hg_simplesubrosa_pixel", "UnlitGeneric", {
+		["$basetexture"] = pixelTarget:GetName(),
+		["$translucent"] = "1",
+		["$vertexalpha"] = "1",
+		["$vertexcolor"] = "1",
+	})
 end
 
 local function panelRect()
@@ -708,7 +894,12 @@ local function drawFigure(alpha)
 	trackedBody = body
 	if not IsValid(body) or body:IsDormant() or not getProxy(body) then return end
 
-	if captureBody ~= body or FrameNumber() - captureFrame > CFG.STALE_CAPTURE then
+	local idle = TP.IdlePose(body)
+	if idle then
+		trackedBody = nil
+		captureBones(idle)
+		captureFrame, capturePriority = FrameNumber(), 0
+	elseif captureBody ~= body or FrameNumber() - captureFrame > CFG.STALE_CAPTURE then
 		captureBones(body)
 		captureFrame, capturePriority = FrameNumber(), 0
 	end
@@ -736,7 +927,8 @@ local function drawFigure(alpha)
 	updateDisplayState(ply)
 	if displayFade < 0.01 then return end
 
-	local x, y, w, h = panelRect()
+	local x, y, w, h = TP.ShoulderRect(body)
+	if not x then x, y, w, h = panelRect() end
 	local pad = spineLength * CFG.FIT_PAD
 	local half = math_max((boundsMax.z - boundsMin.z) * 0.5 + pad, ((boundsMax.y - boundsMin.y) * 0.5 + pad) * h / w, CFG.REFERENCE_HALF)
 	local centerY, centerZ = (boundsMin.y + boundsMax.y) * 0.5, (boundsMin.z + boundsMax.z) * 0.5
@@ -749,24 +941,47 @@ local function drawFigure(alpha)
 		fitZ = fitZ + (centerZ - fitZ) * blend
 	end
 	half = fitHalf
+
+	local rtSize = CFG.RT_SIZE
+	local pixel = math_max(math.floor(K.FLAT.PIXEL * ScrH() / K.REFERENCE_SCREEN_HEIGHT + 0.5), 1)
+	pixel = pixel * math.ceil(math_max(w, h) / (rtSize * pixel))
+	local originX, originY = math.floor(x / pixel) * pixel, math.floor(y / pixel) * pixel
+	local cellsW = math.min(math.ceil((x + w - originX) / pixel), rtSize)
+	local cellsH = math.min(math.ceil((y + h - originY) / pixel), rtSize)
+
+	ensureTarget()
+	render.PushRenderTarget(pixelTarget)
+	render.OverrideAlphaWriteEnable(true, true)
+	render.Clear(0, 0, 0, 0, true, true)
 	render.SuppressEngineLighting(true)
 	render.MaterialOverride(flatMat)
-	render.SetBlend(alpha * displayFade)
-
-	local drawn, err = drawOutline(x, y, w, h, half)
-	startCam(x, y, w, h, half, 0, 0)
-	render.ClearDepth()
-	if drawn then drawn, err = pcall(drawPass, proxy, 1, 1, 1) end
-	cam.End()
-	startCam(x, y, w, h, half, 0, 0, CFG.OVERLAY_PULL * (body:GetModelScale() or 1))
-	if drawn then drawn, err = pcall(drawOverlays, root) end
-
 	render.SetBlend(1)
+	startCam(0, 0, cellsW, cellsH, half * cellsH * pixel / h)
+	local drawn, err = pcall(drawRegions, root)
+	cam.End()
+	if drawn then drawn, err = pcall(drawBleedOutlines, cellsW, cellsH, half * cellsH * pixel / h) end
+	if drawn and #dislocatedPoints > 0 then
+		startCam(0, 0, cellsW, cellsH, half * cellsH * pixel / h)
+		drawn, err = pcall(drawDislocations, spineLength)
+		cam.End()
+	end
+	if not drawn then
+		render.SetStencilEnable(false)
+		render.OverrideBlend(false)
+		render.SetBlend(1)
+	end
 	render.MaterialOverride()
 	render.SetColorModulation(1, 1, 1)
 	render.SuppressEngineLighting(false)
-	cam.End()
-	if not drawn then ErrorNoHalt(err, "\n") end
+	render.OverrideAlphaWriteEnable(false)
+	render.PopRenderTarget()
+	if not drawn then
+		ErrorNoHalt(err, "\n")
+		return
+	end
+
+	local bias = 0.25 / (rtSize * pixel)
+	DRAW.DrawLayered(pixelMaterial, originX, originY, cellsW * pixel, cellsH * pixel, bias, bias, cellsW / rtSize + bias, cellsH / rtSize + bias, alpha * displayFade * K.FLAT.ALPHA)
 end
 
 hook.Add("HUDPaint", "homigrad/body-status-model/draw", function()

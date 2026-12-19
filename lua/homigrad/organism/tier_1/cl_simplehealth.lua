@@ -426,8 +426,6 @@ local function nildoy()
 		surface.SetMaterial(material)
 		surface.DrawTexturedRect(innerX, innerY, inner, inner)
 	end
-
-	if alive and hg.DrawNilguyTooltip then hg.DrawNilguyTooltip(x, y, size) end
 end
 
 hook.Add("HUDPaint", "hg/simplehealth/face", nildoy)

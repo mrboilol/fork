@@ -10,10 +10,30 @@ local UNTHROTTLED_GROUPS = {
     blocked = true,
     status = true,
     good = true,
+    dying = true,
 }
 
 local function InDespair(ply)
     return (ply.despairUntil or 0) > CurTime()
+end
+
+local SIMPLE_GROUPS = {
+    dying = true,
+    despair = true,
+    trauma = true,
+    faint = true,
+    pain = true,
+}
+local SIMPLE_KEY_PATTERNS = {"low_stamina", "exhaust", "exert", "hgstatus_simpleblood2", "hgstatus_simplehealth3"}
+hg.SevereThoughtKeys = hg.SevereThoughtKeys or {}
+
+function hg.IsSevereThought(group, msgKey)
+    if SIMPLE_GROUPS[group] or hg.SevereThoughtKeys[msgKey] then return true end
+    msgKey = string.lower(tostring(msgKey or ""))
+    for _, pattern in ipairs(SIMPLE_KEY_PATTERNS) do
+        if string.find(msgKey, pattern, 1, true) then return true end
+    end
+    return false
 end
 
 local function SCPCBThoughtDamageType(dmginfo, target)
@@ -131,14 +151,13 @@ function hg.CombatThought(ply, pool)
 
     local isMulti = multiBulletPools[pool] == true
     local isNear = pool == "near_shot"
-    local useNew = ply:GetInfoNum("hg_newthoughts", 0) > 0
-    if useNew and not isNear and not isMulti then return false end
-    if not useNew and pool ~= "multi_hit" then return false end
+    if not isNear and not isMulti then return false end
+    if ply:GetInfoNum("hg_thought_simple", 0) > 0 then return false end
 
     local now = CurTime()
     local cdKey = isMulti and "nextMultiBulletThought" or isNear and "nextNearShotThought" or "nextCombatThought"
     if (ply[cdKey] or 0) > now then return false end
-    ply[cdKey] = now + (not useNew and 20 or isMulti and 4 or isNear and 5 or 8)
+    ply[cdKey] = now + (isMulti and 4 or isNear and 5 or 8)
 
     local msg = options[math.random(#options)]
     if ply.lastCombatThoughtText == msg then msg = options[math.random(#options)] end
@@ -146,20 +165,12 @@ function hg.CombatThought(ply, pool)
 
     if org then org.nextStatusThought = math.max(org.nextStatusThought or 0, now + 6) end
 
-    if useNew then
-        ply.nextThoughtGlobal = now + THOUGHT_GLOBAL_GAP
-        net.Start("HGThought")
-        net.WriteString(msg)
-        net.WriteColor(Color(255, 90, 90, 255))
-        net.WriteString("combat")
-        net.Send(ply)
-    else
-        net.Start("HGNotificate")
-        net.WriteString(msg)
-        net.WriteColor(Color(255, 90, 90, 255))
-        net.WriteUInt(110, 7)
-        net.Send(ply)
-    end
+    ply.nextThoughtGlobal = now + THOUGHT_GLOBAL_GAP
+    net.Start("HGThought")
+    net.WriteString(msg)
+    net.WriteColor(Color(255, 90, 90, 255))
+    net.WriteString("combat")
+    net.Send(ply)
 
     return true
 end
@@ -195,7 +206,6 @@ end
 
 SCPCBCreateThought = function(ply, category, dmgType)
     if not CreateThought or not IsValid(ply) or not ply:IsPlayer() then return end
-    if ply:GetInfoNum("hg_newthoughts", 0) <= 0 then return end
 
     local curTime = CurTime()
     if (ply.scpcbThoughtNext or 0) > curTime then return end
@@ -289,7 +299,7 @@ local function CreateNotification(ply, msg, delay, msgKey, showTime, func, clr)
     if ply.PlayerClassName and ply.PlayerClassName == "Gordon" and clr != hev_color then return end
     msgKey = msgKey or msg
 
-    if ply:GetInfoNum("hg_newthoughts", 0) > 0 and CreateThought then
+    if CreateThought then
         local thought = GetConditionThought(ply, msgKey, msg)
         if not thought then return false end
 
@@ -434,6 +444,7 @@ local function ResetNotification(ply, key)
 end
 
 local thoughtGroupPatterns = {
+    {"voice_", "dying"},
     {"blocked_", "blocked"},
     {"hgstatus_", "status"},
     {"hggood_", "good"},
@@ -468,7 +479,6 @@ CreateThought = function(ply, msg, delay, msgKey, showTime, clr, func)
     if ply.organism and ply.organism.otrub then return end
     if msg == "" then return end
     if InDespair(ply) then return false end
-    if ply:GetInfoNum("hg_newthoughts", 0) <= 0 then return false end
 
     msgKey = msgKey or msg
     ply.thoughtmsgs = ply.thoughtmsgs or {}
@@ -476,6 +486,7 @@ CreateThought = function(ply, msg, delay, msgKey, showTime, clr, func)
     ply.recentThoughtText = ply.recentThoughtText or {}
     local now = CurTime()
     local group = GetThoughtGroup(msgKey, msg)
+    if ply:GetInfoNum("hg_thought_simple", 0) > 0 and not hg.IsSevereThought(group, msgKey) then return false end
 
     local blocked = UNTHROTTLED_GROUPS[group] == true
     if not blocked and (ply.nextThoughtGlobal or 0) > now then return false end
@@ -508,7 +519,6 @@ CreateThought = function(ply, msg, delay, msgKey, showTime, clr, func)
     timer.Simple(showTime, function()
         if !IsValid(ply) then return end
         if !ply.thoughtmsgs[msgKey] then return end
-        if ply:GetInfoNum("hg_newthoughts", 0) <= 0 then return end
         if (ply.organism and ply.organism.otrub) or !ply:Alive() or InDespair(ply) then return end
         if func and isfunction(func) and func(ply) then return end
 
@@ -537,13 +547,9 @@ function hg.OtrubThought(ply, msg, clr)
 end
 
 local function CreateModeThought(ply, msg, delay, msgKey, showTime, clr, func)
-    if ply:GetInfoNum("hg_newthoughts", 0) > 0 then
-        local thought = msgKey and GetConditionThought(ply, msgKey, msg)
-        if thought then msg = thought end
-        return CreateThought(ply, msg, delay, msgKey, showTime, clr, func)
-    end
-
-    return CreateNotification(ply, msg, delay, msgKey, showTime, func, clr)
+    local thought = msgKey and GetConditionThought(ply, msgKey, msg)
+    if thought then msg = thought end
+    return CreateThought(ply, msg, delay, msgKey, showTime, clr, func)
 end
 
 local function SendThoughtClear(ply)
@@ -555,17 +561,10 @@ local function SendThoughtClear(ply)
 end
 
 local function SendDespairLine(ply, msg, clr, group)
-    if ply:GetInfoNum("hg_newthoughts", 0) > 0 then
-        net.Start("HGThought")
-        net.WriteString(msg)
-        net.WriteColor(clr)
-        net.WriteString(group)
-    else
-        net.Start("HGNotificate")
-        net.WriteString(FirstPerson(msg))
-        net.WriteColor(clr)
-        net.WriteUInt(110, 7)
-    end
+    net.Start("HGThought")
+    net.WriteString(msg)
+    net.WriteColor(clr)
+    net.WriteString(group)
     net.Send(ply)
 end
 
@@ -708,7 +707,7 @@ local PLAYER = FindMetaTable("Player")
 function PLAYER:Notify(...)
     if self.HasTrait and self:HasTrait("gurajchaka_child") then return end
     local msg, delay, msgKey, showTime, func, clr = ...
-    if self:GetInfoNum("hg_newthoughts", 0) > 0 and msgKey and hg.Thoughts.Condition(self, msgKey, true) then
+    if msgKey and hg.Thoughts.Condition(self, msgKey, true) then
         return CreateModeThought(self, msg, delay, msgKey, showTime, clr, func)
     end
     return CreateNotification(self, ...)
@@ -729,19 +728,11 @@ function PLAYER:InterruptThought(msg, clr)
     if InDespair(self) then return end
     clr = clr or color_white
     self.nextThoughtGlobal = CurTime() + 4
-    if self:GetInfoNum("hg_newthoughts", 0) > 0 then
-        net.Start("HGThought")
-        net.WriteString(msg)
-        net.WriteColor(Color(clr.r, clr.g, clr.b, 255))
-        net.WriteString("faint")
-        net.Send(self)
-    else
-        net.Start("HGNotificate")
-        net.WriteString(FirstPerson(msg))
-        net.WriteColor(Color(clr.r, clr.g, clr.b, 255))
-        net.WriteUInt(110, 7)
-        net.Send(self)
-    end
+    net.Start("HGThought")
+    net.WriteString(msg)
+    net.WriteColor(Color(clr.r, clr.g, clr.b, 255))
+    net.WriteString("faint")
+    net.Send(self)
 end
 
 function PLAYER:ResetNotification(key)
@@ -916,14 +907,6 @@ local function reportHit(ply, org, before, hit)
 	local faded = before.consciousness - after.consciousness
 	local headHit = hit.head or after.bones.skull > before.bones.skull
 
-	if ply:GetInfoNum("hg_newthoughts", 0) <= 0 then
-		if headHit and (faded >= SPIN_FADE or daze >= DAZE_DELTA and after.disorientation >= SPIN_DISORIENTATION) then
-			CreateNotification(ply, hg.Thoughts.Pick(ply, "head_spinning") or "", SPIN_COOLDOWN, "head_spinning", 0, nil, HIT_REPORT_COLOR)
-		end
-
-		return
-	end
-
 	local newArteries = after.arterial > before.arterial
 	local organHit = after.organs - before.organs >= ORGAN_REPORT_DELTA
 	local fractures = {}
@@ -1022,7 +1005,7 @@ local function flushBulletBurst(ply)
 		return
 	end
 
-	if passes ~= 1 or ply:GetInfoNum("hg_newthoughts", 0) <= 0 then return end
+	if passes ~= 1 then return end
 
 	local now = CurTime()
 	if (ply.hgNearMissNext or 0) > now then return end

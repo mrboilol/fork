@@ -228,6 +228,9 @@ local HEAT_BUFFER = {max = 180, gain = 2, fireGain = 6, waterDrainMul = 2}
 local REWARM = {perSecond = 0.025, insulationGain = 1, warmGain = 1, warmRange = 16}
 local BODY_WARMTH = {heart = 3, demand = 4, demandMax = 5, shiver = 2, starve = 4}
 local CLASS_WARMTH = {Gordon = 45, furry = 35, Combine = 35, Metrocop = 25}
+local CLASS_GEAR = {Gordon = 1, Combine = 0.9, nationalguard = 0.7, Metrocop = 0.6}
+local EXERTION_HEAT = {rise = 2.4, gearRise = 1.4, riseMax = 3.5, rate = 0.002, ratePerWork = 0.008, gearRate = 0.8, gearMax = 1.6}
+local SWEAT = {start = 37, range = 1.2, workDrive = 0.6, gearDrive = 0.5, dryStart = 40, dryMin = 0.2, up = 0.05, down = 0.015, evaporation = 0.45, gearBlock = 0.6, shed = 0.015, gearShedLoss = 0.5}
 
 local function getWeatherTemperature()
 	if not (StormFox2 and StormFox2.Loaded and StormFox2.Setting.SFEnabled()) then return end
@@ -298,6 +301,13 @@ local function getClassWarmth(owner)
 	return CLASS_WARMTH[class] or 0
 end
 
+local function getClassGear(owner)
+	local class = owner.PlayerClassName
+	if class == "Gordon" and not (owner.GetNetVar and owner:GetNetVar("HEVSuit")) then return 0 end
+
+	return CLASS_GEAR[class] or 0
+end
+
 local function getExposure(owner, character, insulation)
 	local weather = getWeatherTemperature()
 	local ambient = weather or WEATHER.default
@@ -338,7 +348,9 @@ function hg.organism.UpdateBodyTemperature(owner, org, timeValue)
 	local insulation = IsValid(owner) and hg.GetClothingInsulation and hg.GetClothingInsulation(owner) or 0
 	local temperature = tonumber(org.temperature) or NORMAL_TEMPERATURE
 	local fever = tonumber(org.fever) or 0
+	local work = hg.organism.GetExertionWork(org)
 	local thermalHeartRate = (tonumber(org.feverHeartRate) or 0) + 100 * Clamp((temperature - 40) / 2, 0, 1)
+		+ max(hg.organism.GetExertionHeartRate(org) - hg.organism.CardiacDrive.exertionRestRate, 0)
 	local heartHeat = Clamp((heartbeat - thermalHeartRate - 100) / 80, 0, 1) * Clamp(1 - bloodLoss * BLOOD_COLD.heartHeatFade, 0, 1)
 	local shiver = org.otrub and 0 or Clamp((35.5 - temperature) / 2.5, 0, 1) * (1 - Clamp((32 - temperature) / 4, 0, 1))
 	local fuel = Clamp(tonumber(org.metabolicFuel) or 1, 0, 1)
@@ -348,11 +360,25 @@ function hg.organism.UpdateBodyTemperature(owner, org, timeValue)
 	org.shivering = shiver
 
 	local ambient, fireWarmth, submerged, outdoorHeat, indoors = COMFORT_AMBIENT, 0, false, 0, false
+	local gear = 0
 	if IsValid(owner) then
 		local character = hg.GetCurrentCharacter(owner)
 		if not IsValid(character) then character = owner end
 		ambient, fireWarmth, submerged, outdoorHeat, indoors = getExposure(owner, character, insulation)
+		gear = Clamp(insulation + getClassGear(owner), 0, EXERTION_HEAT.gearMax)
 	end
+
+	local sweatTarget = 0
+	if org.alive ~= false and not org.heartstop then
+		local hydrationK = Clamp((tonumber(org.hydration) or 100) / SWEAT.dryStart, SWEAT.dryMin, 1)
+		sweatTarget = Clamp(max((temperature - SWEAT.start) / SWEAT.range, work * SWEAT.workDrive) * (1 + gear * SWEAT.gearDrive), 0, 1) * hydrationK
+	end
+	local sweat = tonumber(org.sweat) or 0
+	sweat = math.Approach(sweat, sweatTarget, timeValue * (sweatTarget > sweat and SWEAT.up or SWEAT.down))
+	org.sweat = sweat
+	local evaporation = submerged and 0 or sweat * SWEAT.evaporation * (1 - math.min(gear, 1) * SWEAT.gearBlock)
+	local exertionRise = math.min(work * EXERTION_HEAT.rise * (1 + gear * EXERTION_HEAT.gearRise) * (1 - evaporation), EXERTION_HEAT.riseMax)
+	org.exertionHeat = exertionRise
 	ambient = ambient + heartHeat * BODY_WARMTH.heart + Clamp((demand - 1) * BODY_WARMTH.demand, 0, BODY_WARMTH.demandMax)
 		+ shiver * BODY_WARMTH.shiver - (1 - fuel) * BODY_WARMTH.starve
 
@@ -366,7 +392,7 @@ function hg.organism.UpdateBodyTemperature(owner, org, timeValue)
 	local chilled = ambient < COMFORT_AMBIENT
 	local coldTarget, coolPerSecond, bufferDrain = sampleColdCurve(ambient)
 	local needed_temp = math.min(NORMAL_TEMPERATURE - circulationDrop, org.lowBloodTemperatureTarget or NORMAL_TEMPERATURE)
-		+ (fever + heartHeat * 0.8) * fuel + outdoorHeat
+		+ (fever + heartHeat * 0.8) * fuel + outdoorHeat + exertionRise
 	if chilled then needed_temp = math.min(needed_temp, coldTarget + fever * fuel) end
 	if submerged and needed_temp > NORMAL_TEMPERATURE then
 		needed_temp = max(NORMAL_TEMPERATURE, needed_temp - HYPERTHERMIA.waterCooling)
@@ -385,9 +411,12 @@ function hg.organism.UpdateBodyTemperature(owner, org, timeValue)
 			local warmBoost = Clamp((ambient - COMFORT_AMBIENT) / REWARM.warmRange, 0, 1) * REWARM.warmGain
 			changeRate = timeValue * REWARM.perSecond * (1 + insulation * REWARM.insulationGain) * (1 + warmBoost)
 			changeRate = max(changeRate, timeValue * FIRE_WARMTH.heatPerSecond * fireWarmth)
+		elseif needed_temp - exertionRise <= temperature then
+			changeRate = timeValue * (EXERTION_HEAT.rate + work * EXERTION_HEAT.ratePerWork * (1 + gear * EXERTION_HEAT.gearRate))
 		end
 	elseif temperature > NORMAL_TEMPERATURE then
-		local shed = submerged and HYPERTHERMIA.waterShed or indoors and HYPERTHERMIA.shelterShed or HYPERTHERMIA.shed
+		local shed = submerged and HYPERTHERMIA.waterShed
+			or (indoors and HYPERTHERMIA.shelterShed or HYPERTHERMIA.shed) * (1 - math.min(gear, 1) * SWEAT.gearShedLoss) + evaporation * SWEAT.shed
 		changeRate = timeValue * shed
 	else
 		local perSecond = chilled and coolPerSecond or BLOOD_COLD.perSecond

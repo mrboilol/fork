@@ -405,8 +405,20 @@ function hg.get_status_message(ply)
 	return txt, statusThoughtKey
 end
 
+hg.VoicedStatusKeys = {
+	pain = true,
+	pain_severe = true,
+	heartstop = true,
+	lowoxy = true,
+	lowoxy_mild = true,
+	blood2 = true,
+	blood_mild = true,
+	neardeath = true,
+}
+
 function hg.DescribeStatusThought(ply, key)
-	if not IsValid(ply) or ply:GetInfoNum("hg_newthoughts", 0) <= 0 then return end
+	if not IsValid(ply) then return end
+	if hg.VoicedStatusKeys[key] then return end
 	local pool = hg.Thoughts.Pool(ply, "descriptive_status", key)
 	if not istable(pool) or #pool == 0 then return end
 

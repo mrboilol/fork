@@ -64,14 +64,14 @@ K.FLAT = {
 		{1, 190, 20, 20},
 	},
 	BROKEN = {28, 28, 30},
-	BLEED = {150, 10, 12},
-	BLEED_TINT = 0.6,
-	DEPTH_SHADE = 0.03,
-	SHADE_MIN = 0.7,
-	SHADE_MAX = 1.08,
+	BLEED_OUTLINE = {225, 35, 35},
+	BLEED_OUTLINE_MIN = 0.3,
+	BLEED_OUTLINE_MAX = 0.8,
+	LAYER_ALPHA = 0.7,
 	LIMB_EXTEND = -0.06,
 	CORNER = 0.45,
-	PIXEL = 3,
+	PIXEL = 2,
+	ALPHA = 1,
 	REGION = 1.4,
 	RT_SIZE = 512,
 }
@@ -79,8 +79,25 @@ K.COARSE = {
 	YELLOW = 0.5,
 	RED = 0.8,
 	BLACK = 0.95,
-	COLORS = {{255, 225, 40}, {215, 25, 25}, {0, 0, 0}},
+	BROKEN_LOSS = 0.85,
+	BONE_LOSS = 0.8,
+	STAGES = {
+		{0.1, {178, 172, 138}},
+		{0.3, {240, 210, 45}},
+		{0.5, {240, 135, 30}},
+		{0.65, {215, 25, 25}},
+		{0.75, {115, 10, 10}},
+		{0.8, {0, 0, 0}},
+	},
 }
+
+function K.COARSE.Stage(loss)
+	local stage = 0
+	for index, entry in ipairs(K.COARSE.STAGES) do
+		if loss >= entry[1] then stage = index end
+	end
+	return stage
+end
 K.COLOR = {
 	ARMOR_GOOD = {40, 200, 70},
 	ARMOR_DAMAGED = {235, 205, 50},

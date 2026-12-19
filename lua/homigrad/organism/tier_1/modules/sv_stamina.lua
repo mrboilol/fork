@@ -59,6 +59,7 @@ local arm_aim_drain_per_weight = 0.12
 local arm_aim_fatigue_scale = 6
 local fatigued_limb_cost_mul = 0.4
 local fatigued_limb_core_share = 2
+local limb_core_borrow_share = 0.12
 local empty_limb_core_share = 2.5
 local core_fatigue_limb_recovery_min_mul = 0.4
 local leg_fatigue_o2_debt = 3
@@ -127,7 +128,7 @@ function hg.organism.ConsumeLimbStamina(org, pool, amount)
 	stamina[LIMB_REST_KEYS[pool]] = CurTime() + limb_stamina_rest_time
 
 	local spent = current - stamina[pool]
-	local coreCost = spent * limbFatigue * fatigued_limb_core_share + (amount - spent) * empty_limb_core_share
+	local coreCost = spent * (limbFatigue * fatigued_limb_core_share + limb_core_borrow_share) + (amount - spent) * empty_limb_core_share
 	if coreCost > 0 then
 		stamina[1] = math.max((stamina[1] or 0) - coreCost, 0)
 		stamina.recoveryPenaltyUntil = CurTime() + recent_stamina_loss_hold_time
@@ -401,6 +402,7 @@ module[2] = function(owner, org, timeValue)
 	stamina.sub = stamina.sub + illnessSub
 
 	org.stamina_damage = 0
+	stamina.activitySub = math.max(stamina.sub - illnessSub, 0)
 
 	stamina.sub = stamina.sub * (owner.StaminaExhaustMul or 1)
 	stamina.sub = stamina.sub * (owner.GetTraitMultiplier and owner:GetTraitMultiplier("stamina_cost", 1) or 1)
@@ -488,7 +490,8 @@ module[2] = function(owner, org, timeValue)
 		org.lungsfunction and 1 or 0
 	)
 
-	stamina[1] = min(stamina[1] + stamina.regen * (stamina.regenMul or 1) * staminaRecoveryMul * recentLossRecoveryMul * timeValue * stamina_recovery_per_second * (org.noradrenaline / 2 + 1) * (org.adrenaline / 16 + 1) * (org.satiety/700 + 1) * pulseMultiplier * postureRecoveryMul * (1 + ledgeHang * ledge_hang_recovery_bonus) * physiologyRecoveryMul * (1 - heatWeakness * 0.65) * (owner.GetTraitMultiplier and owner:GetTraitMultiplier("stamina_recovery", 1) or 1) * (1 - (hg.GetCirculatoryImpairment and hg.GetCirculatoryImpairment(org) or 0) * CIRCULATION_REGEN_LOSS), stamina.max)
+	local limbsExerting = now < (stamina.legsRestUntil or 0) or now < (stamina.armsRestUntil or 0)
+	stamina[1] = min(stamina[1] + (limbsExerting and 0 or 1) * stamina.regen * (stamina.regenMul or 1) * staminaRecoveryMul * recentLossRecoveryMul * timeValue * stamina_recovery_per_second * (org.noradrenaline / 2 + 1) * (org.adrenaline / 16 + 1) * (org.satiety/700 + 1) * pulseMultiplier * postureRecoveryMul * (1 + ledgeHang * ledge_hang_recovery_bonus) * physiologyRecoveryMul * (1 - heatWeakness * 0.65) * (owner.GetTraitMultiplier and owner:GetTraitMultiplier("stamina_recovery", 1) or 1) * (1 - (hg.GetCirculatoryImpairment and hg.GetCirculatoryImpairment(org) or 0) * CIRCULATION_REGEN_LOSS), stamina.max)
 	stamina.regenMul = math.Approach(stamina.regenMul or 1, 1, timeValue * (org.BlockRegenRecoverRate or 0.25))
 
 	local coreFatigue = hg.GetCoreFatigue(org)

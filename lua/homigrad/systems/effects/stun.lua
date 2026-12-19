@@ -174,6 +174,13 @@ function hg.ProcessBulletNearMiss(data)
 				net.WriteFloat(strength)
 			net.Send(ply)
 			if hg.CombatThought then hg.CombatThought(ply, "near_shot") end
+			if SERVER and not IsValid(ply.FakeRagdoll) and (ply.hgNearMissFlinch or 0) < CurTime() and math.random() < 0.25 + strength * 0.55 then
+				ply.hgNearMissFlinch = CurTime() + 0.4
+				net.Start("DoPlayerFlinch")
+					net.WriteInt(math.random() < 0.6 and ACT_FLINCH_HEAD or ACT_FLINCH_PHYSICS, 32)
+					net.WriteEntity(ply)
+				net.Broadcast()
+			end
 				if shotPlayers then shotPlayers[ply] = true end
 		end
 	end

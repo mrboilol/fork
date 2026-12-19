@@ -595,7 +595,7 @@ function SWEP:AnimationInspect(time)
 
 	self.angvel:Add((self.WepAngOffset-oldang)/75)
 	self.angvel = self.angvel * 0.99
-	if CLIENT and self:GetOwner() == LocalPlayer() then
+	if CLIENT and self:GetOwner() == LocalPlayer() and not (hg.ThirdPersonActive and hg.ThirdPersonActive()) then
 		local addang = self.WepAngOffset / 600
 		addang[3] = addang[1]
 		ViewPunch2(addang)

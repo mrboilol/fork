@@ -669,7 +669,8 @@ function PANEL:Paint(width, height)
 		local wide, tall = hg.chat:GetSize()
 
 		render.SetScissorRect(chatboxX, chatboxY, chatboxX + wide, chatboxY + tall, true)
-			self.markup:draw(0, self.yAnim, nil, nil, newAlpha)
+			local shake = hg.ChatLineShake and hg.ChatLineShake(self) or 0
+			self.markup:draw(math.Rand(-shake, shake), self.yAnim + math.Rand(-shake, shake), nil, nil, newAlpha)
 		render.SetScissorRect(0, 0, 0, 0, false)
 	DisableClipping(false)
 end
@@ -1349,6 +1350,29 @@ function PANEL:UpdateLine(panel, elements)
 end
 
 local REPEAT_MARKUP = "<color=150,150,150> (%dx)"
+local REPEAT_COLOR = Color(150, 150, 150)
+local LINE_SHAKE_TIME = 6
+
+local function StripColors(markup)
+	return (string.gsub(markup or "", "<color=[^>]*>", ""))
+end
+
+function hg.ChatLineShake(panel)
+	local amount = panel.hgShake
+	if not amount then return 0 end
+	local fade = 1 - (CurTime() - panel.hgShakeAt) / LINE_SHAKE_TIME
+	if fade <= 0 then
+		panel.hgShake = nil
+		return 0
+	end
+	return amount * fade
+end
+
+function hg.SetChatLineShake(panel, amount)
+	if not IsValid(panel) or not amount or amount <= 0 then return end
+	panel.hgShake = math.max(amount, hg.ChatLineShake(panel))
+	panel.hgShakeAt = CurTime()
+end
 
 function PANEL:MergeRepeat(panel)
 	if not IsValid(panel) then return panel end
@@ -1364,8 +1388,9 @@ function PANEL:MergeRepeat(panel)
 	end
 
 	local previous = index and self.entries[index - 1]
-	if not IsValid(previous) or previous.streaming or previous.baseMarkup ~= panel.baseMarkup then return panel end
+	if not IsValid(previous) or previous.streaming or StripColors(previous.baseMarkup) ~= StripColors(panel.baseMarkup) then return panel end
 
+	if panel.hgShake then hg.SetChatLineShake(previous, hg.ChatLineShake(panel)) end
 	previous.repeatCount = (previous.repeatCount or 1) + 1
 	previous:UpdateMarkup(previous.baseMarkup .. string.format(REPEAT_MARKUP, previous.repeatCount))
 
@@ -1424,7 +1449,7 @@ end
 local popups = {}
 local POPUP_HOLD, POPUP_FADE, POPUP_MAX, POPUP_RISE, POPUP_HOLD_PER_LINE = 1.8, 3.2, 400, 40, 0.15
 
-local function PushPopup(elements, italic)
+local function PushPopup(elements, italic, shake)
 	local segments, color = {}, color_white
 	for _, v in ipairs(elements) do
 		if type(v) == "IMaterial" then
@@ -1439,7 +1464,21 @@ local function PushPopup(elements, italic)
 	end
 	if #segments == 0 then return end
 
-	popups[#popups + 1] = {segments = segments, font = italic and "zChatFontItalic" or "zChatFont"}
+	local key = {}
+	for i, segment in ipairs(segments) do key[i] = segment[2] end
+	key = table.concat(key)
+
+	local count = 1
+	for i = #popups, 1, -1 do
+		if popups[i].key == key then
+			count = popups[i].count + 1
+			table.remove(popups, i)
+			break
+		end
+	end
+	if count > 1 then segments[#segments + 1] = {REPEAT_COLOR, string.format(" (%dx)", count)} end
+
+	popups[#popups + 1] = {segments = segments, key = key, count = count, font = italic and "zChatFontItalic" or "zChatFont", shake = shake}
 	while #popups > POPUP_MAX do table.remove(popups, 1) end
 end
 
@@ -1551,6 +1590,11 @@ local function DrawPopups(deathAlpha)
 			end
 
 			local x = right - total
+			local shake = (popup.shake or 0) * math.max(1 - age / LINE_SHAKE_TIME, 0) * scale
+			if shake > 0 then
+				x = x + math.Rand(-shake, shake)
+				y = y + math.Rand(-shake, shake)
+			end
 			for _, segment in ipairs(popup.segments) do
 				local color = segment[1]
 				draw.SimpleTextOutlined(segment[2], popup.font, x, y, Color(color.r, color.g, color.b, alpha), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER, 1, Color(0, 0, 0, alpha * 0.85))

@@ -21,23 +21,39 @@ if CLIENT then
 	hook.Add("InitPostEntity", "hg.CacheLocalPlayer", CacheLocalPlayer)
 end
 
--- Keep the font identifiers and layout data used throughout the addon intact,
--- while giving every text font the same typeface. Icon glyphs use fontello and
--- must retain their glyph map to keep the UI controls functional.
 if CLIENT and not surface.__zcity_vcr_osd_mono_font_override then
 	surface.__zcity_vcr_osd_mono_font_override = true
 
+	hg.UIFontDefault = "VCR OSD Mono"
+	hg.UIFonts = {"VCR OSD Mono", "I pixel u", "Lora", "Courier Prime", "Bahnschrift", "x14y24pxHeadUpDaisy", "Arial"}
+
+	local uiFont = CreateClientConVar("hg_uifont", hg.UIFontDefault, true, false, "Typeface used for every UI text")
 	local createFont = surface.CreateFont
+	local uiFontDefs = {}
+
+	local function uiFace()
+		local face = uiFont:GetString()
+		return face ~= "" and face or hg.UIFontDefault
+	end
+
 	function surface.CreateFont(name, data)
-		if istable(data) then
+		if istable(data) and data.font ~= "fontello" then
+			uiFontDefs[name] = table.Copy(data)
 			data = table.Copy(data)
-			if data.font ~= "fontello" then
-				data.font = "VCR OSD Mono"
-			end
+			data.font = uiFace()
 		end
 
 		return createFont(name, data)
 	end
+
+	cvars.AddChangeCallback("hg_uifont", function()
+		local face = uiFace()
+		for name, def in pairs(uiFontDefs) do
+			local data = table.Copy(def)
+			data.font = face
+			createFont(name, data)
+		end
+	end, "hg_uifont_refresh")
 end
 
 local function AddFile(File, dir)

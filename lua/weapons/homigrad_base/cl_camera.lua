@@ -271,7 +271,9 @@ function SWEP:Camera(eyePos, eyeAng, view, vellen, ply)
 	local addview = AngleRand(-shake, shake)
 	addview[3] = 0
 
-	if ply == LocalPlayer() then
+	local swayOnGun = hg.ThirdPersonActive and hg.ThirdPersonActive()
+
+	if ply == LocalPlayer() and not swayOnGun then
 		ViewPunch2(addview)
 	end
 
@@ -280,13 +282,15 @@ function SWEP:Camera(eyePos, eyeAng, view, vellen, ply)
 	lerpedAdren:Add(angRand)
 	lerpedAdren = LerpFT(0.1, lerpedAdren, angle_zero)
 	--ViewPunch(angRand)
-	local ang = ply:EyeAngles()
-	ang:Add(lerpedAdren * 1)
-	ply:SetEyeAngles(ang)
-	
+	if not swayOnGun then
+		local ang = ply:EyeAngles()
+		ang:Add(lerpedAdren * 1)
+		ply:SetEyeAngles(ang)
+	end
+
 	local angRand2 = AngleRand(-0.1, 0.1)
 
-	if (ply.Karma or 100) < 70 then
+	if (ply.Karma or 100) < 70 and not swayOnGun then
 		ViewPunch2(angRand2 * (1 - ply.Karma / 60))
 	end
 

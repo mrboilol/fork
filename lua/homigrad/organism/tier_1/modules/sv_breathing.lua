@@ -11,7 +11,6 @@ Breathing.Config = {
 	maxRate = 40,
 	laboredAt = 0.5,
 	coughInterval = {8, 16},
-	gaspInterval = {6, 12},
 	laboredInterval = {12, 20},
 	coughSound = "zcitysnd/%s/cough_%d.mp3",
 	coughSoundCount = 4,
@@ -34,7 +33,6 @@ Breathing.Sources = {
 		rate = 4,
 		labored = 1,
 		cough = 0.6,
-		gasp = 0.8,
 	},
 	chest = {
 		value = function(org)
@@ -54,7 +52,6 @@ Breathing.Sources = {
 		start = 0.3,
 		rate = 8,
 		depth = 0.75,
-		gasp = 0.8,
 	},
 	sedation = {
 		value = function(org)
@@ -131,17 +128,10 @@ local function due(org, key, interval)
 	return true
 end
 
-local function emitSymptoms(owner, org, labored, cough, gasp)
+local function emitSymptoms(owner, org, labored)
 	if not owner:IsPlayer() or org.otrub or not org.lungsfunction then return end
 
 	local config = Breathing.Config
-	if gasp and due(org, "nextBreathGasp", config.gaspInterval) then
-		local female = ThatPlyIsFemale and ThatPlyIsFemale(owner)
-		local path = female and "rotten_agony/gasp_female" .. math.random(13) .. ".ogg"
-			or "rotten_agony/gasp_male" .. math.random(7) .. ".ogg"
-		hg.GetCurrentCharacter(owner):EmitSound(path, config.coughVolume)
-		hg.ChatLog.Emit("gasp", owner)
-	end
 	if labored >= config.laboredAt and due(org, "nextBreathLabored", config.laboredInterval) then
 		hg.ChatLog.Emit("agonal", owner)
 	end
@@ -150,7 +140,7 @@ end
 function Breathing.Apply(owner, org)
 	local config = Breathing.Config
 	local efficiency, rate, depth, labored = 1, 0, 1, 0
-	local cough, gasp = false, false
+	local cough = false
 
 	for _, source in pairs(Breathing.Sources) do
 		local start = source.start or 0
@@ -161,7 +151,6 @@ function Breathing.Apply(owner, org)
 			rate = rate + level * (source.rate or 0)
 			labored = math.max(labored, level * (source.labored or 0))
 			cough = cough or (source.cough ~= nil and level >= source.cough)
-			gasp = gasp or (source.gasp ~= nil and level >= source.gasp)
 		end
 	end
 
@@ -170,5 +159,5 @@ function Breathing.Apply(owner, org)
 	org.breathLabored = math.Round(labored, 2)
 	org.respiratoryRate = math.Clamp(math.Round((org.respiratoryRate or 14) + rate), config.minRate, config.maxRate)
 
-	emitSymptoms(owner, org, labored, cough, gasp)
+	emitSymptoms(owner, org, labored)
 end

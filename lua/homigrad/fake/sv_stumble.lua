@@ -255,6 +255,13 @@ local function triggerCover(ragdoll, duration)
 	ragdoll.hgCoverUntil = math.max(ragdoll.hgCoverUntil or 0, CurTime() + duration)
 end
 
+local function hurtCovering(ply)
+	if not euphoriaOn(hg_euphoria_cover) or limbControl(ply) or moveControl(ply) then return false end
+	local hit = ply.hgStumbleHit
+
+	return hit and CurTime() - hit.time < K.REACT_HURT_COVER_TIME or false
+end
+
 local function startCatch(ply, ragdoll)
 	catching[ragdoll] = {ply = ply, start = CurTime(), untilT = CurTime() + K.CATCH_TIME, slide = math.random() < K.CATCH_SLIDE_CHANCE}
 end
@@ -929,6 +936,7 @@ local function reactBones(mode, org, ragdoll)
 	for limb, limbBones in pairs(K.LIMB_BONES) do
 		local isLeg = limb == "lleg" or limb == "rleg"
 		if isLeg and not mode.legs then continue end
+		if not isLeg and mode.arms == false then continue end
 		local mul = limbStrength(org, limb)
 		if mul <= 0 or handBusy(ragdoll, limb) then continue end
 
@@ -1066,8 +1074,9 @@ local function wantedReaction(ply, ragdoll)
 	end
 	if euphoriaOn(hg_euphoria_windmill) and not limbControl(ply) and not hg.KeyDown(ply, IN_USE) then
 		if isAirborne(ply, ragdoll) and not ragdoll.hgLeap then return "flail" end
-		if falling[ragdoll] then return "topple" end
 	end
+	if hurtCovering(ply) then return "cover" end
+	if euphoriaOn(hg_euphoria_windmill) and not limbControl(ply) and not hg.KeyDown(ply, IN_USE) and falling[ragdoll] then return "topple" end
 	if stumbling[ragdoll] then return "stumble" end
 
 	if limbControl(ply) then
@@ -1558,9 +1567,10 @@ local function handFree(ply, ragdoll, org, side, hand)
 	return not (IsValid(wep) and (ishgweapon(wep) or wep.ismelee2))
 end
 
-local function findHoldPoint(ply, ragdoll, handPos)
+local function findHoldPoint(ply, ragdoll, handPos, moveDir)
 	local best, bestScore
 	for _, dir in ipairs(K.HOLD_DIRS) do
+		if dir:Dot(moveDir) < K.HOLD_DIR_MIN_DOT then continue end
 		local tr = util.TraceLine({
 			start = handPos,
 			endpos = handPos + dir * K.HOLD_SEARCH_RADIUS,
@@ -1608,8 +1618,14 @@ local function updateReachingHand(ragdoll, org, reach, side, hand, now)
 		return
 	end
 
+	local distSqr = phys:GetPos():DistToSqr(reach.pos)
+	if distSqr > K.HOLD_GIVE_UP_DIST * K.HOLD_GIVE_UP_DIST then
+		clearReach(ragdoll, side)
+		return
+	end
+
 	local vig = vigor(org)
-	if phys:GetPos():DistToSqr(reach.pos) < K.HOLD_GRAB_DIST * K.HOLD_GRAB_DIST then
+	if distSqr < K.HOLD_GRAB_DIST * K.HOLD_GRAB_DIST then
 		reach.grabAt = now
 		ragdoll.hgReflexGrab[side] = now + math.Rand(K.HOLD_TIME_MIN, K.HOLD_TIME_MAX) * math.max(vig, K.DECAY_VIGOR_FLOOR)
 		return
@@ -1619,19 +1635,19 @@ local function updateReachingHand(ragdoll, org, reach, side, hand, now)
 	hg.ShadowControl(ragdoll, hand.phys, K.HOLD_REACH_SS, nil, nil, nil, reach.pos, K.HOLD_REACH_SPEED * mul, K.HOLD_REACH_DAMP * mul)
 end
 
-local function updateIdleHand(ply, ragdoll, org, side, hand, now)
+local function updateIdleHand(ply, ragdoll, org, side, hand, now, moveDir)
 	local cooldown = ragdoll.hgEnvCooldown
 	if cooldown and (cooldown[side] or 0) > now then return end
 	if not handFree(ply, ragdoll, org, side, hand) then return end
 
-	local tr = findHoldPoint(ply, ragdoll, handPhys(ragdoll, hand):GetPos())
+	local tr = findHoldPoint(ply, ragdoll, handPhys(ragdoll, hand):GetPos(), moveDir)
 	if not tr then return end
 
 	ragdoll.hgEnvReach[side] = {pos = tr.HitPos + tr.HitNormal * K.HOLD_SURFACE_OFFSET, untilT = now + K.HOLD_REACH_TIME}
 end
 
 local function updateHoldEnv(ply, ragdoll)
-	if not euphoriaOn(hg_euphoria_holdenv) or not isAware(ply) or armControl(ply) or moveControl(ply) or ragdoll.HGFallCoverActive or stumbling[ragdoll] then
+	if not euphoriaOn(hg_euphoria_holdenv) or not isAware(ply) or armControl(ply) or moveControl(ply) or ragdoll.HGFallCoverActive or stumbling[ragdoll] or hurtCovering(ply) then
 		releaseHoldEnv(ragdoll)
 		return
 	end
@@ -1642,7 +1658,10 @@ local function updateHoldEnv(ply, ragdoll)
 	ragdoll.hgReflexGrab = ragdoll.hgReflexGrab or {}
 
 	local root = ragdoll:GetPhysicsObject()
-	local moving = IsValid(root) and root:GetVelocity():LengthSqr() > K.HOLD_MIN_SPEED * K.HOLD_MIN_SPEED
+	local vel = IsValid(root) and root:GetVelocity() or vector_origin
+	local moveDir = Vector(vel.x, vel.y, 0)
+	local moving = moveDir:LengthSqr() > K.HOLD_MIN_SPEED * K.HOLD_MIN_SPEED
+	if moving then moveDir:Normalize() end
 	if not moving then
 		ragdoll.hgEnvKlepto = nil
 	elseif ragdoll.hgEnvKlepto == nil then
@@ -1658,7 +1677,7 @@ local function updateHoldEnv(ply, ragdoll)
 		elseif reach then
 			updateReachingHand(ragdoll, org, reach, side, hand, now)
 		elseif search then
-			updateIdleHand(ply, ragdoll, org, side, hand, now)
+			updateIdleHand(ply, ragdoll, org, side, hand, now, moveDir)
 		end
 	end
 end
@@ -1955,6 +1974,12 @@ local function fadeDir(ply, ragdoll)
 	local vel = IsValid(root) and root:GetVelocity() or Vector()
 	vel.z = 0
 	if vel:LengthSqr() > K.START_MIN_SPEED * K.START_MIN_SPEED then return vel:GetNormalized() end
+
+	local hit = ply.hgStumbleHit
+	if hit and hit.dir and CurTime() - hit.time < K.HIT_WINDOW then
+		local hitDir = Vector(hit.dir.x, hit.dir.y, 0)
+		if hitDir:LengthSqr() > 0.01 then return hitDir:GetNormalized() end
+	end
 
 	local aim = ply:GetAimVector()
 	aim.z = 0

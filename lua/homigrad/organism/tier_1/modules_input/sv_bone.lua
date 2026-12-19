@@ -246,7 +246,7 @@ local limbName = {
 
 local function hasNewThoughts(org)
 	local owner = org.owner
-	return IsValid(owner) and owner:IsPlayer() and owner:GetInfoNum("hg_newthoughts", 0) > 0
+	return IsValid(owner) and owner:IsPlayer()
 end
 
 local function notifyPlayer(ply, ...)
@@ -370,10 +370,6 @@ local function addJawSpeechPain(ply, isChat)
 	org.nextJawSpeechPain = now + (isChat and 0.8 or 0.5)
 	addPain(org, pain, "head")
 	if hg.organism.AddInstantPain then hg.organism.AddInstantPain(org, pain * 0.45, "head") end
-
-	if ply:GetInfoNum("hg_newthoughts", 0) <= 0 then
-		notifyPlayer(ply, "My jaw is really hurting when I speak.", 60, "painfromjawspeak", 0, nil, Color(255, 210, 210))
-	end
 end
 
 local function canFeelPain(org, region)
@@ -999,19 +995,23 @@ local function sendHeadTraumaFlash(org, dmg, dmgInfo, boneDelta, concussionGain,
 		worldPos = eyePos + eyeAng:Right() * (eyeAng:Right():Dot(incomingDir) * 160) + eyeAng:Up() * (eyeAng:Up():Dot(incomingDir) * 100) + eyeAng:Forward() * 16
 	end
 
-	net.Start("headtrauma_flash")
-		net.WriteVector(worldPos)
-		net.WriteFloat(timeScale)
-		net.WriteInt(math.floor(flashSize), 20)
-		net.WriteBool(isSevere)
-		net.WriteBool(false)
-		net.WriteBool(hasBrainDamage)
-		net.WriteBool(hasConcussion)
-		net.WriteBool(playConcussionSound and true or false)
-		net.WriteBool(isSevere)
-	net.Send(target)
-
 	target.HeadDisorientFlashCooldown = CurTime() + 0.15
+
+	timer.Simple(0, function()
+		if not IsValid(target) or not target:Alive() or target.organism ~= org or not org.alive or org.otrub then return end
+
+		net.Start("headtrauma_flash")
+			net.WriteVector(worldPos)
+			net.WriteFloat(timeScale)
+			net.WriteInt(math.floor(flashSize), 20)
+			net.WriteBool(isSevere)
+			net.WriteBool(false)
+			net.WriteBool(hasBrainDamage)
+			net.WriteBool(hasConcussion)
+			net.WriteBool(playConcussionSound and true or false)
+			net.WriteBool(isSevere)
+		net.Send(target)
+	end)
 end
 
 util.AddNetworkString("hg_sudden_blackout")
@@ -1259,7 +1259,7 @@ input_list.jaw = function(org, bone, dmg, dmgInfo, boneindex, dir, hit, ricochet
 	end
 
 	if dmg > (bit.band(rawDamageType, DMG_CLUB + DMG_SLASH) ~= 0 and 0.36 or 0.26) then
-		if org.isPly then timer.Simple(0, function() hg.LightStunPlayer(org.owner,1 + dmg) end) end
+		if org.isPly then timer.Simple(0, function() if org.alive and IsValid(org.owner) and org.owner:Alive() then hg.LightStunPlayer(org.owner,1 + dmg) end end) end
 	end
 
 	if org.alive and incomingDmg >= heavyBlow.jaw and bit.band(rawDamageType, DMG_CLUB) ~= 0 then

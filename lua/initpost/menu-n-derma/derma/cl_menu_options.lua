@@ -246,7 +246,7 @@ hg.settings:AddOpt("Blood","abl_gpu", "turning this on will make the blood be mo
 hg.settings:AddOpt("Blood","hg_supercheapblood", "if 1 it turns off the advanced blood for the cheap version, if 2 its another style if you like it", nil, nil, "int")
 hg.settings:AddOpt("Blood","hg_old_blood", "old blood decals instead of new realism ones")
 
-hg.settings:AddOpt("UI","hg_font", "Change Custom Font", false, true)
+hg.settings:AddOpt("UI","hg_uifont", "Change Font", false, true, "font")
 
 hg.settings:AddOpt("Weapons","hg_weaponshotblur_enable", "Shooting Blur")
 hg.settings:AddOpt("Weapons","hg_dynamic_mags", "Dynamic Ammo Inspect")
@@ -945,6 +945,32 @@ function SettingsRefreshContent()
                 if convar and convar.GetName then
                     RunConsoleCommand(convar:GetName(), val)
                 end
+            end
+
+        elseif convarType == 'font' then
+            local combo = vgui.Create("DComboBox", row)
+            combo:SetSize(ctrlW, MenuUnit(24))
+            combo:SetPos(ctrlX - ctrlW, MenuUnit(16))
+            combo:SetFont("ZCity_Menu_Settings_Tiny")
+            combo:SetTextColor(color_white)
+            combo:SetSortItems(false)
+            local current = convar:GetString()
+            local listed = false
+            for _, face in ipairs(hg.UIFonts or {}) do
+                combo:AddChoice(face, face, face == current)
+                listed = listed or face == current
+            end
+            if not listed and current ~= "" then
+                combo:AddChoice(current, current, true)
+            end
+            combo.Paint = function(self, w, h)
+                surface.SetDrawColor(20, 20, 20, 240)
+                surface.DrawRect(0, 0, w, h)
+                surface.SetDrawColor(settings_color_whitey.r, settings_color_whitey.g, settings_color_whitey.b, 120)
+                surface.DrawOutlinedRect(0, 0, w, h, 1)
+            end
+            function combo:OnSelect(_, _, face)
+                RunConsoleCommand(convar:GetName(), face)
             end
         end
 

@@ -263,6 +263,7 @@ local function Ragdoll_CreateInternal(ply)
 	end
 
 	local pendingReactionForce = vecZero
+	local pendingLocalForces
 	for physNum = 0, ragdoll:GetPhysicsObjectCount() - 1 do
 		local phys = ragdoll:GetPhysicsObjectNum(physNum)
 		local bone = ragdoll:TranslatePhysBoneToBone(physNum)
@@ -277,6 +278,10 @@ local function Ragdoll_CreateInternal(ply)
 		
 		phys:SetMass(hg.RagdollBoneMass(ragdoll:GetBoneName(bone), ragdoll, ply) or IdealMassPlayer[ragdoll:GetBoneName(bone)] or 4)
 		pendingReactionForce = pendingReactionForce + vel
+		if vel:LengthSqr() > 1 then
+			pendingLocalForces = pendingLocalForces or {}
+			pendingLocalForces[physNum] = vel
+		end
 
 		--phys:SetContents(bit.band(phys:GetContents(), bit.bnot(MASK_SHOT)))
 		
@@ -415,6 +420,12 @@ local function Ragdoll_CreateInternal(ply)
 		phys:EnableDrag(false)
 		phys:SetVelocity(velocity)
 		phys:Wake()
+	end
+
+	if pendingLocalForces and hg.ApplyRagdollLocalShare then
+		for physNum, vel in pairs(pendingLocalForces) do
+			pendingReactionForce = pendingReactionForce - vel + hg.ApplyRagdollLocalShare(ragdoll, physNum, vel)
+		end
 	end
 
 	if hg.ApplyRagdollReactionForce then

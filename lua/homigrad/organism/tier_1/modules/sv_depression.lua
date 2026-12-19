@@ -62,11 +62,7 @@ local GOOD_EMOTION_COLOR = Color(110, 170, 255)
 
 local function showDepressionThought(owner, text, duration, id)
 	local clr = GOOD_EMOTION_IDS[id] and GOOD_EMOTION_COLOR or nil
-	if owner:GetInfoNum("hg_newthoughts", 0) > 0 then
-		owner:Thought(text, duration, id, 0, clr)
-	else
-		owner:Notify(text, duration, id, 0, nil, clr)
-	end
+	owner:Thought(text, duration, id, 0, clr)
 end
 
 local function stageLine(owner, id, variant, stage)

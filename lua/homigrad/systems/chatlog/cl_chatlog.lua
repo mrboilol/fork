@@ -21,6 +21,7 @@ local MIN_YELL_LETTERS = 2
 local EMOTE_COLOR = ChatLog.COLOR_AROUND
 local HEARD_COLOR = ChatLog.COLOR_AROUND
 local SAY_COLOR = ChatLog.COLOR_STATEMENT
+local HEALS_ME = {medbandage = true, medsplint = true, medtourniquet = true, medsuture = true, medfixdisloc = true, medneedle = true, medinject = true, medpills = true}
 
 local VOICE_ROLL_CHANCE = 0.3
 local VOICE_ROLL_COOLDOWN = 20
@@ -436,7 +437,7 @@ net.Receive("hg_chatlog_event", function()
 	local lply = LocalPlayer()
 	if not IsValid(lply) then return end
 
-	local textColor = event.crit and ChatLog.COLOR_CRIT or EMOTE_COLOR
+	local textColor = event.crit and ChatLog.COLOR_CRIT or HEALS_ME[event.key] and target == lply and ChatLog.COLOR_GOOD or EMOTE_COLOR
 	if actor == lply then
 		if event.mineParts then
 			WitnessCues(event, actor, target)
@@ -457,8 +458,6 @@ net.Receive("hg_chatlog_event", function()
 
 	if seen and event.obvious then return end
 
-	local newThoughts = GetConVar("hg_newthoughts")
-	if targetSelf and event.targeted and not (newThoughts and newThoughts:GetBool()) then return end
 	if not seen and not (targetSelf and event.seenParts) and not event.heardParts then return end
 
 	local ctx = {

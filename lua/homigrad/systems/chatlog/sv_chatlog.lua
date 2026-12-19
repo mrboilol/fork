@@ -23,7 +23,7 @@ local HAND_WEAPONS = {
 }
 
 local function NewThoughts(ply)
-	return ply:GetInfoNum("hg_newthoughts", 0) > 0
+	return true
 end
 
 local function IsAware(ply)

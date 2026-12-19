@@ -3,7 +3,8 @@ local math_sin = math.sin
 local math_cos = math.cos
 local math_atan2 = math.atan2
 
-local HALF_SEGMENTS = include("homigrad/hud/cl_body_status_data.lua").HALF_SEGMENTS
+local K = include("homigrad/hud/cl_body_status_data.lua")
+local HALF_SEGMENTS = K.HALF_SEGMENTS
 
 local capsulePoly, halfPoly = {}, {}
 for i = 1, HALF_SEGMENTS + 1 do
@@ -121,8 +122,61 @@ local function polyRoundBox(ax, ay, bx, by, r, extend, corner)
 	surface.DrawPoly(boxPoly)
 end
 
+local function layerBlend()
+	render.OverrideBlend(true, BLEND_SRC_ALPHA, BLEND_ONE, BLENDFUNC_ADD, BLEND_ONE, BLEND_ONE_MINUS_SRC_ALPHA, BLENDFUNC_ADD)
+end
+
+local function overBlend()
+	render.OverrideBlend(true, BLEND_SRC_ALPHA, BLEND_ONE_MINUS_SRC_ALPHA, BLENDFUNC_ADD, BLEND_ONE, BLEND_ONE_MINUS_SRC_ALPHA, BLENDFUNC_ADD)
+end
+
+local function premultipliedBlend()
+	render.OverrideBlend(true, BLEND_ONE, BLEND_ONE_MINUS_SRC_ALPHA, BLENDFUNC_ADD, BLEND_ONE, BLEND_ONE_MINUS_SRC_ALPHA, BLENDFUNC_ADD)
+end
+
+local function drawLayered(material, x, y, w, h, u0, v0, u1, v1, alpha)
+	premultipliedBlend()
+	surface.SetMaterial(material)
+	surface.SetDrawColor(255 * alpha, 255 * alpha, 255 * alpha, 255 * alpha)
+	surface.DrawTexturedRectUV(x, y, w, h, u0, v0, u1, v1)
+	render.OverrideBlend(false)
+end
+
+local function stencilMarkBody()
+	render.SetStencilEnable(true)
+	render.SetStencilWriteMask(255)
+	render.SetStencilTestMask(255)
+	render.SetStencilReferenceValue(1)
+	render.SetStencilCompareFunction(STENCIL_ALWAYS)
+	render.SetStencilPassOperation(STENCIL_REPLACE)
+	render.SetStencilFailOperation(STENCIL_KEEP)
+	render.SetStencilZFailOperation(STENCIL_KEEP)
+end
+
+local function stencilOutsideBody()
+	render.SetStencilReferenceValue(0)
+	render.SetStencilCompareFunction(STENCIL_EQUAL)
+	render.SetStencilPassOperation(STENCIL_INCRSAT)
+end
+
+local function bleedOutlineAlpha(level, arterial, pulseHz)
+	level = math.Clamp(level or 0, 0, 1)
+	if level <= 0 then return 0 end
+
+	local alpha = K.FLAT.BLEED_OUTLINE_MIN + (K.FLAT.BLEED_OUTLINE_MAX - K.FLAT.BLEED_OUTLINE_MIN) * level
+	if arterial then alpha = alpha * (1 - K.CFG.ARTERIAL_PULSE_DEPTH * (0.5 + 0.5 * math_sin(CurTime() * pulseHz * K.CFG.TAU))) end
+
+	return alpha
+end
+
 return {
 	RoundBox = polyRoundBox,
+	StencilMarkBody = stencilMarkBody,
+	StencilOutsideBody = stencilOutsideBody,
+	BleedOutlineAlpha = bleedOutlineAlpha,
+	LayerBlend = layerBlend,
+	OverBlend = overBlend,
+	DrawLayered = drawLayered,
 	Capsule = polyCapsule,
 	CapsuleRing = polyCapsuleRing,
 	HalfCircle = polyHalfCircle,

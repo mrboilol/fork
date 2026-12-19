@@ -446,10 +446,6 @@ CalcView = function(ply, origin, angles, fov, znear, zfar)
 	end
 
 	if hg_thirdperson:GetBool() and ply:Alive() then
-		local armed = IsValid(wep) and (wep.ishgwep or wep.ismelee)
-		if hg.ThirdPersonActive() and armed and not (ply.organism and ply.organism.otrub) then
-			hg.TPAimView(ply, view)
-		end
 		hg.TPSmooth(hg.ThirdPersonActive() and "ragdoll" or "fp", view)
 	end
 

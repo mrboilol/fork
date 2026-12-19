@@ -148,14 +148,21 @@ end
 
 
 
-function hg.organism.HasUnderwaterOxygen(org)
-	local owner = org and org.owner
-	if not IsValid(owner) then return false end
-
+local function hasScubaOxygen(owner)
 	local armors = owner.armors or owner:GetNetVar("Armor", {})
 	local backArmor = istable(armors) and armors.back
 	local armorData = backArmor and hg.armor and hg.armor.back and hg.armor.back[backArmor]
 	return armorData and armorData.underwaterOxygen == true or false
+end
+
+local function hasHEVAir(owner)
+	return owner:IsPlayer() and owner.PlayerClassName == "Gordon" and owner:GetNetVar("HEVSuit") == true and hg.HasHEVHelmet ~= nil and hg.HasHEVHelmet(owner)
+end
+
+function hg.organism.HasUnderwaterOxygen(org)
+	local owner = org and org.owner
+	if not IsValid(owner) then return false end
+	return hasHEVAir(owner) or hasScubaOxygen(owner)
 end
 
 
@@ -713,6 +720,7 @@ module[2] = function(owner, org, timeValue)
 		org.oxygenIntakeAvailable = true
 		org.lungsfunction = true
 		org.exertionO2Debt = 0
+		org.exertionWork = 0
 		org.opioidRespiratoryDepression = 0
 		org.drugRespiratoryDepression = 0
 		org.bradyapnea = 0
@@ -756,6 +764,11 @@ module[2] = function(owner, org, timeValue)
 		local deliberatelyMoving = owner:KeyDown(IN_FORWARD) or owner:KeyDown(IN_BACK) or owner:KeyDown(IN_MOVELEFT) or owner:KeyDown(IN_MOVERIGHT)
 		activelyExerting = activelyExerting or (deliberatelyMoving and owner:GetVelocity():Length2D() > 25)
 	end
+	org.exertionWork = (activelyExerting and 0.1 + math.Clamp((org.stamina and tonumber(org.stamina.sub) or 0) / 15, 0, 1) * 0.7 + math.Clamp(1 - staminaValue / 100, 0, 1) * 0.2 or 0)
+		+ (org.seizureActive and 0.8 or 0)
+	local activity = org.stamina and tonumber(org.stamina.activitySub) or 0
+	local loadTarget = activity > 0.05 and math.min(0.1 + math.Clamp(activity / 15, 0, 1) * 0.7 + math.Clamp(1 - staminaValue / 100, 0, 1) * 0.2, 1) or 0
+	org.exertionLoad = math.Approach(org.exertionLoad or 0, loadTarget, timeValue * (loadTarget > (org.exertionLoad or 0) and 0.08 or 0.025))
 
 	local exertionO2Debt = math.Clamp(org.exertionO2Debt or 0, 0, o2.range)
 	local exertionO2Mul = owner.GetTraitMultiplier and owner:GetTraitMultiplier("exertion_oxygen_debt", 1) or 1
@@ -891,7 +904,7 @@ module[2] = function(owner, org, timeValue)
 	
 
 	local inwater = bit_band(util_PointContents(head),CONTENTS_WATER) == CONTENTS_WATER
-	local scubaOxygenActive = owner:IsPlayer() and inwater and hg.organism.HasUnderwaterOxygen(org)
+	local scubaOxygenActive = owner:IsPlayer() and inwater and hasScubaOxygen(owner)
 	org.scubaOxygenActive = scubaOxygenActive
 	org.hyperoxia = math.Approach(tonumber(org.hyperoxia) or 0, scubaOxygenActive and 1 or 0, timeValue / (scubaOxygenActive and 120 or 60))
 
@@ -912,8 +925,9 @@ module[2] = function(owner, org, timeValue)
 
 	local couldBreathe = success
 
-	if success and owner:IsPlayer() and inwater and not scubaOxygenActive then success = false end
-	if hg.organism.UpdatePneumonia then hg.organism.UpdatePneumonia(owner, org, timeValue, inwater and not scubaOxygenActive) end
+	if inwater and owner:IsPlayer() and hg.organism.HasUnderwaterOxygen(org) then inwater = false end
+	if success and owner:IsPlayer() and inwater then success = false end
+	if hg.organism.UpdatePneumonia then hg.organism.UpdatePneumonia(owner, org, timeValue, inwater) end
 
 	if success and org.choking then org.needfake = true success = false end
 
@@ -1328,7 +1342,7 @@ module[2] = function(owner, org, timeValue)
 	local rawTissuePerfusion = max(math.min(
 		hg.organism.GetCirculatoryOxygenReserve(org.pulse, tonumber(org.bloodPressure) or 90, org.blood),
 		bloodVolumeO2Reserve
-	), circulationFloor, hg.organism.GetHypertensionPerfusionFloor and hg.organism.GetHypertensionPerfusionFloor(org) or 0)
+	) * (1 - hg.organism.UpdateExertionDeficit(org, timeValue)), circulationFloor, hg.organism.GetHypertensionPerfusionFloor and hg.organism.GetHypertensionPerfusionFloor(org) or 0)
 	local tissuePerfusionTarget = rawTissuePerfusion
 	local currentTissuePerfusion = math.Clamp(tonumber(org.circulatoryO2Reserve) or 1, 0, 1)
 	local transitionTime = tissuePerfusionTarget < currentTissuePerfusion
@@ -1415,7 +1429,8 @@ module[2] = function(owner, org, timeValue)
 
 	-- Low stamina - 3rd priority, bypassed if choking
 
-	if org.isPly and not org.otrub and not org.choking and staminaValue < 30 and org.analgesia <= 1.5 and !org.heartstop then
+	local exertionLoad = org.exertionLoad or 0
+	if org.isPly and not org.otrub and not org.choking and (exertionLoad > 0.45 or staminaValue < 30 and exertionLoad > 0.2) and org.analgesia <= 1.5 and !org.heartstop then
 
 		org.owner:Notify(low_stamina[math.random(#low_stamina)], 50, "low_stamina", 3)
 

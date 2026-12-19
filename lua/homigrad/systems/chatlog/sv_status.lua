@@ -84,7 +84,12 @@ local STATUSES = {
 
 			return 0
 		end,
-		lines = {"I'm in pain.", "The pain is unbearable!", "I CAN'T TAKE THE PAIN!"},
+		voice = true,
+		text = function(ply, level)
+			if level < 2 then return end
+
+			return hg.Thoughts.Pick(ply, level >= 3 and "pain_sharp" or "pain_audible")
+		end,
 		recover = "The pain fades.",
 	},
 	{
@@ -178,8 +183,11 @@ local function UpdateStatus(ply, org, status, levels)
 	levels[status.key] = level
 
 	if level > current then
-		local text = status.text and status.text(ply) or status.lines[math.min(level, #status.lines)]
-		if text then StatusMessage(ply, "hgstatus_" .. status.key .. level, text, BAD_COLOR) end
+		local text
+		if status.text then text = status.text(ply, level) else text = status.lines[math.min(level, #status.lines)] end
+		local msgKey = (status.voice and "voice_" or "hgstatus_") .. status.key .. level
+		if hg.SevereThoughtKeys and status.lines and #status.lines >= 2 and level >= #status.lines then hg.SevereThoughtKeys[msgKey] = true end
+		if text then StatusMessage(ply, msgKey, text, BAD_COLOR) end
 		return
 	end
 
@@ -192,15 +200,11 @@ end
 local SENSE_COOLDOWN = 10
 
 local function AnnounceSensation(ply, key, text, clr)
-	if ply:GetInfoNum("hg_newthoughts", 0) > 0 then
-		ply:Thought(text, MESSAGE_COOLDOWN, key, 0, clr)
-	else
-		ply:Notify(text, MESSAGE_COOLDOWN, key, 0, nil, clr)
-	end
+	ply:Thought(text, MESSAGE_COOLDOWN, key, 0, clr)
 end
 
 local function SensationLine(ply, sensation, level)
-	local lines = ply:GetInfoNum("hg_newthoughts", 0) > 0 and sensation.newthoughts or sensation.thoughts
+	local lines = sensation.newthoughts or sensation.thoughts
 
 	return lines[math.min(level, #lines)]
 end
@@ -258,24 +262,12 @@ local OTRUB_LINES = {
 	end},
 }
 
-local function RestoreThoughts(ply)
-	if not ply.hgThoughtsForced then return end
-	ply.hgThoughtsForced = nil
-	ply:ConCommand("hg_newthoughts 0")
-end
-
 hook.Add("Org Think", "hg/chatlog/otrub-thoughts", function(ply, org)
 	if not IsValid(ply) or not ply:IsPlayer() then return end
 
 	if not ply:Alive() or not org.otrub then
 		org.hgOtrubSeen = nil
-		RestoreThoughts(ply)
 		return
-	end
-
-	if ply:GetInfoNum("hg_newthoughts", 0) <= 0 and not ply.hgThoughtsForced then
-		ply.hgThoughtsForced = true
-		ply:ConCommand("hg_newthoughts 1")
 	end
 
 	local now = CurTime()
@@ -293,14 +285,6 @@ hook.Add("Org Think", "hg/chatlog/otrub-thoughts", function(ply, org)
 	end
 end)
 
-hook.Add("PlayerDeath", "hg/chatlog/otrub-thoughts-restore", function(ply)
-	RestoreThoughts(ply)
-end)
-
-hook.Add("PlayerSpawn", "hg/chatlog/otrub-thoughts-restore", function(ply)
-	RestoreThoughts(ply)
-end)
-
 hook.Add("Org Think", "hg/chatlog/status-effects", function(ply, org)
 	if not IsValid(ply) or not ply:IsPlayer() or not ply:Alive() then return end
 	if org.otrub or not ply.Thought then return end
@@ -309,13 +293,9 @@ hook.Add("Org Think", "hg/chatlog/status-effects", function(ply, org)
 	if (org.hgStatusNext or 0) > now then return end
 	org.hgStatusNext = now + CHECK_INTERVAL
 
-	if ply:GetInfoNum("hg_newthoughts", 0) <= 0 then
-		org.hgStatusLevels = nil
-	else
-		org.hgStatusLevels = org.hgStatusLevels or {}
-		for _, status in ipairs(STATUSES) do
-			UpdateStatus(ply, org, status, org.hgStatusLevels)
-		end
+	org.hgStatusLevels = org.hgStatusLevels or {}
+	for _, status in ipairs(STATUSES) do
+		UpdateStatus(ply, org, status, org.hgStatusLevels)
 	end
 
 	UpdateSensations(ply, org)
@@ -345,100 +325,22 @@ local INSPECT_DURATION = 2
 local INSPECT_COLOR = Color(225, 225, 225)
 local INSPECT_GOOD = Color(120, 175, 255)
 
-local FRAGILE_FROM = 0.6
-local TISSUE_NAMES = {
-	head = "head", torso = "torso",
-	larm = "left arm", rarm = "right arm",
-	lleg = "left leg", rleg = "right leg",
-}
-local FRAGILE_BONES = {
-	{key = "skull", text = "Your skull aches, it feels ready to crack."},
-	{key = "jaw", text = "Your jaw feels like it could snap."},
-	{key = "spine3", text = "Your neck feels dangerously fragile."},
-	{key = "spine2", text = "Your back feels like it could give out."},
-	{key = "spine1", text = "Your lower back feels like it could give out."},
-	{key = "pelvis", text = "Your hips feel like they could break."},
-	{key = "chest", text = "Your ribs feel like they are about to break."},
-	{key = "lleg_up", text = "Your left thigh feels like it is about to break."},
-	{key = "lleg_down", text = "Your left shin feels like it is about to break."},
-	{key = "rleg_up", text = "Your right thigh feels like it is about to break."},
-	{key = "rleg_down", text = "Your right shin feels like it is about to break."},
-	{key = "larm_up", text = "Your left upper arm feels like it is about to break."},
-	{key = "larm_down", text = "Your left forearm feels like it is about to break."},
-	{key = "rarm_up", text = "Your right upper arm feels like it is about to break."},
-	{key = "rarm_down", text = "Your right forearm feels like it is about to break."},
+local BODY_FEELINGS = {
+	brute = {"You are scraped and bruised.", "You are badly beaten up.", "Your body is battered and broken."},
+	burn = {"Your skin is red and sore.", "Your skin is blistered and raw.", "Your skin is charred and weeping."},
+	toxin = {"You feel a little off.", "You feel sick and poisoned.", "Your body feels like it is shutting down."},
+	oxy = {"Your skin looks a little blue.", "Your skin looks blue and your lips are pale.", "Your lips and fingertips have turned blue."},
 }
 
 local function InspectLines(ply, org)
 	local lines = {}
 	local function add(text) lines[#lines + 1] = text end
 
-	for _, injury in ipairs(ChatLog.Injuries) do
-		if injury.check(org) then add("Your " .. injury.text .. ".") end
-	end
-
-	for _, limb in ipairs({"lleg", "rleg", "larm", "rarm"}) do
-		local name = (string.sub(limb, 1, 1) == "l" and "left " or "right ") .. (string.sub(limb, 2) == "leg" and "leg" or "arm")
-		if org[limb .. "amputated"] then
-			add("Your " .. name .. " is gone.")
-		elseif hg.IsLimbIncapacitated and hg.IsLimbIncapacitated(org, limb) then
-			add("Your " .. name .. " is useless.")
-		end
-	end
-
-	if org.headamputated then add("Your head is gone.") end
-
-	local ribs = tonumber(org.brokenribs) or math.Round((tonumber(org.chest) or 0) * 12)
-	if ribs >= 6 then add("Your ribcage is crushed, most of your ribs are broken.")
-	elseif ribs > 1 then add("You have " .. ribs .. " broken ribs.")
-	elseif ribs == 1 then add("One of your ribs is broken.") end
-
-	for _, bone in ipairs(FRAGILE_BONES) do
-		local value = tonumber(org[bone.key]) or 0
-		if value >= FRAGILE_FROM and value < 1 then add(bone.text) end
-	end
-
-	local SoftTissue = hg.SoftTissue
-	if SoftTissue and org.softBrute then
-		local config = SoftTissue.Config
-		local heavyRank = config.severityRank.heavy
-		for _, limb in ipairs(SoftTissue.LIMBS) do
-			local name = TISSUE_NAMES[limb]
-			local brute = SoftTissue.GetSeverityKey(SoftTissue.Get(org, "brute", limb))
-			local burn = SoftTissue.GetSeverityKey(SoftTissue.Get(org, "burn", limb))
-			local muscle = SoftTissue.GetSeverityKey(SoftTissue.GetMuscle(org, limb), config.muscle.severity)
-			if org[limb .. "amputated"] or (limb == "head" and org.headamputated) then continue end
-
-			local bruteRank = config.severityRank[brute] or 0
-			if bruteRank >= heavyRank then add("Your " .. name .. " is " .. config.wording.brute[brute] .. ", the flesh is badly damaged.")
-			elseif bruteRank > 0 then add("Your " .. name .. " is " .. config.wording.brute[brute] .. ".") end
-			if config.wording.burn[burn] then add("Your " .. name .. " is " .. config.wording.burn[burn] .. ".") end
-			if config.wording.muscle[muscle] then add("You have a " .. config.wording.muscle[muscle] .. " in your " .. name .. ".") end
-			if SoftTissue.IsDisabled(org, limb) then add("Part of your " .. name .. " is dead flesh that will never heal.") end
-		end
-	end
-
-	local simple = hg.SimpleHealth and hg.SimpleHealth.GetState(org)
-	if simple then
-		local health = hg.SimpleHealth.GetHealth(simple)
-		if health <= 0 then add("You are barely clinging on.")
-		elseif health < 25 then add("You are in terrible shape.")
-		elseif health < 50 then add("You are badly hurt.")
-		elseif health < 75 then add("You are hurt.")
-		elseif health < 95 then add("You have a few scrapes and bruises.") end
-	end
-
-	local teeth = tonumber(org.teethLost) or 0
-	if teeth >= 32 then add("You have no teeth left.") elseif teeth > 0 then add("You are missing " .. teeth .. (teeth == 1 and " tooth." or " teeth.")) end
-
 	local bleed = tonumber(org.bleed) or 0
 	if bleed > 5 then add("You are bleeding heavily.") elseif bleed > 1 then add("You are bleeding.") elseif bleed > 0.3 then add("You are bleeding a little.") end
 
 	local arterial = istable(ply.arterialwounds) and #ply.arterialwounds or 0
 	if arterial > 0 then add("Blood is pulsing out of you.") end
-
-	local wounds = istable(ply.wounds) and #ply.wounds or 0
-	if wounds > 0 then add("You have " .. wounds .. (wounds == 1 and " open wound." or " open wounds.")) end
 
 	local blood = tonumber(org.blood) or 5000
 	if blood < 2600 then add("You are about to pass out from blood loss.")
@@ -464,6 +366,15 @@ local function InspectLines(ply, org)
 
 	local temperature = tonumber(org.temperature) or 36.6
 	if temperature < 33 then add("You are shivering uncontrollably.") elseif temperature < 35 then add("You are freezing.") elseif temperature > 38.5 then add("You are burning up.") end
+
+	local state = hg.SimpleHealth and hg.SimpleHealth.GetState(org)
+	if state then
+		for _, pool in ipairs(hg.SimpleHealth.POOLS) do
+			local value = state[pool] or 0
+			local tier = value >= 60 and 3 or value >= 30 and 2 or value >= 8 and 1
+			if tier then add(BODY_FEELINGS[pool][tier]) end
+		end
+	end
 
 	return lines
 end

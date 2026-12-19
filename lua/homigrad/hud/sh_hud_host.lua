@@ -10,6 +10,13 @@ local HOST_CVARS = {
 	zchat_hidebig = true,
 	hg_clark = true,
 	hg_simplesubrosa = true,
+	hg_subrosa_tpidle = true,
+	hg_subrosa_shoulder = true,
+	hg_hud_screenfx = true,
+	hg_thought_effects = true,
+	hg_thought_split = true,
+	hg_thought_typein = true,
+	hg_thought_simple = true,
 }
 
 local OFFSET_IDS = {"subrosa", "face", "moodles", "popups"}

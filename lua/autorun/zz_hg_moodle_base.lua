@@ -87,7 +87,7 @@ end
 
 function MB.GetVariant(ply, org)
 	if org.simpleMode or hg.SimpleHealth and hg.SimpleHealth.ConVar and hg.SimpleHealth.ConVar:GetInt() > 0 then return "simplehealth" end
-	if ply:GetNWBool("hg_chipped") then return "chipped" end
+	if hg.IsHudChipped and hg.IsHudChipped(ply) or ply:GetNWBool("hg_chipped") then return "chipped" end
 	return "unchipped"
 end
 
@@ -114,7 +114,7 @@ function MB.Evaluate(definition, ply, org, variant)
 
 	local name = resolve(definition.name, variant, level, value, ply, org)
 	if (not name or name == "") and variant == "simplehealth" and not definition.sensation then
-		variant = ply:GetNWBool("hg_chipped") and "chipped" or "unchipped"
+		variant = (hg.IsHudChipped and hg.IsHudChipped(ply) or ply:GetNWBool("hg_chipped")) and "chipped" or "unchipped"
 		name = resolve(definition.name, variant, level, value, ply, org)
 	end
 	if not name or name == "" then return end
@@ -449,7 +449,7 @@ local function drawBar(list)
 end
 
 hook.Add("HUDPaint", "HG_MoodleBase", function()
-	if not MB.Enabled() then return end
+	if hg.MoodlesHidden or not MB.Enabled() then return end
 	if hg.MoodlesEnabled and not hg.MoodlesEnabled() then return end
 	if HUD and HUD.enabled == false then return end
 
@@ -481,6 +481,18 @@ hook.Add("HUDPaint", "HG_MoodleBase", function()
 	if not ok then ErrorNoHalt(err, "\n") end
 end)
 
+MB.ChipThreats = {
+	asystole = true, respiratory_arrest = true, seizure = true, consciousness = true, simple_countdown = true,
+	bleeding = true, arterial_bleed = true, internal_bleed = true, hypovolemia = true, shock = true, low_blood = true,
+	tissue_perfusion = true, arrhythmia = true, myocardial_perfusion = true, cardiac_output = true,
+	hypoxemia = true, hypoxia = true, bradypnea = true, respiratory_depression = true, capnia = true,
+	choking = true, airway_blocked = true, pneumothorax = true, hemothorax = true, hemopneumothorax = true,
+	tamponade = true, pneumonia = true, spinal_cord_failure = true,
+	brain_bleed = true, intracranial_pressure = true, brain_damage = true, brain_hypoxia = true, stroke_risk = true,
+	organ_damage = true, organ_trauma = true, peritonitis = true, sepsis = true, acidbase = true, vascular_clot = true,
+	temperature = true, poisoning = true, uremia = true, rhabdo = true, hyperkalemia = true, citrate_load = true,
+}
+
 net.Receive("hg_chip_scan", function()
 	local ply = LocalPlayer()
 	local org = IsValid(ply) and (ply.new_organism or ply.organism)
@@ -498,7 +510,7 @@ net.Receive("hg_chip_scan", function()
 	end
 
 	for _, entry in ipairs(list) do
-		if entry.mood == "bad" and not entry.broken then
+		if entry.mood == "bad" and MB.ChipThreats[entry.id] then
 			if entry.level >= 3 or (MB.Get(entry.id).position or 100) < 10 then
 				addFindings(deadly, entry)
 			else
@@ -507,8 +519,14 @@ net.Receive("hg_chip_scan", function()
 		end
 	end
 
+	local body = hg.NilguyScanLines and hg.NilguyScanLines(ply, org)
+	if body then
+		chat.AddText(levelColors.bad[2], "Body:")
+		for _, line in ipairs(body) do chat.AddText(Color(225, 225, 225), "  " .. line) end
+	end
+
 	if #deadly == 0 and #affecting == 0 then
-		chat.AddText(Color(120, 175, 255), "No conditions detected.")
+		if not body then chat.AddText(Color(120, 175, 255), "No conditions detected.") end
 
 		return
 	end

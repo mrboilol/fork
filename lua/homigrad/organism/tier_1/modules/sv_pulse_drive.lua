@@ -24,9 +24,62 @@ hg.organism.CardiacDrive = {
 	coagMin = 0.15,
 	acidCoag = 1.5,
 	acidCoagMin = 0.5,
+	exertionRestRate = 70,
+	exertionRatePerWork = 120,
+	exertionRateCap = 195,
+	exertionHeatStart = 37.3,
+	exertionHeatPerDegree = 22,
+	exertionHeatMax = 45,
+	exertionHeatRestShare = 0.15,
+	exertionRise = 18,
+	exertionFullWork = 0.3,
+	exertionTolerance = 0.15,
+	exertionDeficitMax = 0.55,
+	exertionDeficitGain = 0.6,
+	exertionDeficitFade = 0.3,
 }
 
 local CONFIG = hg.organism.CardiacDrive
+
+function hg.organism.GetExertionWork(org)
+	return Clamp(tonumber(org.exertionWork) or 0, 0, 1.5)
+end
+
+function hg.organism.GetExertionHeatRate(org)
+	local work = hg.organism.GetExertionWork(org)
+	local share = Clamp(CONFIG.exertionHeatRestShare + work / CONFIG.exertionFullWork, 0, 1)
+	local temp = tonumber(org.temperature) or CONFIG.normalTemp
+
+	return Clamp((temp - CONFIG.exertionHeatStart) * CONFIG.exertionHeatPerDegree, 0, CONFIG.exertionHeatMax) * share
+end
+
+function hg.organism.GetExertionHeartRate(org)
+	local rate = CONFIG.exertionRestRate + hg.organism.GetExertionWork(org) * CONFIG.exertionRatePerWork + hg.organism.GetExertionHeatRate(org)
+
+	return math.min(rate, CONFIG.exertionRateCap)
+end
+
+function hg.organism.GetExertionRiseRate(org)
+	return hg.organism.GetExertionWork(org) * CONFIG.exertionRise
+end
+
+function hg.organism.UpdateExertionDeficit(org, timeValue)
+	local need = Clamp(hg.organism.GetExertionWork(org) / CONFIG.exertionFullWork, 0, 1)
+	local target = 0
+	if need > 0 and not org.heartstop and not org.simpleMode then
+		local required = hg.organism.GetExertionHeartRate(org)
+		local rate = math.max(tonumber(org.heartbeat) or 70, 1)
+		local rateShare = Clamp(rate / required, 0, 1)
+		local stroke = Clamp((tonumber(org.cardiacOutput) or 1) / Clamp(rate / 70, 0.3, 1.35), 0, 1)
+		local shortfall = Clamp((1 - rateShare * stroke - CONFIG.exertionTolerance) / (1 - CONFIG.exertionTolerance), 0, 1)
+		target = shortfall * need * CONFIG.exertionDeficitMax
+	end
+
+	local current = tonumber(org.exertionPerfusionDeficit) or 0
+	org.exertionPerfusionDeficit = math.Approach(current, target, timeValue * (target > current and CONFIG.exertionDeficitGain or CONFIG.exertionDeficitFade))
+
+	return org.exertionPerfusionDeficit
+end
 
 local function getTemp(org)
 	return tonumber(org.temperature) or CONFIG.normalTemp

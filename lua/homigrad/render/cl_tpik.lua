@@ -1145,6 +1145,14 @@ function hg.DoTPIK(ply, ent)
                 segments[3] = {Pos = Lerp(1 - lerp_rh, ply.last_rh and ply.last_rh:GetTranslation() or segments[3].Pos, ply_r_hand_matrix_old and ply_r_hand_matrix_old:GetTranslation() or hand), Len = 12}
             end
 
+            local hitOff = hg.GetHitRecoilArm and hg.GetHitRecoilArm(ply, "r")
+            if hitOff then
+                segments[2].Pos = segments[2].Pos + hitOff
+                if not rightArmRelaxing then
+                    segments[3].Pos = segments[3].Pos + hitOff * (IsValid(self) and ishgweapon(self) and hg.HitRecoilConfig.armHandWeaponMul or 1)
+                end
+            end
+
             if lply:IsSuperAdmin() then
                 for i = 2, #segments do
                     debugoverlay.Line(segments[i - 1].Pos, segments[i].Pos, 0, color_white, true)
@@ -1282,6 +1290,14 @@ local angrotate = math.NormalizeAngle(-eyeang.r + ply_r_hand_matrix:GetAngles().
                 segments[3].Pos = relaxArmHand(self, segments[1].Pos, hand, segments[3].Pos, eyeang, limblength, 1)
             else
                 segments[3] = {Pos = Lerp(1 - lerp_lh, ply.last_lh and ply.last_lh:GetTranslation() or segments[3].Pos, ply_l_hand_matrix_old and ply_l_hand_matrix_old:GetTranslation() or hand), Len = 12}
+            end
+
+            local hitOff = hg.GetHitRecoilArm and hg.GetHitRecoilArm(ply, "l")
+            if hitOff then
+                segments[2].Pos = segments[2].Pos + hitOff
+                if not leftArmRelaxing then
+                    segments[3].Pos = segments[3].Pos + hitOff * (IsValid(self) and ishgweapon(self) and hg.HitRecoilConfig.armHandWeaponMul or 1)
+                end
             end
 
             if lply:IsSuperAdmin() then
@@ -1529,6 +1545,8 @@ end
 
 local vec1 = Vector(0, 2, 0)
 local vec2 = Vector(0, -2, 0)
+local vecChokeL = Vector(0, 3.5, 0)
+local vecChokeR = Vector(0, -3.5, 0)
 local ang1 = Angle(-30,5,70)
 local ang2 = Angle(-30,-5,110)
 function hg.DragHands(ply,self)
@@ -1548,6 +1566,9 @@ function hg.DragHands(ply,self)
 	--local twohands = (ply:GetNetVar("carrymass",0) ~= 0 and ply:GetNetVar("carrymass",0) or ply:GetNetVar("carrymass2",0)) > 15
 	local wep = IsValid(ply:GetActiveWeapon()) and ply:GetActiveWeapon()
 	local twohands = ply:GetNetVar("carrymass",0) > 15 or (!hg.CanUseLeftHand(ply) and wep and wep:GetClass() == "weapon_hands_sh")
+	local neckBone = IsValid(ent) and ent:IsRagdoll() and ply:GetNWFloat("hgChokeUntil", 0) > CurTime() and ent:LookupBone("ValveBiped.Bip01_Neck1")
+	local neckMat = neckBone and ent:GetBoneMatrix(neckBone)
+	if neckMat then twohands = true end
 
 	local norm
     local dist
@@ -1557,7 +1578,9 @@ function hg.DragHands(ply,self)
 		local bone = ent:TranslatePhysBoneToBone(bon)
 		local wanted_pos = bone and ent:GetBoneMatrix(bone) or ent:GetPos()
 
-        if lpos then
+        if neckMat then
+            wanted_pos = neckMat:GetTranslation()
+        elseif lpos then
             if not ent:IsRagdoll()then
                 wanted_pos = ent:LocalToWorld(lpos)
             elseif ismatrix(wanted_pos) then
@@ -1623,7 +1646,7 @@ function hg.DragHands(ply,self)
                 --local len = max:Distance(min)
                 --local tr = util.TraceLine({start = ent:GetPos() + -TraceResult.HitNormal:Angle():Right() * (len), endpos = ent:GetPos() + -TraceResult.HitNormal:Angle():Right() * (len) + TraceResult.HitNormal:Angle():Right() * len, filter = {ply, Entity(0)}})
                 --local pos = tr.HitPos
-                local pos,newang = LocalToWorld(vec2,ang2,pos,norm:Angle())
+                local pos,newang = LocalToWorld(neckMat and vecChokeR or vec2,ang2,pos,norm:Angle())
                 rhmat:SetTranslation(pos)
                 rhmat:SetAngles(newang)
             end
@@ -1642,7 +1665,7 @@ function hg.DragHands(ply,self)
         pos.z = math_Clamp(pos.z, oldpos.z - 38, oldpos.z + 38)
 
         if norm then
-            local pos,newang = LocalToWorld(twohands and vec1 or vector_origin,ang1,pos,norm:Angle())
+            local pos,newang = LocalToWorld(neckMat and vecChokeL or twohands and vec1 or vector_origin,ang1,pos,norm:Angle())
             lhmat:SetTranslation(pos)
             lhmat:SetAngles(newang)
         end

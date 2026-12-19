@@ -147,9 +147,9 @@ end
 local flatlinePlayedThisLife = false
 local wasHeartbeatZero = false
 local soundGen = 0
-local heartStations = {}
-local heartStationsLoading = false
-local heartStationNext = 1
+local beatPools = {}
+local heartTierLatch = 0
+local heartTierHoldUntil = 0
 local flatlineStation = nil
 local flatlineLoading = false
 local nearDeathClasses = {
@@ -207,16 +207,101 @@ local function IsCirculationCritical(org)
         or (tonumber(org.cardiacTamponade) or 0) > 0.55
 end
 
-local function UseCriticalHeartbeat(org)
+local sinusRhythms = {
+    normal_sinus = true,
+    sinus_bradycardia = true,
+    sinus_tachycardia = true,
+}
+
+local lethalRhythms = {
+    ventricular_fibrillation = true,
+    ventricular_tachycardia = true,
+    torsades_de_pointes = true,
+    terminal_tachycardia = true,
+    pea = true,
+    asystole = true,
+}
+
+local function IsArrhythmic(org)
     local rhythm = org.ecgState
     local rate = tonumber(org.heartbeat) or 0
-    local simple = hg.SimpleHealth and hg.SimpleHealth.GetLocalState and hg.SimpleHealth.GetLocalState()
-    return org.critical == true or org.incapacitated == true or IsCirculationCritical(org)
-        or (simple and (simple.crit or 0) >= hg.SimpleHealth.CRIT_SOFT)
-        or (rhythm and rhythm ~= "normal_sinus" and rhythm ~= "sinus_bradycardia" and rhythm ~= "sinus_tachycardia")
-        or (tonumber(org.arrhythmia) or 0) >= 0.3
+    return (rhythm and not sinusRhythms[rhythm])
+        or IsVentricularFibrillation(org)
+        or (tonumber(org.arrhythmia) or 0) >= 0.15
         or (tonumber(org.palpitations) or 0) >= 0.6
         or rate >= 200 or (rate > 0 and rate <= 35)
+end
+
+local function IsOxygenImpaired(org)
+    local o2 = org.o2 and tonumber(org.o2[1])
+    return (o2 and o2 < 20)
+        or (tonumber(org.hypoxia) or 0) >= 0.25
+        or (tonumber(org.myocardialOxygen) or 1) < 0.7
+end
+
+local function IsHeartLifeThreatening(org)
+    local rate = tonumber(org.heartbeat) or 0
+    return org.heartstop == true or lethalRhythms[org.ecgState] == true
+        or IsVentricularFibrillation(org)
+        or (rate > 0 and rate < 30)
+        or (tonumber(org.bloodPressure) or 92) < 35
+end
+
+local HEART_TIER_HOLD = 2.5
+
+local function GetRawHeartSoundTier(org)
+    local simple = hg.SimpleHealth and hg.SimpleHealth.GetLocalState and hg.SimpleHealth.GetLocalState()
+    if IsHeartLifeThreatening(org) or (simple and (simple.oxy or 0) > 15) then return 3 end
+
+    local rate = tonumber(org.heartbeat) or 0
+    local arrhythmic = IsArrhythmic(org)
+    if (simple and (simple.crit or 0) >= hg.SimpleHealth.CRIT_SOFT)
+        or org.critical == true or org.incapacitated == true
+        or IsCirculationCritical(org) or IsOxygenImpaired(org)
+        or (tonumber(org.arrhythmia) or 0) >= 0.4
+        or (arrhythmic and (rate >= 170 or (rate > 0 and rate <= 40))) then
+        return 2
+    end
+
+    local o2 = org.o2 and tonumber(org.o2[1])
+    if arrhythmic or (rate > 0 and rate <= 45)
+        or (tonumber(org.blood) or 5000) < 3800
+        or (o2 and o2 < 25) then
+        return 1
+    end
+    return 0
+end
+
+local function GetHeartSoundTier(org)
+    if not org then return 0 end
+    local tier = GetRawHeartSoundTier(org)
+    local now = CurTime()
+    if tier >= heartTierLatch then
+        heartTierLatch = tier
+        heartTierHoldUntil = now + HEART_TIER_HOLD
+    elseif now >= heartTierHoldUntil then
+        heartTierLatch = tier
+        heartTierHoldUntil = now + HEART_TIER_HOLD
+    end
+    return heartTierLatch
+end
+
+hg = hg or {}
+hg.GetHeartSoundTier = GetHeartSoundTier
+
+local ecgReaderRoles = {
+    doctor = true,
+    surgeon = true,
+    medic = true,
+    paramedic = true,
+}
+
+local function CanReadFullECG(ply)
+    if not IsValid(ply) then return false end
+    if hg.IsHudChipped and hg.IsHudChipped(ply) or ply:GetNWBool("hg_chipped") then return true end
+    if ecgReaderRoles[string.lower(tostring(ply.Profession or ""))] then return true end
+    if string.lower(tostring(ply.subClass or "")) == "medic" then return true end
+    return string.lower(ply:GetNWString("PlayerRole", "")) == "medic"
 end
 
 local function GetCardiacSeverity(org)
@@ -277,16 +362,15 @@ local function ResetRingAudio()
     wasUnconsciousState = false
     wasHeartbeatZero = false
 
-    for i = 1, #heartStations do
-        local st = heartStations[i]
-        if IsValid(st) then
-            st:Stop()
+    for _, pool in pairs(beatPools) do
+        for _, st in ipairs(pool.stations) do
+            if IsValid(st) then st:Stop() end
         end
     end
 
-    heartStations = {}
-    heartStationsLoading = false
-    heartStationNext = 1
+    beatPools = {}
+    heartTierLatch = 0
+    heartTierHoldUntil = 0
 
     if IsValid(flatlineStation) then
         flatlineStation:Stop()
@@ -307,29 +391,25 @@ hook.Add("Player Spawn", "ResetUnconsciousRingFlatline", function(ply)
         wasHeartbeatZero = false
     end
 end)
--- Ensure heart sound stations are loaded (pooling)
-local function EnsureHeartStations()
-    if heartStationsLoading or (#heartStations > 0) then return end
-    heartStationsLoading = true
+local function EnsureBeatPool(path)
+    local pool = beatPools[path]
+    if pool then return pool end
+    pool = { stations = {}, next = 1 }
+    beatPools[path] = pool
 
     local gen = soundGen
-    local filePath = "sound/" .. SOUND_HEART
-
-    for i = 1, 4 do
-        sound.PlayFile(filePath, "noblock noplay", function(station)
-            if gen ~= soundGen then
-                if IsValid(station) then station:Stop() end
+    for _ = 1, 4 do
+        sound.PlayFile("sound/" .. path, "noblock noplay", function(station)
+            if not IsValid(station) then return end
+            if gen ~= soundGen or beatPools[path] ~= pool then
+                station:Stop()
                 return
             end
-            if IsValid(station) then
-                station:SetVolume(0)
-                heartStations[i] = station
-            end
-            if i == 4 then
-                heartStationsLoading = false
-            end
+            station:SetVolume(0)
+            pool.stations[#pool.stations + 1] = station
         end)
     end
+    return pool
 end
 
 -- Ensure flatline sound station is loaded
@@ -365,16 +445,25 @@ end
 local function EmitRingSound(soundPath, volume)
     if hg and hg.SuddenBlackoutActive and hg.SuddenBlackoutActive() then return end
 
-    if soundPath == SOUND_HEART then
-        EnsureHeartStations()
+    if soundPath == SOUND_HEART or soundPath == SOUND_CRITICAL_HEART or soundPath == SOUND_OHSHIT then
+        local pool = EnsureBeatPool(soundPath)
+        local count = #pool.stations
+        local st
+        for _ = 1, count do
+            st = pool.stations[(pool.next - 1) % count + 1]
+            pool.next = pool.next % count + 1
+            if IsValid(st) then break end
+            st = nil
+        end
 
-        local st = heartStations[heartStationNext]
-        heartStationNext = (heartStationNext % 4) + 1
-
-        if IsValid(st) then
+        if st then
             PlayStation(st, volume)
-        else
+        elseif soundPath == SOUND_HEART then
             sound.Play(SOUND_HEART, LocalPlayer():EyePos(), 65, 100, math.Clamp(volume or 1, 0, 1))
+        else
+            sound.PlayFile("sound/" .. soundPath, "noblock noplay", function(station)
+                if IsValid(station) then PlayStation(station, volume) end
+            end)
         end
     elseif soundPath == SOUND_FLATLINE then
         EnsureFlatlineStation()
@@ -405,15 +494,24 @@ local function UpdateRingAudio(heartRate, ringAlpha, org)
     local curr = heartPhase % 1
     lastPhaseMod = curr
 
+    local tier = GetHeartSoundTier(org)
+    if tier <= 0 then return end
+
     local mechanicalStrength = GetMechanicalPulseStrength(org)
-    if not org.heartstop and (tonumber(org.pulse) or 0) > 0 and UseCriticalHeartbeat(org) then
-        mechanicalStrength = math.max(mechanicalStrength, 0.25)
+    if not org.heartstop and (tonumber(org.pulse) or 0) > 0 then
+        mechanicalStrength = math.max(mechanicalStrength, tier >= 2 and 0.35 or 0.2)
     end
     local beatVolume = GetHeartbeatVolume(org) * ringAlpha * mechanicalStrength
     if PhaseCrossed(prev, curr, 0.239) then
         if mechanicalStrength > 0.02 and not (org.ecgState == "sinus_pause" and math.floor(heartPhase) % 4 == 3) then
-            local critSound = suitClasses[LocalPlayer().PlayerClassName] and SOUND_OHSHIT or SOUND_CRITICAL_HEART
-            EmitRingSound(UseCriticalHeartbeat(org) and critSound or SOUND_HEART, beatVolume)
+            local beatSound = SOUND_HEART
+            if tier >= 3 then
+                local lply = LocalPlayer()
+                beatSound = (suitClasses[lply.PlayerClassName] or lply:GetNWBool("hg_chipped")) and SOUND_OHSHIT or SOUND_CRITICAL_HEART
+            elseif tier >= 2 then
+                beatSound = SOUND_CRITICAL_HEART
+            end
+            EmitRingSound(beatSound, beatVolume)
         end
     end
 end
@@ -458,8 +556,7 @@ end
 local function UpdateCritLoop(org)
     local rhythm = org.ecgState
     local rate = tonumber(org.heartbeat) or 0
-    local simple = hg.SimpleHealth and hg.SimpleHealth.GetLocalState and hg.SimpleHealth.GetLocalState()
-    local active = IsVentricularFibrillation(org) or (simple and (simple.oxy or 0) > 15)
+    local active = GetHeartSoundTier(org) >= 3
     local nearFlatline = org.heartstop == true or rhythm == "asystole" or rhythm == "pea"
         or IsVentricularFibrillation(org)
         or (rate > 0 and rate < 30)
@@ -540,6 +637,7 @@ local function DrawEKG(state, centerX, centerY, width, height, org, color, ringA
     )
     local tamponade = math.Clamp(tonumber(org.cardiacTamponade) or 0, 0, 1)
     local temperature = tonumber(org.temperature) or 36.7
+    local simpleTrace = state ~= suitEKGState and not CanReadFullECG(LocalPlayer())
     local time = CurTime()
     if state.lastUpdate == 0 then state.lastUpdate = time end
     local dt = time - state.lastUpdate
@@ -761,6 +859,27 @@ local function DrawEKG(state, centerX, centerY, width, height, org, color, ringA
                 + math.sin((tracePos or 0) * math.pi * 33 + time * 0.19) * 0.003
         end
 
+        if simpleTrace then
+            local h = 0
+            if rhythm == "ventricular_fibrillation" then
+                h = getVentricularFibrillationH(rawPhase) * 0.4
+            else
+                local beatPhase = rawPhase % 1
+                if rhythm == "atrial_fibrillation" then
+                    local _, atrialPhase = getAtrialBeat(rawPhase)
+                    beatPhase = atrialPhase
+                end
+                local skipped = rhythm == "sinus_pause" and math.floor(rawPhase) % 4 == 3
+                if not skipped and beatPhase > 0.16 and beatPhase < 0.36 then
+                    h = math.sin((beatPhase - 0.16) / 0.2 * math.pi) * 0.5
+                end
+            end
+            if seizureArtifact > 0 then
+                h = h + getSeizureArtifactH(tracePos)
+            end
+            return h
+        end
+
         local phase = rawPhase % 1
         local beatIndex = math.floor(rawPhase)
         local h
@@ -936,31 +1055,62 @@ local suitECGGordon = Color(255, 155, 0)
 local suitECGCritical = Color(255, 0, 0)
 local suitECGRedRoles = { Leader = true, Shotgunner = true, Elite = true }
 
-local function DrawSuitECG(ply, org, critical)
-    local className = ply.PlayerClassName
-    if not suitClasses[className] then return end
-    if className == "Gordon" and hg.HasHEVHelmet and not hg.HasHEVHelmet(ply) then return end
+local suitECGChipped = Color(235, 235, 235)
 
-    local base = suitECGGordon
-    if className == "Combine" then
-        base = (hg.CombineHUDRed and hg.CombineHUDRed(ply) or suitECGRedRoles[ply:GetNWString("PlayerRole")]) and suitECGCombineRed or suitECGCombine
+local function PreviewSuit(ply)
+    local suit = ply == LocalPlayer() and hg.HudEdit and hg.HudEdit.PreviewSuit
+    return suitClasses[suit] and suit or nil
+end
+
+local function HasSuitECG(ply)
+    if PreviewSuit(ply) then return true end
+    local className = ply.PlayerClassName
+    if not suitClasses[className] then return false end
+    return not (className == "Gordon" and hg.HasHEVHelmet and not hg.HasHEVHelmet(ply))
+end
+
+local function DrawSuitECG(ply, org, critical, suit)
+    local className = PreviewSuit(ply) or ply.PlayerClassName
+    local base = suitECGChipped
+    if suit then
+        base = suitECGGordon
+        if className == "Combine" then
+            base = (hg.CombineHUDRed and hg.CombineHUDRed(ply) or suitECGRedRoles[ply:GetNWString("PlayerRole")]) and suitECGCombineRed or suitECGCombine
+        end
     end
     if critical then
         base = base:Lerp(suitECGCritical, math.abs(math.sin(CurTime() * 3)))
     end
     suitECGColor.r, suitECGColor.g, suitECGColor.b = base.r, base.g, base.b
 
-    local width = math.floor(ScrW() * 0.19)
-    local centerY = className == "Gordon" and 0.165 or 0.29
-    DrawEKG(suitEKGState, ScrW() * 0.03 + width / 2, ScrH() * centerY, width, ScrH() * 0.075, org, suitECGColor, 1)
+    DrawEKG(suitEKGState, ScrW() * 0.5, ScrH() * 0.055, math.floor(ScrW() * 0.19), ScrH() * 0.075, org, suitECGColor, 1)
+end
+
+function hg.SuitECGRect()
+    local width, height = math.floor(ScrW() * 0.19), ScrH() * 0.075
+    return {label = "ECG", x = ScrW() * 0.5 - width * 0.5, y = ScrH() * 0.055 - height * 0.5, w = width, h = height}
+end
+
+hg.HudLayouts = hg.HudLayouts or {}
+hg.HudLayouts.Chipped = function()
+    return {hg.SuitECGRect()}
 end
 
 function hg.DrawSuitECG(ply)
     local org = IsValid(ply) and ply:Alive() and ply.organism
-    if not org then return end
+    if not org or not HasSuitECG(ply) then return end
 
-    DrawSuitECG(ply, org, org.critical == true or IsCirculationCritical(org))
+    DrawSuitECG(ply, org, org.critical == true or IsCirculationCritical(org), true)
 end
+
+hook.Add("HUDPaint", "HG_ChippedECG", function()
+    local ply = LocalPlayer()
+    if not IsValid(ply) or not ply:Alive() or not (hg.IsHudChipped and hg.IsHudChipped(ply) or ply:GetNWBool("hg_chipped")) or HasSuitECG(ply) then return end
+    local org = ply.organism
+    if not org or org.otrub then return end
+
+    DrawSuitECG(ply, org, org.critical == true or IsCirculationCritical(org), false)
+end)
 
 local ringColorStable = Color(220, 220, 220)
 local ringColorCritical = Color(210, 35, 30)
@@ -983,29 +1133,63 @@ local function DrawCasualtiesRing(org, alpha, isUnconscious, isCritical, dying, 
     local countdownEnd = localSimple and tonumber(localSimple.countdownEnd) or 0
     local countdownSpan = localSimple and tonumber(localSimple.countdownDuration) or 0
     local counting = countdownEnd > now
-    ringStatus = SmoothAlpha(ringStatus, dying and 2 or (isCritical or counting) and 1 or 0, 4)
-    local target
-    if counting and countdownSpan > 0 then
-        local track = simpleHealth.Config.oxy.countdownTrackRemaining
-        local remaining = countdownEnd - now
-        if remaining > track then
-            target = math.Clamp((remaining - track) / math.max(countdownSpan - track, 1), 0, 1)
+    local incapConVar = GetConVar("hg_incapacitation")
+    local incapOn = not incapConVar or incapConVar:GetBool()
+    local brainDeath = hg.organism and hg.organism.BRAIN_DEATH or 1
+    local brainHealth = math.Clamp(1 - (tonumber(org.brain) or 0) / brainDeath, 0, 1)
+    local softTime = hg.organism and hg.organism.INCAP_SOFT_TIME or 25
+    local trackTime = hg.organism and hg.organism.INCAP_TRACK_TIME or 20
+    local softLeft = not simple and tonumber(org.incapSoft) or 0
+    local target, dotStatus
+    if isUnconscious and simple and not incapOn and localSimple then
+        local health = simpleHealth.GetHealth(localSimple)
+        local deathHealth = simpleHealth.Config.deathHealth
+        target = math.Clamp((health - deathHealth) / -deathHealth, 0, 1)
+        dotStatus = health <= deathHealth * 0.5 and 3 or health < 0 and 2 or 1
+    elseif isUnconscious and not simple then
+        if not incapOn then
+            target = brainHealth
+            dotStatus = ((tonumber(org.brainoxygen) or 1) < 0.6 or isCritical) and 3 or 2
+        elseif dying then
+            local remaining = deathStateEnd - now
+            if now - dyingSeen > 1 then dyingSpan = 0 end
+            dyingSeen = now
+            dyingSpan = math.max(dyingSpan, remaining, trackTime)
+            target = math.Clamp(remaining / dyingSpan, 0, 1)
+            dotStatus = 3
+        elseif softLeft > 0 then
+            target = math.min(math.Clamp(softLeft / softTime, 0, 1), brainHealth)
+            dotStatus = 2
         else
-            target = math.Clamp(remaining / track, 0, 1)
+            target = brainHealth
+            dotStatus = (isCritical or brainHealth < 0.95) and 2 or 1
         end
-    elseif dying then
-        local remaining = deathStateEnd - now
-        if now - dyingSeen > 1 then dyingSpan = 0 end
-        dyingSeen = now
-        dyingSpan = math.max(dyingSpan, remaining, DEATH_STATE_TIME)
-        target = math.Clamp(remaining / dyingSpan, 0, 1)
-    elseif isCritical then
-        target = math.Clamp((0.70 - (tonumber(org.brain) or 0)) / 0.68, 0, 1)
-    elseif isUnconscious then
-        local shockProgress = math.Clamp(1 - (tonumber(org.shock) or 0) / WAKE_SHOCK_LIMIT, 0, 1)
-        target = math.min(shockProgress, math.Clamp(consciousness / wakeConsciousness, 0, 1))
-    else
-        target = math.Clamp((consciousness - OTRUB_CONSCIOUSNESS) / (LOW_CONSCIOUSNESS - OTRUB_CONSCIOUSNESS), 0, 1)
+    end
+    dotStatus = dotStatus or dying and 3 or (isCritical or counting) and 2 or 1
+    ringStatus = SmoothAlpha(ringStatus, dotStatus - 1, 4)
+    if not target then
+        if counting and countdownSpan > 0 then
+            local track = simpleHealth.Config.oxy.countdownTrackRemaining
+            local remaining = countdownEnd - now
+            if remaining > track then
+                target = math.Clamp((remaining - track) / math.max(countdownSpan - track, 1), 0, 1)
+            else
+                target = math.Clamp(remaining / track, 0, 1)
+            end
+        elseif dying then
+            local remaining = deathStateEnd - now
+            if now - dyingSeen > 1 then dyingSpan = 0 end
+            dyingSeen = now
+            dyingSpan = math.max(dyingSpan, remaining, DEATH_STATE_TIME)
+            target = math.Clamp(remaining / dyingSpan, 0, 1)
+        elseif isCritical then
+            target = math.Clamp((0.70 - (tonumber(org.brain) or 0)) / 0.68, 0, 1)
+        elseif isUnconscious then
+            local shockProgress = math.Clamp(1 - (tonumber(org.shock) or 0) / WAKE_SHOCK_LIMIT, 0, 1)
+            target = math.min(shockProgress, math.Clamp(consciousness / wakeConsciousness, 0, 1))
+        else
+            target = math.Clamp((consciousness - OTRUB_CONSCIOUSNESS) / (LOW_CONSCIOUSNESS - OTRUB_CONSCIOUSNESS), 0, 1)
+        end
     end
     ringProgress = SmoothAlpha(ringProgress, target, 3)
 
@@ -1033,8 +1217,7 @@ local function DrawCasualtiesRing(org, alpha, isUnconscious, isCritical, dying, 
         DrawArc(centerX, centerY, radius, thickness, 90, 90 - ringProgress * 360, 120, Color(r, g, b, a))
     end
 
-    dotBeat = math.floor(CurTime() * (dying and 2 or 1)) % 3
-    local dotStatus = dying and 3 or (isCritical or counting) and 2 or 1
+    dotBeat = math.floor(CurTime() * (dotStatus == 3 and 2 or 1)) % 3
     draw.SimpleText(ringDots[dotStatus][dotBeat + 1], "UnconsciousDots", centerX, centerY, Color(r, g, b, a), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
 end
 
@@ -1122,9 +1305,10 @@ hook.Add("HUDPaint", "DrawUnconsciousRing", function()
     end
     
     local className = ply.PlayerClassName
-    local isNearDeathClass = nearDeathClasses[className] == true
-    
-    local healthAlarmActive = ply:Alive() and not isUnconscious and isNearDeathClass and isCritical
+    local isNearDeathClass = nearDeathClasses[className] == true or ply:GetNWBool("hg_chipped")
+
+    local healthAlarmActive = ply:Alive() and not isUnconscious and isNearDeathClass
+        and (isCritical or GetHeartSoundTier(org) >= 3)
     if hg then hg.healthAlarmActive = healthAlarmActive end
 
     if not healthAlarmActive then
@@ -1250,16 +1434,32 @@ hook.Add("HUDPaint", "DrawUnconsciousRing", function()
             "HomigradFontTypewriterSmall",
             ScrW() * 0.5,
             math.max(ScrH() * 0.1, ScreenScaleH(20)) + ScreenScaleH(4),
-            Color(225, 225, 225, 70 * awakeGiveUpAlpha),
+            Color(225, 225, 225, 170 * awakeGiveUpAlpha),
             TEXT_ALIGN_CENTER,
             TEXT_ALIGN_TOP,
             1,
-            Color(0, 0, 0, 35 * awakeGiveUpAlpha)
+            Color(0, 0, 0, 255 * awakeGiveUpAlpha)
         )
     end
 
     UpdateRingAudio(heartbeat, 1, org)
     UpdateCritLoop(org)
+
+    if healthAlarmActive then
+        local flashCycle = math.floor(CurTime() / 0.65)
+        if flashCycle % 2 == 0 then
+            local msg = math.floor((flashCycle % 8) / 4) == 0 and "VITALS CRITICAL" or "SEEK MEDICAL ATTENTION"
+            local font = "HomigradFontLarge"
+            if className == "Combine" then
+                font = "CMBFontSmall"
+            elseif className == "Gordon" then
+                font = "HEVFontSmall"
+            elseif className == "furry" then
+                font = "ZB_ProotOSMedium"
+            end
+            draw.SimpleText(msg, font, ScrW() / 2, ScrH() * 0.2, Color(255, 0, 0, 255), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        end
+    end
 
     if ringAlpha <= 0 and awakeECGAlpha <= 0.01 and ecgAlphaSelfCheck <= 0.01 and not showPulseCheckECG then
         return
@@ -1290,9 +1490,9 @@ hook.Add("HUDPaint", "DrawUnconsciousRing", function()
         end
     end
 
-    if isUnconscious and not (incapacitated and deathStateEnd) then
+    if isUnconscious and not (incapacitated and deathStateEnd) and ply:GetNWBool("hg_can_giveup", false) then
         local fade = ringAlpha
-        local promptColor = Color(225, 225, 225, 70 * fade)
+        local promptColor = Color(225, 225, 225, 170 * fade)
 
         draw.SimpleTextOutlined(
             "Press " .. GetGiveUpBinding() .. " to give up.",
@@ -1303,7 +1503,7 @@ hook.Add("HUDPaint", "DrawUnconsciousRing", function()
             TEXT_ALIGN_CENTER,
             TEXT_ALIGN_TOP,
             1,
-            Color(0, 0, 0, 35 * fade)
+            Color(0, 0, 0, 255 * fade)
         )
     end
 
@@ -1350,25 +1550,4 @@ hook.Add("HUDPaint", "DrawUnconsciousRing", function()
     else
         pulseCheckEKGState = { points = {}, sweepPos = 0, lastUpdate = 0, phase = 0 }
     end
-
-
-    if healthAlarmActive then
-        local flashCycle = math.floor(CurTime() / 0.65)
-        local isVisible = flashCycle % 2 == 0
-        if isVisible then
-            local msgGroup = math.floor((flashCycle % 8) / 4)
-            local msg = msgGroup == 0 and "VITALS CRITICAL" or "SEEK MEDICAL ATTENTION"
-            local font = "HomigradFontLarge"
-            if className == "Combine" then
-                font = "CMBFontSmall"
-            elseif className == "Gordon" then
-                font = "HEVFontSmall"
-            elseif className == "furry" then
-                font = "ZB_ProotOSMedium"
-            end
-            draw.SimpleText(msg, font, ScrW() / 2, ScrH() * 0.2, Color(255, 0, 0, 255), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-        end
-    end
-
-
 end)

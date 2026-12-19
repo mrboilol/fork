@@ -95,7 +95,14 @@ if CLIENT then
 	local hg_omori = CreateClientConVar("hg_omori", "1", true, false, "Thought sounds: 0 - old, 1 - new", 0, 1)
 	local hg_thoughtsounds = CreateClientConVar("hg_thoughtsounds", "0", true, false, "Play sounds while thoughts type out", 0, 1)
 	local hg_old_notificate = ConVarExists("hg_old_notificate") and GetConVar("hg_old_notificate") or CreateConVar("hg_old_notificate",0,{FCVAR_USERINFO,FCVAR_ARCHIVE},"Toggle old notifications (chatprints)",0,1)
-	local hg_newthoughts = ConVarExists("hg_newthoughts") and GetConVar("hg_newthoughts") or CreateClientConVar("hg_newthoughts", "0", true, true, "Toggle new stacked injury thoughts", 0, 1)
+	local hg_thought_effects = CreateClientConVar("hg_thought_effects", "1", true, false, "Thoughts turn red and shake with pain and low oxygen", 0, 1)
+	local hg_thought_split = CreateClientConVar("hg_thought_split", "0", true, false, "First person thoughts show on screen, the rest go to chat", 0, 1)
+	local hg_thought_typein = CreateClientConVar("hg_thought_typein", "0", true, false, "Thoughts type in letter by letter with sound", 0, 1)
+	CreateClientConVar("hg_thought_simple", "0", true, true, "Only severe thoughts get through", 0, 1)
+
+	function hg.ThoughtEffectsEnabled()
+		return hg_thought_effects:GetBool()
+	end
 
 	local registerFont = hg.RegisterUIFont or function(name, definition)
 		definition = table.Copy(definition)
@@ -185,7 +192,29 @@ if CLIENT then
 		status = true,
 		good = true,
 	}
+	local KEPT_FIRST_PERSON = {
+		emotion = true,
+		combat = true,
+		dying = true,
+		despair = true,
+		trauma = true,
+		faint = true,
+	}
+	local SPLIT_FIRST_PERSON = {
+		pain = true,
+	}
 	local lastThoughtStart = 0
+
+	local typeSound
+	local function PlayTypeSound(thought, shown)
+		local omori = hg_omori:GetBool()
+		local index = shown <= 1 and 1 or shown >= thought.len and 15 or math.random(2, 14)
+		local snd = omori and "newspeech/speak" .. index .. ".mp3" or "speak" .. math.random(1, 2) .. ".ogg"
+		if typeSound then typeSound:Stop() end
+		typeSound = CreateSound(lply, snd)
+		typeSound:SetSoundLevel(0)
+		typeSound:PlayEx(omori and 0.3 or 0.75, math.random(97, 103))
+	end
 
 	local bigChatConVar
 
@@ -201,12 +230,13 @@ if CLIENT then
 		if IsValid(thought.line) and hg.chat.UpdateLine then
 			hg.chat:UpdateLine(thought.line, elements)
 		else
-			thought.line = hg.chat:AddLine(elements, true)
-			if hg.BigChatHidden and hg.BigChatHidden() and hg.PushChatPopup then hg.PushChatPopup(elements) end
+			thought.line = hg.chat:AddLine(elements, true, true)
+			if hg.SetChatLineShake then hg.SetChatLineShake(thought.line, thought.lineShake) end
 		end
 	end
 
 	local function SetThoughtShown(thought, shown)
+		if thought.typing and shown ~= thought.shown then PlayTypeSound(thought, shown) end
 		thought.shown = shown
 		thought.typed = utf8.sub(thought.msg, 1, shown)
 		PushThoughtLine(thought)
@@ -223,6 +253,10 @@ if CLIENT then
 
 		if IsValid(thought.line) and IsValid(hg.chat) and hg.chat.MergeRepeat then
 			thought.line = hg.chat:MergeRepeat(thought.line)
+		end
+
+		if thought.inChat and hg.BigChatHidden and hg.BigChatHidden() and hg.PushChatPopup then
+			hg.PushChatPopup({thought.lineColor, thought.typed}, nil, thought.lineShake)
 		end
 
 		MsgC(thought.lineColor, thought.typed, "\n")
@@ -244,7 +278,12 @@ if CLIENT then
 		thought.start = CurTime()
 		lastThoughtStart = thought.start
 		hg.thoughts[#hg.thoughts + 1] = thought
-		SetThoughtShown(thought, 1)
+		if thought.typing then
+			SetThoughtShown(thought, 1)
+		else
+			SetThoughtShown(thought, thought.len)
+			FinishThought(thought, false)
+		end
 	end
 
 	local function RunningThoughts()
@@ -322,7 +361,7 @@ if CLIENT then
 		oldNotification = nil
 	end
 
-	cvars.AddChangeCallback("hg_newthoughts", function()
+	cvars.AddChangeCallback("hg_thought_split", function()
 		StopThoughtSound()
 		hg.currentNotification = nil
 		hg.notifications = {}
@@ -381,7 +420,7 @@ if CLIENT then
 			return
 		end
 
-		if hg_newthoughts:GetBool() and ThoughtsInChat() and isstring(msg) and msg ~= "" then
+		if ThoughtsInChat() and isstring(msg) and msg ~= "" then
 			local elements = {clr and Color(clr.r, clr.g, clr.b, 255) or (hg.ChatLog and hg.ChatLog.COLOR_STATEMENT) or color_white, utf8.force(msg)}
 			hg.chat:AddLine(elements)
 			if hg.BigChatHidden and hg.BigChatHidden() and hg.PushChatPopup then hg.PushChatPopup(elements) end
@@ -433,10 +472,11 @@ if CLIENT then
 	end
 
 	local function CreateThought(msg, clr, group)
-		if not hg_newthoughts:GetBool() then return end
 		if lply:IsBerserk() then return end
 
-		if group ~= "emotion" and group ~= "combat" and hg.ChatLog and hg.ChatLog.Narrate then msg = hg.ChatLog.Narrate(msg) end
+		local split = hg_thought_split:GetBool()
+		local firstPerson = KEPT_FIRST_PERSON[group] or split and SPLIT_FIRST_PERSON[group]
+		if not firstPerson and hg.ChatLog and hg.ChatLog.Narrate then msg = hg.ChatLog.Narrate(msg) end
 		msg = utf8.force(msg)
 		for _, thought in ipairs(hg.thoughts) do
 			if thought.msg == msg and not thought.finishedAt then return end
@@ -446,18 +486,22 @@ if CLIENT then
 		end
 
 		clr = clr or color_white
+		local lineColor, lineShake
+		if hg.ChatLog and hg.ChatLog.ThoughtColor then lineColor, lineShake = hg.ChatLog.ThoughtColor(clr, group) end
 		local thought = {
 			msg = msg,
 			len = math.max(utf8.len(msg) or #msg, 1),
-			lineColor = hg.ChatLog and hg.ChatLog.ThoughtColor and hg.ChatLog.ThoughtColor(clr, group) or Color(clr.r, clr.g, clr.b, 255),
+			lineColor = lineColor or Color(clr.r, clr.g, clr.b, 255),
+			lineShake = lineShake,
 			group = group,
 			priority = THOUGHT_PRIORITY[group] or 0,
 			shown = 0,
 			typed = "",
+			typing = hg_thought_typein:GetBool(),
+			inChat = ThoughtsInChat() and not (split and firstPerson),
 		}
 
-		if ThoughtsInChat() then
-			thought.inChat = true
+		if thought.inChat and not thought.typing then
 			thought.start = CurTime()
 			SetThoughtShown(thought, thought.len)
 			FinishThought(thought, false)
@@ -538,7 +582,6 @@ if CLIENT then
 		end
 
 		if msg == "" then return end
-		if not hg_newthoughts:GetBool() then return end
 
 		CreateThought(msg, clr, group != "" and group or nil)
 	end)
@@ -547,7 +590,7 @@ if CLIENT then
 
 	local legacyToast = notification.AddLegacy
 	function notification.AddLegacy(text, kind, length)
-		if hg_newthoughts:GetBool() and ThoughtsInChat() and isstring(text) and text ~= "" then
+		if ThoughtsInChat() and isstring(text) and text ~= "" then
 			hg.chat:AddLine({hg.ChatLog and hg.ChatLog.COLOR_STATEMENT or color_white, text})
 			return
 		end
@@ -568,6 +611,7 @@ if CLIENT then
 		local brainOxygen = math.Clamp((0.55 - (tonumber(org.brainoxygen) or 1)) / 0.55, 0, 1)
 		return math.max(oxygen, blood * 0.8, consciousness, brainOxygen)
 	end
+	hg.GetThoughtInstability = GetThoughtInstability
 
 	local overlapStagger = 0.35
 	local overlapMax = 3
@@ -630,6 +674,7 @@ if CLIENT then
 	local function GetThoughtShake(instability)
 		return instability * 4 + instability ^ 2 * 12
 	end
+	hg.GetThoughtShake = GetThoughtShake
 
 	local function NotificationsDraw()
 		time_spent = CurTime()
@@ -829,10 +874,14 @@ if CLIENT then
 	local thoughtBrown = Color(20, 20, 20)
 	local thoughtColor = Color(255, 255, 255)
 	local function ThoughtsDraw()
-		if not hg_newthoughts:GetBool() then return end
 		if #hg.thoughts == 0 then return end
 		if not lply:Alive() then hg.thoughts = {} return end
-		if IsValid(hg.chat) then return end
+
+		local visible = {}
+		for _, thought in ipairs(hg.thoughts) do
+			if not thought.inChat then visible[#visible + 1] = thought end
+		end
+		if #visible == 0 then return end
 
 		local time = CurTime()
 		local org = LocalPlayer().organism
@@ -844,7 +893,7 @@ if CLIENT then
 		local rowStep = 32 * uiScale
 		local riseOnFade = 48 * uiScale
 		local centerX = ScrW() / 2
-		local hidden = hg.BigChatHidden and hg.BigChatHidden() and hg.HiddenChatAnchor
+		local hidden = not hg_thought_split:GetBool() and hg.BigChatHidden and hg.BigChatHidden() and hg.HiddenChatAnchor
 		local hiddenRight, hiddenBottom, hiddenOffset
 		if hidden then hiddenRight, hiddenBottom, hiddenOffset = hg.HiddenChatAnchor() end
 		if org then
@@ -853,9 +902,10 @@ if CLIENT then
 			shake = GetThoughtShake(instability)
 			redness = GetThoughtRedness(instability)
 		end
+		if not hg_thought_effects:GetBool() then shake, redness = 0, 0 end
 
-		for i = #hg.thoughts, 1, -1 do
-			local thought = hg.thoughts[i]
+		for i = #visible, 1, -1 do
+			local thought = visible[i]
 			local fadeIn = math.min((time - thought.start) / THOUGHT_FADE, 1)
 			local fadeOut = thought.finishedAt and math.Clamp((THOUGHT_HOLD + THOUGHT_FADE - (time - thought.finishedAt)) / THOUGHT_FADE, 0, 1) or 1
 			local alpha = math.min(fadeIn, fadeOut) * 255
@@ -864,7 +914,7 @@ if CLIENT then
 			local alignX, align = centerX, TEXT_ALIGN_CENTER
 			if hidden then
 				alignX, align = hiddenRight, TEXT_ALIGN_RIGHT
-				y = hiddenBottom - hiddenOffset - rowStep * 0.5 - (#hg.thoughts - i) * rowStep - (1 - fadeOut) * riseOnFade
+				y = hiddenBottom - hiddenOffset - rowStep * 0.5 - (#visible - i) * rowStep - (1 - fadeOut) * riseOnFade
 			end
 
 			thoughtColor.r = Lerp(redness, clr.r, 255)
@@ -891,7 +941,7 @@ if CLIENT then
 	end)
 	hook.Add("Think", "HGNotificationsThink", function()
 		NotificationsThink()
-		if hg_newthoughts:GetBool() then ThoughtsThink() end
+		ThoughtsThink()
 	end)
 else
 	concommand.Add("hg_notify", function(ply, cmd, args)

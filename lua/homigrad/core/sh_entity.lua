@@ -121,11 +121,31 @@ function hg.ClampRagdollReactionForce(ragdoll, force)
 	return force * math.min(forceLength, maximum) / forceLength
 end
 
-function hg.ApplyRagdollReactionForce(ragdoll, force)
+hg.RagdollLocalForce = hg.RagdollLocalForce or {share = 0.55, maxDeltaV = 480}
+
+local function applyLocalShare(ragdoll, physbone, force)
+	local phys = isnumber(physbone) and physbone >= 0 and ragdoll:GetPhysicsObjectNum(physbone)
+	if not IsValid(phys) or not phys:IsMotionEnabled() then return force end
+
+	local cfg = hg.RagdollLocalForce
+	local localForce = force * cfg.share
+	local mass = math.max(phys:GetMass(), 1)
+	local dv = localForce:Length() / mass
+	if dv > cfg.maxDeltaV then localForce = localForce * (cfg.maxDeltaV / dv) end
+
+	phys:ApplyForceCenter(localForce)
+	phys:Wake()
+	return force - localForce
+end
+hg.ApplyRagdollLocalShare = applyLocalShare
+
+function hg.ApplyRagdollReactionForce(ragdoll, force, physbone)
 	if not IsValid(ragdoll) then return end
 
 	force = hg.ClampRagdollReactionForce(ragdoll, force)
 	if force:LengthSqr() <= 0 then return end
+
+	if physbone then force = applyLocalShare(ragdoll, physbone, force) end
 
 	local totalMass = 0
 	for physbone = 0, ragdoll:GetPhysicsObjectCount() - 1 do
@@ -174,7 +194,7 @@ function hg.AddForceRag(ent, physbone, force, time)
 		return
 	end
 
-	hg.ApplyRagdollReactionForce(ragdoll, force)
+	hg.ApplyRagdollReactionForce(ragdoll, force, physbone)
 end
 
 function hg.IsOnGround(ent)

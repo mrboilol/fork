@@ -16,14 +16,12 @@ HudEdit.clientRules = HudEdit.clientRules or {}
 local ELEMENTS = {
 	{id = "subrosa", label = "your doy"},
 	{id = "face", label = "health"},
-	{id = "moodles", label = "moodles"},
 	{id = "chat", label = "chat"},
 	{id = "popups", label = "thoughts/pop ups"},
 }
 
 local TOGGLES = {
 	{label = "doy", cvar = "hg_hud_subrosa", element = "subrosa"},
-	{label = "moodles", cvar = "hg_hud_moodles", element = "moodles"},
 	{label = "chat", cvar = "hg_hud_bigchat", element = "chat"},
 	{label = "change pop up location", cvar = "hg_splitchat", element = "popups"},
 	{label = "health guy", cvar = "hg_hidenilguy", invert = true, element = "face"},
@@ -31,7 +29,37 @@ local TOGGLES = {
 	{label = "hide big chat", cvar = "zchat_hidebig"},
 	{label = "clark", cvar = "hg_clark"},
 	{label = "simple subrosa", cvar = "hg_simplesubrosa"},
+	{label = "idle doy", cvar = "hg_subrosa_tpidle"},
+	{label = "doy on left shoulder (thirdperson)", cvar = "hg_subrosa_shoulder"},
+	{label = "thought behaviour (color + shake)", cvar = "hg_thought_effects"},
+	{label = "split thoughts", cvar = "hg_thought_split"},
+	{label = "thought type in + sound", cvar = "hg_thought_typein"},
+	{label = "simpler thoughts", cvar = "hg_thought_simple"},
+	{label = "screen effects on hud", cvar = "hg_hud_screenfx"},
 }
+
+local HUD_CHOICES = {
+	{label = "Default"},
+	{label = "HEV suit (Gordon)", suit = "Gordon"},
+	{label = "Combine", suit = "Combine"},
+	{label = "Chipped", suit = "Chipped"},
+}
+
+local PREVIEW_COLOR = Color(255, 190, 80)
+
+local function drawPreviewLayout()
+	if not (HudEdit.previewHud or HudEdit.previewFx) then return end
+
+	local choice = HUD_CHOICES[HudEdit.hudChoice]
+	local layout = choice and choice.suit and hg.HudLayouts and hg.HudLayouts[choice.suit]
+	if not layout then return end
+
+	for _, rect in ipairs(layout()) do
+		surface.SetDrawColor(255, 190, 80, 200)
+		surface.DrawOutlinedRect(rect.x - 2, rect.y - 2, rect.w + 4, rect.h + 4, 1)
+		draw.SimpleText(rect.label, "HomigradFontSmall", rect.x, rect.y - 4, PREVIEW_COLOR, TEXT_ALIGN_LEFT, TEXT_ALIGN_BOTTOM)
+	end
+end
 
 CreateClientConVar("hg_hidenilguy", "0", true, false, "Hide the face HUD box", 0, 1)
 
@@ -308,7 +336,7 @@ function HudEdit.Open()
 	local hovered
 
 	function panel:Paint(w, h)
-		surface.SetDrawColor(0, 0, 0, 90)
+		surface.SetDrawColor(0, 0, 0, (HudEdit.previewHud or HudEdit.previewFx) and 20 or 90)
 		surface.DrawRect(0, 0, w, h)
 
 		for _, element in ipairs(ELEMENTS) do
@@ -324,6 +352,8 @@ function HudEdit.Open()
 				draw.SimpleText(label, "HomigradFontSmall", x + 4, y - 2, color_white, TEXT_ALIGN_LEFT, TEXT_ALIGN_BOTTOM)
 			end
 		end
+
+		drawPreviewLayout()
 
 		if drag then
 			surface.SetDrawColor(255, 255, 255, 40)
@@ -553,6 +583,115 @@ function HudEdit.Open()
 	done:SetSize(80, 22)
 	function done:DoClick()
 		panel:Remove()
+	end
+
+	HudEdit.hudChoice = HudEdit.hudChoice or 1
+	HudEdit.fxAmount = HudEdit.fxAmount or 0.5
+	HudEdit.previewHud, HudEdit.previewFx = false, false
+
+	local effects = hg.HudFx and hg.HudFx.Effects or {}
+	if not HudEdit.fxChoice and effects[1] then HudEdit.fxChoice = effects[1].id end
+
+	local function effectLabel()
+		for _, fx in ipairs(effects) do
+			if fx.id == HudEdit.fxChoice then return fx.label end
+		end
+
+		return "none"
+	end
+
+	local side = vgui.Create("DPanel", panel)
+	local sideW = math.max(ScrW() * 0.16, 260)
+	side:SetSize(sideW, 40 + 5 * 26)
+	side:SetPos(16 + list:GetWide() + 8, 40)
+	function side:Paint(w, h)
+		surface.SetDrawColor(0, 0, 0, 220)
+		surface.DrawRect(0, 0, w, h)
+		surface.SetDrawColor(255, 255, 255, 255)
+		surface.DrawOutlinedRect(0, 0, w, h, 1)
+		draw.SimpleText("HUD", "HomigradFontMedium", 8, 6, color_white)
+	end
+
+	local previewButton, fxButton
+
+	local function applyPreview()
+		local choice = HUD_CHOICES[HudEdit.hudChoice] or HUD_CHOICES[1]
+		HudEdit.PreviewSuit = (HudEdit.previewHud or HudEdit.previewFx) and choice.suit or nil
+
+		if hg.HudFx then
+			if HudEdit.previewFx and HudEdit.fxChoice then
+				hg.HudFx.SetPreview(HudEdit.fxChoice, HudEdit.fxAmount)
+			else
+				hg.HudFx.StopPreview()
+			end
+		end
+
+		previewButton:SetText(HudEdit.previewHud and "Stop preview" or "Preview")
+		fxButton:SetText((HudEdit.previewFx and "Stop: " or "Preview with effect: ") .. effectLabel() .. " " .. math.Round(HudEdit.fxAmount * 100) .. "%")
+	end
+
+	local hudBox = vgui.Create("DComboBox", side)
+	hudBox:SetPos(10, 14 + 26)
+	hudBox:SetSize(sideW - 20, 22)
+	for index, choice in ipairs(HUD_CHOICES) do
+		hudBox:AddChoice(choice.label, index, index == HudEdit.hudChoice)
+	end
+	function hudBox:OnSelect(_, _, index)
+		HudEdit.hudChoice = index
+		applyPreview()
+	end
+
+	previewButton = vgui.Create("DButton", side)
+	previewButton:SetPos(10, 14 + 2 * 26)
+	previewButton:SetSize(sideW - 20, 22)
+	function previewButton:DoClick()
+		HudEdit.previewHud = not HudEdit.previewHud
+		applyPreview()
+	end
+
+	local fxBox = vgui.Create("DComboBox", side)
+	fxBox:SetPos(10, 14 + 3 * 26)
+	fxBox:SetSize(math.floor((sideW - 20) * 0.5) - 4, 22)
+	for _, fx in ipairs(effects) do
+		fxBox:AddChoice(fx.label, fx.id, fx.id == HudEdit.fxChoice)
+	end
+	function fxBox:OnSelect(_, _, id)
+		HudEdit.fxChoice = id
+		applyPreview()
+	end
+
+	local amount = vgui.Create("DNumSlider", side)
+	amount:SetPos(10 + math.floor((sideW - 20) * 0.5), 14 + 3 * 26)
+	amount:SetSize(math.floor((sideW - 20) * 0.5), 22)
+	amount:SetText("%")
+	amount:SetMin(0)
+	amount:SetMax(100)
+	amount:SetDecimals(0)
+	amount:SetValue(HudEdit.fxAmount * 100)
+	amount.Label:SetTextColor(color_white)
+	function amount:PerformLayout()
+		self.Label:SetWide(14)
+	end
+	function amount:OnValueChanged(value)
+		HudEdit.fxAmount = math.Clamp(value / 100, 0, 1)
+		applyPreview()
+	end
+
+	fxButton = vgui.Create("DButton", side)
+	fxButton:SetPos(10, 14 + 4 * 26)
+	fxButton:SetSize(sideW - 20, 22)
+	fxButton:SetEnabled(#effects > 0)
+	function fxButton:DoClick()
+		HudEdit.previewFx = not HudEdit.previewFx
+		applyPreview()
+	end
+
+	applyPreview()
+
+	function panel:OnRemove()
+		HudEdit.previewHud, HudEdit.previewFx = false, false
+		HudEdit.PreviewSuit = nil
+		if hg.HudFx then hg.HudFx.StopPreview() end
 	end
 
 	if not isHost() then return end

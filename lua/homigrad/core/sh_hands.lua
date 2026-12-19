@@ -47,7 +47,9 @@ end
 function hg.UsesLeftHand(ply)
 	local org = IsValid(ply) and ply.organism
 
-	return org and not hg.IsArmUsable(org, "rarm") and hg.IsArmUsable(org, "larm") or false
+	if not org or not (org.rarmamputated or org.rarmupamputated or org.rhandamputated) then return false end
+
+	return hg.IsArmUsable(org, "larm")
 end
 
 function hg.GetLimbDebuffMultiplier(org)

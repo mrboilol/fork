@@ -152,11 +152,30 @@ ChatLog.COLOR_AROUND = Color(255, 160, 60)
 
 local GOOD_BLUE_MARGIN = 30
 
+local BAD_GROUPS = {status = true}
+
+local function ThoughtStrain(org)
+	if not org then return 0, 0 end
+	local pain = math.Clamp((tonumber(org.pain) or 0) / 90, 0, 1)
+	local instability = hg.GetThoughtInstability and hg.GetThoughtInstability(org) or 0
+	return pain, math.max(instability, pain)
+end
+
 function ChatLog.ThoughtColor(clr, group)
 	local bluish = clr and clr.b > clr.r + GOOD_BLUE_MARGIN
-	if group == "good" or bluish then return ChatLog.COLOR_GOOD end
+	if group == "good" or bluish then return ChatLog.COLOR_GOOD, 0 end
+	if hg.ThoughtEffectsEnabled and not hg.ThoughtEffectsEnabled() then
+		return BAD_GROUPS[group] and ChatLog.COLOR_THOUGHT or ChatLog.COLOR_STATEMENT, 0
+	end
 
-	return ChatLog.COLOR_THOUGHT
+	local org = CLIENT and LocalPlayer().organism
+	local pain, strain = ThoughtStrain(org)
+	local shake = hg.GetThoughtShake and hg.GetThoughtShake(strain) or 0
+	if BAD_GROUPS[group] then return ChatLog.COLOR_THOUGHT, shake end
+
+	local fade = (1 - pain) * 255
+	local redness = math.Clamp(strain, 0, 1) ^ 0.75 * 0.85
+	return Color(255, Lerp(redness, fade, 25), Lerp(redness, fade, 25)), shake
 end
 
 local LIMB_WORDS = {"SHOULDER", "ELBOW", "HIP", "KNEE", "ANKLE", "SHIN", "THIGH", "WRIST", "ARM", "LEG", "FOOT", "HAND"}

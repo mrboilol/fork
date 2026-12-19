@@ -18,7 +18,8 @@ if SERVER then
 	return
 end
 
-HGCustomMoodlesActive = true
+hg.MoodlesHidden = true
+HGCustomMoodlesActive = not hg.MoodlesHidden
 
 local enabled = {GetBool = function() return not hg.MoodlesEnabled or hg.MoodlesEnabled() end}
 local moodle3Icons, appearances, lastLevels = {}, {}, {}
@@ -1252,21 +1253,6 @@ local function buildNilguyEffect(ply, org, force)
 	local key = SimpleHealth.GetFaceKey(state, true)
 	local pale = SimpleHealth.IsFacePale()
 	local bad = key ~= "healthy" or pale
-	local description = nilguyStatus[key]
-	if pale then description = description .. " You look pale from blood loss." end
-
-	local dominant = SimpleHealth.GetDominantPool(state)
-	if dominant then description = description .. " Mostly " .. string.lower(nilguyPoolLabels[dominant]) .. " damage." end
-
-	local lines = {description, "", "Health " .. math.floor(SimpleHealth.GetHealth(state)) .. " / " .. SimpleHealth.Config.maxHealth}
-	for _, pool in ipairs(SimpleHealth.POOLS) do
-		local value = state[pool] or 0
-		lines[#lines + 1] = nilguyPoolLabels[pool] .. " " .. math.floor(value)
-		if value > 0 then
-			local reasons = nilguyPoolReasons(ply, org, state, pool)
-			if #reasons > 0 then lines[#lines + 1] = "  " .. table.concat(reasons, ", ") end
-		end
-	end
 
 	return {
 		name = "nilguy",
@@ -1274,10 +1260,31 @@ local function buildNilguyEffect(ply, org, force)
 		mood = bad and "bad" or "good",
 		priority = 0,
 		title = SimpleHealth.FaceTitles[key],
-		description = description,
-		tooltipLines = lines,
 		faceMaterial = SimpleHealth.GetFaceMaterial(pale and key .. "_pale" or key) or SimpleHealth.GetFaceMaterial(key),
 	}
+end
+
+function hg.NilguyScanLines(ply, org)
+	local SimpleHealth = hg.SimpleHealth
+	local state = SimpleHealth and SimpleHealth.GetLocalState()
+	if not state then return end
+
+	local description = nilguyStatus[SimpleHealth.GetFaceKey(state, true)]
+	if SimpleHealth.IsFacePale() then description = description .. " You look pale from blood loss." end
+
+	local dominant = SimpleHealth.GetDominantPool(state)
+	if dominant then description = description .. " Mostly " .. string.lower(nilguyPoolLabels[dominant]) .. " damage." end
+
+	local lines = {description, "Health " .. math.floor(SimpleHealth.GetHealth(state)) .. " / " .. SimpleHealth.Config.maxHealth}
+	for _, pool in ipairs(SimpleHealth.POOLS) do
+		local value = state[pool] or 0
+		if value > 0 then
+			local reasons = nilguyPoolReasons(ply, org, state, pool)
+			lines[#lines + 1] = nilguyPoolLabels[pool] .. " " .. math.floor(value) .. (#reasons > 0 and " (" .. table.concat(reasons, ", ") .. ")" or "")
+		end
+	end
+
+	return lines
 end
 
 local function drawGlowingRageText(text, font, x, y)
@@ -1296,7 +1303,7 @@ end
 local pendingTooltip
 
 local function drawTooltip(effect, pos, mx, my, berserkActive, ox, oy)
-	if not effect or not pos or not mx or (mx == 0 and my == 0) then return end
+	if not effect or effect.name == "nilguy" or not pos or not mx or (mx == 0 and my == 0) then return end
 	ox, oy = ox or 0, oy or 0
 
 	local rageActive = effect.name == "rage"
@@ -1307,8 +1314,8 @@ local function drawTooltip(effect, pos, mx, my, berserkActive, ox, oy)
 	local levelText = rageActive and textData.fixed or textLevels and textLevels[tooltipLevel] or nil
 	local title = effect.title or levelText and levelText.title or effect.name
 	local description = effect.description or levelText and levelText.description or "An active condition is affecting you."
-	local descriptionLines = effect.tooltipLines or rageActive and levelText and levelText.descriptionLines or {description}
-	local details = not rageActive and not effect.tooltipLines and "Severity " .. tooltipLevel .. " of 4" or nil
+	local descriptionLines = rageActive and levelText and levelText.descriptionLines or {description}
+	local details = not rageActive and "Severity " .. tooltipLevel .. " of 4" or nil
 	if details and effect.value ~= nil then details = details .. " - " .. tostring(effect.value) end
 
 	local titleFont = "HG_MoodleTitle"
@@ -1626,23 +1633,8 @@ local function drawMoodles()
 	end
 end
 
-function hg.DrawNilguyTooltip(x, y, size)
-	local ply = LocalPlayer()
-	if not IsValid(ply) or not ply:Alive() then return end
-
-	local mx, my = gui.MousePos()
-	if not mx or (mx == 0 and my == 0) then return end
-	if mx < x or mx > x + size or my < y or my > y + size then return end
-
-	local org = ply.new_organism or ply.organism
-	if not istable(org) then return end
-
-	local effect = buildNilguyEffect(ply, org, true)
-	if effect then drawTooltip(effect, {x = x, y = y, size = size}, mx, my, false) end
-end
-
 local function drawMoodlesFaded()
-	if hg.MoodleBase and hg.MoodleBase.Enabled() then
+	if hg.MoodlesHidden or (hg.MoodleBase and hg.MoodleBase.Enabled()) then
 		if hg.HudEdit and hg.HudEdit.limits then hg.HudEdit.limits.moodles = nil end
 		clearMoodleDrawState()
 		return

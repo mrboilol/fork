@@ -60,7 +60,7 @@ function Thoughts.GetDemeanor(ply)
 end
 
 function Thoughts.UsesNewThoughts(ply)
-	return IsValid(ply) and ply.GetInfoNum and ply:GetInfoNum("hg_newthoughts", 0) > 0 or false
+	return true
 end
 
 local function resolveVariant(pool, variant)

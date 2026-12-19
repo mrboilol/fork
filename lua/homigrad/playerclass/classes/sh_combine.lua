@@ -446,7 +446,7 @@ if CLIENT then
     local color_sight2 = Color(165,15,15)
     local color_pulse2 = Color(165,15,15)
 
-    local armor_txt, hp_txt, pulse_txt, stamina_txt, ammo_txt = 0,0,0,0,0
+    local armor_txt, hp_txt, pulse_txt, stamina_txt, ammo_txt = 0,0,0,{},0
     local bloodlerp, ammolerp = 0,0
     local blood_old, old_hp_txt, old_ar_txt, old_ammo_txt = 5000,0,0,0
     local pos_sight = Vector(ScrW(),ScrH(),0)
@@ -555,7 +555,7 @@ if CLIENT then
 
         --;; Pulse
         do
-            local pos, size = drawBGPanel(0.035,0.19)
+            local pos, size = drawBGPanel(0.035,0.16)
             surface.SetFont("CMBFontSmall")
             local org = self.organism
             if not org or not org.pulse then return end
@@ -592,39 +592,30 @@ if CLIENT then
 
         --;; Stamina
         do
-            local pos, size = drawBGPanel(0.035,0.25)
-            surface.SetFont("CMBFontSmall")
             local org = self.organism
-            if not org or not org.stamina then return end
-            local stamina = org.stamina[1] or 180
-            stamina_txt = math.Round(math.min(stamina_txt + 1, stamina))
-            local col_bg = bg_color
-            col_bg.a = 225
-
-            draw.DrawText(stamina_txt,"CMBFontSmall",
-                pos[1]+size[1]*-0.09,
-                pos[2]+(size[2]/2),
-                col_bg,
-                TEXT_ALIGN_LEFT
-            )
-            draw.DrawText(stamina_txt,"CMBFontSmall",
-                pos[1]+size[1]*-0.095,
-                pos[2]+(size[2]/2),
-                is_red and color_hp2 or color_hp,
-                TEXT_ALIGN_LEFT
-            )
-            draw.DrawText("| STAMINA","CMBFontSmall",
-                pos[1]+size[1]*0.065 + 1 + 10,
-                pos[2]+(size[2]/2)+1,
-                col_bg,
-                TEXT_ALIGN_LEFT
-            )
-            draw.DrawText("| STAMINA","CMBFontSmall",
-                pos[1]+size[1]*0.065 + 12,
-                pos[2]+(size[2]/2),
-                is_red and color_hp2 or color_hp,
-                TEXT_ALIGN_LEFT
-            )
+            local stamina = org and org.stamina
+            if stamina then
+                local limbMax = hg.LIMB_STAMINA_MAX or 100
+                local rows = {
+                    {"| LEGS", (stamina.legs or limbMax) / limbMax},
+                    {"| ARMS", (stamina.arms or limbMax) / limbMax},
+                    {"| EXERTION", (stamina[1] or 180) / math.max(stamina.max or 180, 1)},
+                }
+                surface.SetFont("CMBFontSmall")
+                local col_bg = bg_color
+                col_bg.a = 225
+                local col = is_red and color_hp2 or color_hp
+                for i, row in ipairs(rows) do
+                    local pos, size = drawBGPanel(0.035, 0.19 + (i - 1) * 0.028)
+                    local value = math.Round(math.Clamp(row[2], 0, 1) * 100)
+                    stamina_txt[i] = math.min((stamina_txt[i] or 0) + 1, value)
+                    local y = pos[2] + size[2] / 2
+                    draw.DrawText(stamina_txt[i], "CMBFontSmall", pos[1] + size[1] * -0.09, y, col_bg, TEXT_ALIGN_LEFT)
+                    draw.DrawText(stamina_txt[i], "CMBFontSmall", pos[1] + size[1] * -0.095, y, col, TEXT_ALIGN_LEFT)
+                    draw.DrawText(row[1], "CMBFontSmall", pos[1] + size[1] * 0.065 + 11, y + 1, col_bg, TEXT_ALIGN_LEFT)
+                    draw.DrawText(row[1], "CMBFontSmall", pos[1] + size[1] * 0.065 + 12, y, col, TEXT_ALIGN_LEFT)
+                end
+            end
         end
 
         --;; Silent mode
@@ -701,9 +692,45 @@ if CLIENT then
     end
 
     local cmb_mat = Material("sprites/mat_jack_helmoverlay_r")
+    local function showsCombineHud(ply)
+        if not ply:Alive() then return false end
+        if ply.PlayerClassName == "Combine" then return true end
+
+        return hg.HudEdit ~= nil and hg.HudEdit.PreviewSuit == "Combine"
+    end
+
+    local function drawSuitHud(ply)
+        render.PushFilterMag(TEXFILTER.ANISOTROPIC)
+        render.PushFilterMin(TEXFILTER.ANISOTROPIC)
+            CLASS.HUDPaint(ply)
+            if hg.DrawSuitECG then hg.DrawSuitECG(ply) end
+        render.PopFilterMag()
+        render.PopFilterMin()
+    end
+
+    local function hudFxEnabled()
+        return not hg.HudFx or hg.HudFx.Enabled()
+    end
+
+    hg.HudLayouts = hg.HudLayouts or {}
+    hg.HudLayouts.Combine = function()
+        local fx = hg.HudFx
+        if not fx then return {} end
+        local stamina = fx.PanelRect("stamina", 0.035, 0.19, nil, "CMBFontSmall", "| EXERTION")
+        stamina.h = stamina.h + ScrH() * 0.028 * 2
+
+        return {
+            fx.PanelRect("health", 0.065, 0.115, "CMBFontDefault", "CMBFontSmall", "% | BLOOD"),
+            fx.PanelRect("pulse", 0.035, 0.16, nil, "CMBFontSmall", "| HEART.B/MIN"),
+            stamina,
+            fx.PanelRect("ammo", 0.945, 0.115, "CMBFontDefault", "CMBFontSmall", "AMMO"),
+            hg.SuitECGRect and hg.SuitECGRect(),
+        }
+    end
+
     hook.Add("RenderScreenspaceEffects","Combine_helmet",function()
         local lply = LocalPlayer()
-        if lply:Alive() and lply.PlayerClassName == "Combine" then
+        if showsCombineHud(lply) then
             if hg.CombineHUDRed(lply) then
                 surface.SetDrawColor(255,25,25,255)
             else
@@ -717,13 +744,14 @@ if CLIENT then
                 ScrH() + 450,
                 180
             )
-            render.PushFilterMag(TEXFILTER.ANISOTROPIC)
-            render.PushFilterMin(TEXFILTER.ANISOTROPIC)
-                CLASS.HUDPaint(lply)
-                if hg.DrawSuitECG then hg.DrawSuitECG(lply) end
-            render.PopFilterMag()
-            render.PopFilterMin()
+            if hudFxEnabled() then drawSuitHud(lply) end
         end
+    end)
+
+    hook.Add("HUDPaint","Combine_hud",function()
+        if hudFxEnabled() then return end
+        local lply = LocalPlayer()
+        if showsCombineHud(lply) then drawSuitHud(lply) end
     end)
 end
 

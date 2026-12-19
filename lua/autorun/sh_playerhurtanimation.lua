@@ -5,12 +5,12 @@ if SERVER then
 util.AddNetworkString(netName)
 
 CreateConVar("XN_PlayerHurtAnimation", 1, FCVAR_ARCHIVE)
-CreateConVar("XN_HurtAnimation_MinimumInterval", 1, FCVAR_ARCHIVE)
-CreateConVar("XN_HurtAnimation_MaximumInterval", 3, FCVAR_ARCHIVE)
+CreateConVar("XN_HurtAnimation_MinimumInterval", 0.15, FCVAR_ARCHIVE)
+CreateConVar("XN_HurtAnimation_MaximumInterval", 0.45, FCVAR_ARCHIVE)
 
 local AddonEnabled = GetConVarNumber("XN_PlayerHurtAnimation") == 1
 local minInterval = math.max(GetConVarNumber("XN_HurtAnimation_MinimumInterval"), 0)
-local maxInterval = math.max(GetConVarNumber("XN_HurtAnimation_MinimumInterval"), minInterval)
+local maxInterval = math.max(GetConVarNumber("XN_HurtAnimation_MaximumInterval"), minInterval)
 
 local Alive = Alive
 local CurTime = CurTime

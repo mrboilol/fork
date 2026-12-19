@@ -418,6 +418,10 @@ function SimpleHealth.IsCritImmune(org)
 	return IsValid(owner) and owner.IsBerserk and owner:IsBerserk() or false
 end
 
+local function incapEnabled()
+	return not organism.IncapacitationEnabled or organism.IncapacitationEnabled()
+end
+
 local function tickOxy(owner, org, state, timeValue)
 	if org.incapacitated then
 		state.oxyGain = 0
@@ -437,6 +441,7 @@ local function tickOxy(owner, org, state, timeValue)
 	local gain = org.heartstop and 0 or state.lungOxyRate or 0
 	if SimpleHealth.BloodNoOxyConVar:GetBool() and not (state.airwayBlocked or org.holdingbreath or (tonumber(org.CO) or 0) > 1) then gain = 0 end
 	if state.lethalCrit then gain = gain + oxyConfig.hardCritGain end
+	if (state.flatline or state.fibrillating) and not incapEnabled() then gain = math.max(gain, oxyConfig.hardCritGain) end
 
 	local overdose, sedative = SimpleHealth.GetOverdose(org)
 	gain = gain + math.min(sedative, overdose) * oxyConfig.sedativeGain + (state.oxyGainBonus or 0)
@@ -471,7 +476,7 @@ local function tickOxy(owner, org, state, timeValue)
 	state.critOxy = math.min(critOxy + critGain * gainMul * debtMul * timeValue, state.oxy)
 	state.oxyGain = gain
 
-	if state.oxy > oxyConfig.brainDamageStart then
+	if state.oxy > oxyConfig.brainDamageStart and not state.countdownStart then
 		local range = math.max(oxyConfig.brainDamageFull - oxyConfig.brainDamageStart, 1)
 		local severity = math.Clamp((state.oxy - oxyConfig.brainDamageStart) / range, 0, 1)
 		org.brain = math.min((org.brain or 0) + oxyConfig.brainDamageRate * severity * organism.GetAdrenalineHypoxiaMul(org, "brainDamageCut") * timeValue, 1)
@@ -874,7 +879,9 @@ local function updateCountdown(owner, org, state)
 
 	local oxyLimit = state.crit == CRIT_HARD and oxyConfig.hardCritCountdownStart or oxyConfig.countdownStart
 
-	if state.fibrillating then
+	if not incapEnabled() then
+		state.countdownStart = nil
+	elseif state.fibrillating then
 		state.countdownStart = state.fibrillationStart
 	elseif bleedOut or (org.otrub and state.oxy > oxyLimit) then
 		state.countdownStart = state.countdownStart or now
@@ -964,7 +971,8 @@ module[2] = function(owner, org, timeValue)
 	local countdownExpired = updateCountdown(owner, org, state)
 	local brainIgnored = organism.IsBrainDamageIgnored and organism.IsBrainDamageIgnored(org)
 
-	if (state.crit == CRIT_HARD or state.critImmune) and state.health <= CONFIG.deathHealth then
+	local lethalHealth = state.countdownStart and state.health + state.oxy or state.health
+	if (state.crit == CRIT_HARD or state.critImmune) and lethalHealth <= CONFIG.deathHealth then
 		die(org, "brute", "health " .. math.floor(state.health) .. " in hardcrit")
 	elseif org.otrub and (tonumber(org.blood) or CONFIG.contamination.normalBlood) < CONFIG.deathBlood then
 		die(org, "bleed", "unconscious below " .. CONFIG.deathBlood .. " blood")
@@ -1723,9 +1731,7 @@ local function tickBloodThoughts(owner, org, state)
 
 	local lines = BLOOD_THOUGHTS[level]
 	if not owner.Thought then return end
-	local useNew = owner:GetInfoNum("hg_newthoughts", 0) > 0
-
-	owner:Thought(useNew and lines.new or lines.legacy, chatConfig.thoughtCooldown, "hgstatus_simpleblood" .. level, 1, THOUGHT_COLOR)
+	owner:Thought(lines.new, chatConfig.thoughtCooldown, "hgstatus_simpleblood" .. level, 1, THOUGHT_COLOR)
 end
 
 local HEALTH_THOUGHTS = {
@@ -1778,10 +1784,10 @@ local function tickHealthThoughts(owner, org, state)
 	if level <= current or org.otrub or not owner.Thought or not owner.GetInfoNum then return end
 
 	local lines = HEALTH_THOUGHTS[level]
-	local useNew = owner:GetInfoNum("hg_newthoughts", 0) > 0
-	local pool = useNew and lines.new or lines.legacy
+	local voiced = level >= 4
+	local pool = not voiced and lines.new or lines.legacy
 
-	owner:Thought(pool[math.random(#pool)], CONFIG.chat.thoughtCooldown, "hgstatus_simplehealth" .. level, 1, THOUGHT_COLOR)
+	owner:Thought(pool[math.random(#pool)], CONFIG.chat.thoughtCooldown, (voiced and "voice_simplehealth" or "hgstatus_simplehealth") .. level, 1, THOUGHT_COLOR)
 end
 
 local function tickSymptoms(owner, org, state)

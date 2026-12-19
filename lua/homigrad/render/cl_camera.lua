@@ -436,6 +436,8 @@ local tpOrigin, tpAngles, tpFov = Vector(), Angle(), 90
 local tpOffOrigin, tpOffAngles, tpOffFov = Vector(), Angle(), 0
 local TP_FADE_TIME = 0.6
 local TP_FADE_TIME_AIM = 0.25
+local TP_FADE_TIME_GETUP = 1.1
+local TP_RAGDOLL_FOLLOW = 12
 local tpFadeTime = TP_FADE_TIME
 local tpForceFirst = false
 
@@ -483,27 +485,11 @@ local TP_AIM_SPEED = 14
 local tpAimPitch, tpAimYaw = 0, 0
 
 local function getTPAimPoint(ply)
-	local wep = ply:GetActiveWeapon()
 	local char = hg.GetCurrentCharacter(ply)
-	local start, dir, filter
+	local start = hg.eye(ply, 10, char)
+	if not isvector(start) then start = ply:EyePos() end
 
-	if IsValid(wep) and wep.ishgwep and wep.GetTrace and not wep.ismelee and not (wep.IsSprinting and wep:IsSprinting()) then
-		local pos, ang = wep:GetTrace(true, nil, nil, true)
-		if isvector(pos) and isangle(ang) then
-			if wep.GetShotAng then ang = wep:GetShotAng(ang) or ang end
-			start, dir = pos, ang:Forward()
-			filter = wep.GetTraceFilter and wep:GetTraceFilter(ply, wep:GetWeaponEntity()) or {wep, ply}
-		end
-	end
-
-	if not start then
-		start = hg.eye(ply, 10, char)
-		if not isvector(start) then start = ply:EyePos() end
-		dir = ply:GetAimVector()
-		filter = {ply, char, ply.OldRagdoll}
-	end
-
-	return util.TraceLine({start = start, endpos = start + dir * TP_AIM_RANGE, filter = filter}).HitPos
+	return util.TraceLine({start = start, endpos = start + ply:GetAimVector() * TP_AIM_RANGE, filter = {ply, char, ply.OldRagdoll}}).HitPos
 end
 
 function hg.TPAimView(ply, view)
@@ -524,8 +510,11 @@ end
 function hg.TPSmooth(mode, view)
 	local now = RealTime()
 
-	if tpMode ~= mode and now - tpTime < 0.25 then
-		tpFadeTime = (mode == "fp" or tpMode == "fp") and TP_FADE_TIME_AIM or TP_FADE_TIME
+	local continuous = now - tpTime < 0.25
+	local followRagdoll = continuous and mode == "ragdoll" and tpMode == "ragdoll" and not tpFading
+
+	if tpMode ~= mode and continuous then
+		tpFadeTime = (mode == "fp" or tpMode == "fp") and TP_FADE_TIME_AIM or (tpMode == "ragdoll" and mode == "stand") and TP_FADE_TIME_GETUP or TP_FADE_TIME
 		tpOffOrigin:Set(tpOrigin)
 		tpOffOrigin:Sub(view.origin)
 		tpOffAngles.p = math.AngleDifference(tpAngles.p, view.angles.p)
@@ -545,7 +534,7 @@ function hg.TPSmooth(mode, view)
 		if frac >= 1 then
 			tpFading = false
 		else
-			local w = 1 - frac * frac * (3 - 2 * frac)
+			local w = 1 - frac * frac * frac * (frac * (frac * 6 - 15) + 10)
 			view.origin = view.origin + tpOffOrigin * w
 			view.angles = Angle(
 				view.angles.p + tpOffAngles.p * w,
@@ -554,6 +543,10 @@ function hg.TPSmooth(mode, view)
 			)
 			view.fov = view.fov + tpOffFov * w
 		end
+	end
+
+	if followRagdoll then
+		view.origin = LerpVector(1 - math.exp(-TP_RAGDOLL_FOLLOW * FrameTime()), tpOrigin, view.origin)
 	end
 
 	tpOrigin:Set(view.origin)

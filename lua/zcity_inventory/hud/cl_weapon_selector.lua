@@ -10,29 +10,8 @@ hg.WeaponSelector = hg.WeaponSelector or {}
 local WS = hg.WeaponSelector
 local SimpleSelector = {
     Draw = WS.WeaponSelectorDraw,
-    Change = WS.ChangeSelectionWep,
-    Select = WS.SetActuallyWeapon,
     Weapons = WS.GetWeaponTable
 }
-
-local function ZCityGetInventorySystem()
-	-- The server-owned global is authoritative. A replicated ConVar can briefly
-	-- retain its old value while joining, which previously hid the mode-2 dial.
-	local globalMode = GetGlobalInt("InventorySystem", -1)
-	if globalMode >= 0 then return math.Clamp(globalMode, 0, 4) end
-
-	local convar = GetConVar("hg_invsystem")
-	if convar then
-		return math.Clamp(convar:GetInt(), 0, 4)
-	end
-
-    return math.Clamp(GetGlobalInt("InventorySystem", 0), 0, 4)
-end
-
-local function ZCityUsesJudgeInput()
-    local mode = ZCityGetInventorySystem()
-    return mode == 1 or mode == 4
-end
 
 local function ZCitySelectInventoryWeapon(wep)
     if not IsValid(wep) then return end
@@ -75,7 +54,6 @@ WS.SelectedSlot = 0
 WS.SelectedSlotPos = 0
 
 function WS.DrawText(text, font, posX, posY, color, textAlign)
-    draw.DrawText( text, font, posX + 2, posY + 2, ColorAlpha(color_black,WS.Transparent*255) ,textAlign )
     draw.DrawText( text, font, posX, posY, ColorAlpha(color,WS.Transparent*255) ,textAlign )
 end
 
@@ -124,7 +102,7 @@ end)
 
 function WS.GetWeaponTable( ply )
     if not IsValid( ply ) or not ply:Alive() then return end
-    if ZCityUsesJudgeInput() and SimpleSelector.Weapons then
+    if SimpleSelector.Weapons then
         return SimpleSelector.Weapons(ply)
     end
 
@@ -167,11 +145,7 @@ local AcsentColor = Color(155,0,0)
 local gradient_u = Material("vgui/gradient-d")
 
 function WS.WeaponSelectorDraw( ply )
-    local mode = ZCityGetInventorySystem()
-    if mode == 4 and SimpleSelector.CoinDraw then
-        return SimpleSelector.CoinDraw(ply)
-    end
-    if mode == 1 and SimpleSelector.Draw then
+    if SimpleSelector.Draw then
         return SimpleSelector.Draw(ply)
     end
 end
@@ -191,10 +165,22 @@ local JudgeSelector = {
 }
 
 local judgeAccent = Color(190, 190, 190)
-local judgePanel = Color(9, 9, 9)
+local judgePanel = Color(0, 0, 0)
+local flatLayer = Color(150, 150, 150)
+local judgeShade = Color(85, 85, 85)
+local judgeGradient = Material("vgui/gradient-d")
+
+local function ZCityJudgeBox(x, y, wide, tall, alpha, strength)
+    surface.SetDrawColor(judgePanel.r, judgePanel.g, judgePanel.b, alpha * 150 * strength)
+    surface.DrawRect(x, y, wide, tall)
+    surface.SetMaterial(judgeGradient)
+    surface.SetDrawColor(judgeShade.r, judgeShade.g, judgeShade.b, alpha * 110 * strength)
+    surface.DrawTexturedRect(x, y, wide, tall)
+    surface.SetDrawColor(255, 255, 255, alpha * 255)
+    surface.DrawOutlinedRect(x, y, wide, tall, 1)
+end
 local judgeInactiveIcon = Color(175, 175, 175)
 local judgeName = Color(235, 235, 235)
-local judgeShadow = Color(0, 0, 0, 215)
 local judgeIconCache = setmetatable({}, {__mode = "k"})
 local judgeTextureCache = {}
 local judgeAcceptKeys = {
@@ -311,9 +297,7 @@ local function ZCityJudgeDrawInfoPanel(wep, x, y, wide, alpha)
     end
 
     local tall = contentTall + paddingY * 2
-    surface.SetDrawColor(judgePanel.r, judgePanel.g, judgePanel.b, alpha * fade * 220)
-    surface.DrawRect(x, y, wide, tall)
-    ZCityJudgeCorners(x, y, wide, tall, alpha * fade, 0)
+    ZCityJudgeBox(x, y, wide, tall, alpha * fade, 1)
 
     local textX, textY = x + paddingX, y + paddingY
     local labelColor = Color(judgeAccent.r, judgeAccent.g, judgeAccent.b, alpha * fade * 200)
@@ -513,19 +497,10 @@ local function ZCityJudgeScramble(text)
 end
 
 ZCityJudgeCorners = function(x, y, wide, tall, alpha, flash)
-    local line = math.max(1, math.floor(ScreenScale(0.5) + 0.5))
-    local inset = math.max(2, math.floor(ScreenScale(1) + 0.5))
-    local length = math.min(math.max(line * 3, math.floor(ScreenScale(5) + 0.5)) + math.floor(ScreenScale(1.75) * flash), math.floor(math.min(wide, tall) / 2) - inset)
-    if length <= line then return end
+    if flash <= 0 then return end
 
-    local left, top = math.floor(x + inset), math.floor(y + inset)
-    local right, bottom = math.floor(x + wide - inset - line), math.floor(y + tall - inset - line)
-    local white = 190 + 65 * flash
-    surface.SetDrawColor(white, white, white, alpha * (160 + 38 * flash))
-    surface.DrawRect(left, top, length, line)
-    surface.DrawRect(left, top, line, length)
-    surface.DrawRect(right - length + line, bottom, length, line)
-    surface.DrawRect(right, bottom - length + line, line, length)
+    surface.SetDrawColor(flatLayer.r, flatLayer.g, flatLayer.b, alpha * flash * 90)
+    surface.DrawRect(x, y, wide, tall)
 end
 
 function JudgeSelector.Draw(ply)
@@ -566,10 +541,7 @@ function JudgeSelector.Draw(ply)
         if badgeAlpha > 0.5 then
             local badgeSize = math.floor(ScreenScale(7) + 0.5)
             local badgeX, badgeY = math.floor(x + (cardWide - badgeSize) * 0.5), math.floor(firstY - badgeSize - ScreenScale(1.5))
-            surface.SetDrawColor(judgePanel.r, judgePanel.g, judgePanel.b, badgeAlpha * 0.8)
-            surface.DrawRect(badgeX, badgeY, badgeSize, badgeSize)
-            surface.SetDrawColor(judgeAccent.r, judgeAccent.g, judgeAccent.b, badgeAlpha * 0.32)
-            surface.DrawOutlinedRect(badgeX, badgeY, badgeSize, badgeSize, 1)
+            ZCityJudgeBox(badgeX, badgeY, badgeSize, badgeSize, badgeAlpha / 255, 1)
             draw.SimpleText(slot + 1, "ZCityJudgeSlotBadge", badgeX + badgeSize * 0.5, badgeY + badgeSize * 0.5 - 2, Color(220, 220, 220, badgeAlpha), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
         end
 
@@ -581,8 +553,7 @@ function JudgeSelector.Draw(ply)
             JudgeSelector.BoxAnim[wep] = animation
             animation.tall = LerpFT(0.18, animation.tall, targetTall)
             local drawTall = animation.tall
-            surface.SetDrawColor(judgePanel.r, judgePanel.g, judgePanel.b, JudgeSelector.Transparent * (isSelected and 220 or 135))
-            surface.DrawRect(x, rowY, cardWide, drawTall)
+            ZCityJudgeBox(x, rowY, cardWide, drawTall, JudgeSelector.Transparent, isSelected and 1 or 0.7)
 
             if isSelected then
                 local cornerLength, inset, cornerSafe = math.max(3, math.floor(ScreenScale(5) + 0.5)), math.max(2, math.floor(ScreenScale(1) + 0.5)), 0
@@ -592,8 +563,6 @@ function JudgeSelector.Draw(ply)
                 local fittedName, font = ZCityJudgeFitName(ZCityJudgeScramble(WS.GetPrintName(wep)), math.max(0, cardWide - cornerSafe * 2))
                 surface.SetFont(font)
                 local nameWide, nameTall = surface.GetTextSize(fittedName)
-                surface.SetDrawColor(judgeAccent.r, judgeAccent.g, judgeAccent.b, JudgeSelector.Transparent * 45)
-                surface.DrawRect(x + ScreenScale(3), titleY, cardWide - ScreenScale(6), 1)
                 if JudgeSelector.NameAnimWeapon ~= wep then
                     JudgeSelector.NameAnimWeapon = wep
                     JudgeSelector.NameAnimStarted = nil
@@ -606,7 +575,6 @@ function JudgeSelector.Draw(ply)
                 local visibleCharacters = JudgeSelector.NameAnimStarted and math.min(characters, math.floor((now - JudgeSelector.NameAnimStarted) / duration * characters)) or 0
                 local visibleName = ZCityJudgeUTF8Prefix(fittedName, visibleCharacters)
                 render.SetScissorRect(math.ceil(x + cornerSafe), math.ceil(titleY), math.floor(x + cardWide - cornerSafe), math.floor(rowY + drawTall - ScreenScale(1)), true)
-                draw.DrawText(visibleName, font, x + (cardWide - nameWide) * 0.5 + 1, titleY + (titleTall - nameTall) * 0.5 - ScreenScale(1) + 1, Color(judgeShadow.r, judgeShadow.g, judgeShadow.b, JudgeSelector.Transparent * nameReveal * 210), TEXT_ALIGN_LEFT)
                 draw.DrawText(visibleName, font, x + (cardWide - nameWide) * 0.5, titleY + (titleTall - nameTall) * 0.5 - ScreenScale(1), Color(judgeName.r, judgeName.g, judgeName.b, JudgeSelector.Transparent * nameReveal * 255), TEXT_ALIGN_LEFT)
                 render.SetScissorRect(0, 0, 0, 0, false)
 
@@ -737,999 +705,22 @@ function JudgeSelector.Select(ply, cmd)
     surface.PlaySound("arc9_eft_shared/weapon_generic_spin" .. math.random(1, 10) .. ".ogg")
 end
 
-local coinOuter = Color(253, 250, 253)
-local coinInner = Color(60, 58, 62)
-local coinCircleCache = {}
-
-local function ZCityCoinCircle(x, y, radius, color, alpha)
-    local segments = math.Clamp(math.floor(radius * 0.6), 24, 64)
-    local unit = coinCircleCache[segments]
-    if not unit then
-        unit = {}
-        for i = 0, segments - 1 do
-            local a = math.rad(i / segments * -360)
-            unit[#unit + 1] = {math.sin(a), math.cos(a)}
-        end
-        coinCircleCache[segments] = unit
-    end
-    local poly = {}
-    for i, point in ipairs(unit) do poly[i] = {x = x + point[1] * radius, y = y + point[2] * radius} end
-    draw.NoTexture()
-    surface.SetDrawColor(color.r, color.g, color.b, alpha)
-    surface.DrawPoly(poly)
-end
-
-local COIN_CAROUSEL_COUNT = 7
-
-local function ZCityDrawCoin(wep, cx, centerY, radius, alpha, isSelected)
-    local line = math.max(1, math.floor(ScreenScale(0.5) + 0.5))
-    local innerRadius = radius * 0.86
-    ZCityCoinCircle(cx, centerY, radius + line, color_black, alpha)
-    ZCityCoinCircle(cx, centerY, radius, coinOuter, alpha)
-    ZCityCoinCircle(cx, centerY, innerRadius + line, color_black, alpha)
-
-    render.ClearStencil()
-    render.SetStencilEnable(true)
-    render.SetStencilWriteMask(255)
-    render.SetStencilTestMask(255)
-    render.SetStencilReferenceValue(1)
-    render.SetStencilCompareFunction(STENCIL_ALWAYS)
-    render.SetStencilPassOperation(STENCIL_REPLACE)
-    render.SetStencilFailOperation(STENCIL_KEEP)
-    render.SetStencilZFailOperation(STENCIL_KEEP)
-    ZCityCoinCircle(cx, centerY, innerRadius, coinInner, alpha)
-    render.SetStencilCompareFunction(STENCIL_EQUAL)
-    render.SetStencilPassOperation(STENCIL_KEEP)
-    local iconSize = innerRadius * 1.8
-    local iconX, iconY = cx - iconSize * 0.5, centerY - iconSize * 0.5
-    if not ZCityJudgeDrawIcon(wep, iconX, iconY, iconSize, iconSize, alpha, not isSelected) and wep.DrawWeaponSelection then
-        wep:DrawWeaponSelection(iconX, centerY - iconSize * 0.25, iconSize, iconSize, alpha)
-    end
-    render.SetStencilEnable(false)
-end
-
-local zcity_slot_square = Color(0, 0, 0, 220)
-local zcity_slot_highlight = Color(255, 255, 255, 42)
-local zcity_slot_outline = Color(235, 235, 235, 215)
-local zcity_slot_gradient = Material("vgui/gradient-d")
-
-local function ZCityDrawOutlinedBox(x, y, w, h, outlineWidth)
-    outlineWidth = outlineWidth or 2
-    for i = 0, outlineWidth - 1 do
-        surface.DrawOutlinedRect(x + i, y + i, w - i * 2, h - i * 2)
-    end
-end
-
-local function ZCityAlpha(color, alphaMul)
-    return Color(color.r, color.g, color.b, math.Clamp((color.a or 255) * alphaMul, 0, 255))
-end
-
-local function ZCityDrawSlotBox(x, y, w, h, alpha, brightness, shadowAlpha)
-    local uiScale = hg.UIScale and hg.UIScale() or 1
-
-    surface.SetDrawColor(ZCityAlpha(zcity_slot_square, alpha))
-    surface.DrawRect(x, y, w, h)
-
-    surface.SetMaterial(zcity_slot_gradient)
-    surface.SetDrawColor(ZCityAlpha(zcity_slot_highlight, alpha))
-    surface.DrawTexturedRect(x, y, w, h)
-
-    if shadowAlpha then
-        surface.SetDrawColor(0, 0, 0, shadowAlpha * alpha)
-        surface.DrawRect(x, y, w, h)
-    end
-
-    surface.SetDrawColor(ZCityAlpha(zcity_slot_outline, alpha * brightness))
-    ZCityDrawOutlinedBox(x, y, w, h, math.max(1, math.floor(3 * uiScale + 0.5)))
-end
-
-local function ZCityDrawDescription(wep, topY, alpha)
-    local description = ZCityGetWeaponDescription(wep)
-    if description == "" then return end
-
-    local uiScale = hg.UIScale and hg.UIScale() or 1
-    local padding = math.floor(12 * uiScale + 0.5)
-    local width = math.min(ScrW() * 0.4, 560 * uiScale)
-    local lines = ZCityJudgeWrapText(description, "ZCity_SuperTiny", width - padding * 2)
-    local title, titleFont = ZCityJudgeFitName(WS.GetPrintName(wep), width - padding * 2)
-
-    surface.SetFont(titleFont)
-    local _, titleTall = surface.GetTextSize("Wg")
-    surface.SetFont("ZCity_SuperTiny")
-    local _, lineTall = surface.GetTextSize("Wg")
-    lineTall = lineTall + math.floor(2 * uiScale + 0.5)
-
-    local height = padding * 2 + titleTall + padding * 0.5 + #lines * lineTall
-    local x = math.floor((ScrW() - width) * 0.5)
-    local y = math.floor(math.max(math.min(topY, ScrH() - height - padding), padding))
-
-    ZCityDrawSlotBox(x, y, width, height, alpha, 1)
-
-    local centerX = x + width * 0.5
-    local textY = y + padding
-    draw.SimpleText(title, titleFont, centerX, textY, Color(judgeName.r, judgeName.g, judgeName.b, 255 * alpha), TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
-    textY = textY + titleTall + padding * 0.5
-
-    local textColor = Color(200, 200, 200, 255 * alpha)
-    for _, line in ipairs(lines) do
-        draw.SimpleText(line, "ZCity_SuperTiny", centerX, textY, textColor, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
-        textY = textY + lineTall
-    end
-end
-
-function JudgeSelector.CoinDraw(ply)
-    if not IsValid(ply) or not ply:Alive() then return end
-    local now = CurTime()
-    if JudgeSelector.Show < now then
-        JudgeSelector.SelectedSlot = JudgeSelector.LastSelectedSlot
-        JudgeSelector.SelectedSlotPos = -1
-        JudgeSelector.Transparent = 0
-        JudgeSelector.CoinScroll = nil
-        return
-    end
-
-    local slots = ZCityJudgeWeaponTable(ply)
-    local selected = ZCityJudgeSelectedWeapon(slots) or ZCityJudgeSelectFallback(slots, ply)
-    if not IsValid(selected) then return end
-    JudgeSelector.Transparent = LerpFT(0.2, JudgeSelector.Transparent, math.min(JudgeSelector.Show - now, 1))
-    local fade = JudgeSelector.Transparent
-    JudgeSelector.CoinAnim = JudgeSelector.CoinAnim or setmetatable({}, {__mode = "k"})
-
-    local smallRadius, bigRadius = ScreenScale(13), ScreenScale(21)
-    local gap = ScreenScale(3)
-    local coins, selectedIndex = {}, 1
-    for slot = 0, 5 do
-        local slotTable = slots[slot]
-        for position = 0, slotTable.count - 1 do
-            local wep = slotTable[position]
-            local radius = LerpFT(0.2, JudgeSelector.CoinAnim[wep] or smallRadius, wep == selected and bigRadius or smallRadius)
-            JudgeSelector.CoinAnim[wep] = radius
-            coins[#coins + 1] = {wep = wep, radius = radius}
-            if wep == selected then selectedIndex = #coins end
-        end
-    end
-
-    local count = #coins
-    local centerY = ScrH() * 0.05 + bigRadius
-    local centerX = ScrW() * 0.5
-    if count > COIN_CAROUSEL_COUNT then
-        local scroll = JudgeSelector.CoinScroll or selectedIndex
-        local delta = (selectedIndex - scroll + count * 0.5) % count - count * 0.5
-        scroll = (scroll + delta * math.min(FrameTime() * 12, 1) - 1) % count + 1
-        JudgeSelector.CoinScroll = scroll
-        local spacing = smallRadius * 2 + gap
-        local push = bigRadius - smallRadius
-        local order = {}
-        for index, coin in ipairs(coins) do
-            local rel = (index - scroll + count * 0.5) % count - count * 0.5
-            local distance = math.abs(rel)
-            coin.x = centerX + rel * spacing + math.Clamp(rel, -1, 1) * push
-            coin.alpha = math.Clamp(1 - (distance - 1.5) / 1.5, 0, 1)
-            coin.distance = distance
-            if coin.alpha > 0.01 then order[#order + 1] = coin end
-        end
-        table.sort(order, function(a, b) return a.distance > b.distance end)
-        for _, coin in ipairs(order) do
-            local isSelected = coin.wep == selected
-            ZCityDrawCoin(coin.wep, coin.x, centerY, coin.radius, fade * coin.alpha * (isSelected and 255 or 170), isSelected)
-        end
-    else
-        JudgeSelector.CoinScroll = nil
-        local totalWide = math.max(0, count - 1) * gap
-        for _, coin in ipairs(coins) do totalWide = totalWide + coin.radius * 2 end
-        local cursorX = centerX - totalWide * 0.5
-        for _, coin in ipairs(coins) do
-            local isSelected = coin.wep == selected
-            ZCityDrawCoin(coin.wep, cursorX + coin.radius, centerY, coin.radius, fade * (isSelected and 255 or 170), isSelected)
-            cursorX = cursorX + coin.radius * 2 + gap
-        end
-    end
-
-    local fittedName, font = ZCityJudgeFitName(WS.GetPrintName(selected), ScrW() * 0.3)
-    local nameY = centerY + bigRadius + ScreenScale(4)
-    draw.SimpleText(fittedName, font, centerX + 1, nameY + 1, Color(judgeShadow.r, judgeShadow.g, judgeShadow.b, fade * 210), TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
-    draw.SimpleText(fittedName, font, centerX, nameY, Color(judgeName.r, judgeName.g, judgeName.b, fade * 255), TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
-
-    ZCityDrawDescription(selected, nameY + ScreenScale(12), fade)
-end
-
 SimpleSelector.Draw = JudgeSelector.Draw
-SimpleSelector.CoinDraw = JudgeSelector.CoinDraw
-SimpleSelector.Change = JudgeSelector.Change
-SimpleSelector.Select = JudgeSelector.Select
-
-WS.BodyAlpha = WS.BodyAlpha or 0
-WS.HoldStart = WS.HoldStart or 0
-WS.HoldWeapon = WS.HoldWeapon or nil
-WS.HoldSlotBind = WS.HoldSlotBind or nil
-WS.HoldSlotKeyCode = WS.HoldSlotKeyCode or nil
-WS.HoldDuration = 0.62
-WS.ConfirmProgress = WS.ConfirmProgress or 0
-
-WS.BodySquareSize = 116
-WS.BodyIconSize = 88
-
-local zcity_slot_progress = Color(0, 0, 0, 255)
-local zcity_slot_text = Color(245, 245, 245, 255)
-local zcity_slot_icon_tint = Color(255, 255, 255, 255)
-local ZCityWeaponIconCache = {}
-
-WS.DialAlpha = WS.DialAlpha or 0
-WS.DialPop = WS.DialPop or 0
-WS.DialAngle = WS.DialAngle or nil
-
-local function ZCityIsHandsWeapon(wep)
-    if not IsValid(wep) then return false end
-    local class = wep:GetClass()
-    return class == "weapon_hands_sh" or class == "weapon_hands"
-end
-
-local function ZCityGetSlotHoldDuration(ply, wep)
-    if not IsValid(wep) or ZCityIsHandsWeapon(wep) then return 0 end
-    if not wep.HasDrawAnim or not wep:HasDrawAnim() then return 0 end
-    return math.Clamp(wep:GetDeployDuration(), 0, 4)
-end
-
-local function ZCityIsUsableIconValue(icon)
-    if icon == nil or icon == false then return false end
-    if isstring(icon) then return icon ~= "" and icon ~= "null" end
-
-    local iconType = type(icon)
-    if iconType == "IMaterial" then
-        local iconText = tostring(icon):lower()
-        if iconText:find("null", 1, true) then return false end
-        if icon.IsError and icon:IsError() then return false end
-        return true
-    end
-
-    if isnumber(icon) then return icon > 0 end
-    return false
-end
-
-local function ZCityMaterialFromPath(path)
-    if not isstring(path) or path == "" then return nil end
-
-    path = path:gsub("^materials/", "")
-    path = path:gsub("\\", "/")
-
-    -- Material() типа "vgui/icon" и "vgui/icon.png"
-    return Material(path, "smooth")
-end
-
-local function ZCityGetSWEPSelectIcon(wep)
-    if not IsValid(wep) then return nil end
-
-    -- у хомиграда в основномм WepSelectIcon2 + WepSelectIcon2box
-    local candidates = {
-        { value = wep.WepSelectIcon2, boxed = wep.WepSelectIcon2box },
-        { value = wep.WepSelectIcon, boxed = false },
-        { value = wep.IconOverride, boxed = true }
-    }
-
-    for _, candidate in ipairs(candidates) do
-        local icon = candidate.value
-        if ZCityIsUsableIconValue(icon) then
-            local iconType = type(icon)
-
-            if iconType == "IMaterial" then
-                return { kind = "material", value = icon, boxed = candidate.boxed == true }
-            end
-
-            if isnumber(icon) then
-                return { kind = "texture", value = icon, boxed = candidate.boxed == true }
-            end
-
-            if isstring(icon) then
-                local mat = ZCityMaterialFromPath(icon)
-                if mat and not (mat.IsError and mat:IsError()) then
-                    return { kind = "material", value = mat, boxed = candidate.boxed ~= false }
-                end
-            end
-        end
-    end
-
-    return nil
-end
-
-local function ZCityDrawDialIcon(icon, centerX, centerY, width, alpha)
-    if not icon then return end
-
-    local height = icon.boxed and width or width * 0.55
-    local x = math.floor(centerX - width * 0.5)
-    local y = math.floor(centerY - height * 0.5)
-
-    surface.SetDrawColor(0, 0, 0, 185 * alpha)
-    if icon.kind == "material" then
-        surface.SetMaterial(icon.value)
-    else
-        surface.SetTexture(icon.value)
-    end
-    local shadowOffset = (hg and hg.SX and hg.SX(2)) or 2
-    surface.DrawTexturedRect(x + shadowOffset, y + shadowOffset, width, height)
-
-    surface.SetDrawColor(245, 245, 245, 255 * alpha)
-    if icon.kind == "material" then
-        surface.SetMaterial(icon.value)
-    else
-        surface.SetTexture(icon.value)
-    end
-    surface.DrawTexturedRect(x, y, width, height)
-
-    return x, y, width, height
-end
-
-function WS.DrawDialSelector(ply)
-    local enabled = ZCityGetInventorySystem() == 2 and IsValid(ply) and ply:Alive()
-    local open = enabled and WS.Show > CurTime()
-    local animationSpeed = math.Clamp(FrameTime() * 14, 0, 1)
-    WS.DialAlpha = Lerp(animationSpeed, WS.DialAlpha or 0, open and 1 or 0)
-    WS.DialPop = Lerp(animationSpeed, WS.DialPop or 0, open and 1 or 0)
-
-    if not enabled or WS.DialAlpha < 0.01 then return end
-
-    local weapons = WS.GetWeaponTable(ply)
-    if not weapons then return end
-
-    local occupied = {}
-    local selectedIndex
-    for slot = 0, 5 do
-        local slotWeapons = weapons[slot]
-        if slotWeapons and IsValid(slotWeapons[0]) then
-            occupied[#occupied + 1] = {
-                slot = slot,
-                weapons = slotWeapons
-            }
-            if slot == WS.SelectedSlot then selectedIndex = #occupied end
-        end
-    end
-
-    if #occupied == 0 then return end
-    if not selectedIndex then
-        selectedIndex = 1
-        WS.SelectedSlot = occupied[1].slot
-        WS.SelectedSlotPos = 0
-    end
-
-    local step = 360 / #occupied
-    local focusAngle = 135
-    local targetAngle = focusAngle - (selectedIndex - 1) * step
-    if WS.DialAngle == nil then
-        WS.DialAngle = targetAngle
-    else
-        WS.DialAngle = WS.DialAngle + math.AngleDifference(targetAngle, WS.DialAngle) * math.Clamp(FrameTime() * 11, 0, 1)
-    end
-
-    local uiScale = hg and hg.UIScale and hg.UIScale() or math.Clamp(math.min(ScrW() / 1920, ScrH() / 1080), 0.65, 1.5)
-    local popScale = Lerp(WS.DialPop, 0.82, 1)
-    local margin = 112 * uiScale
-    local centerX = ScrW() - margin
-    local centerY = ScrH() - margin
-    local radius = 59 * uiScale * popScale
-    local alpha = WS.DialAlpha
-
-    local function drawSlot(data, focused)
-        local slotPosition
-        for index, candidate in ipairs(occupied) do
-            if candidate == data then
-                slotPosition = index
-                break
-            end
-        end
-
-        local angle = math.rad(WS.DialAngle + (slotPosition - 1) * step)
-        local x = centerX + math.cos(angle) * radius
-        local y = centerY + math.sin(angle) * radius
-        local slotAlpha = alpha * (focused and 1 or 0.48)
-        local iconWidth = (focused and 68 or 48) * uiScale * popScale
-        local selectedPosition = math.Clamp(WS.SelectedSlotPos or 0, 0, #data.weapons)
-        local wep = focused and (data.weapons[selectedPosition] or data.weapons[0]) or data.weapons[0]
-        local iconX, iconY, iconW, iconH = ZCityDrawDialIcon(ZCityGetSWEPSelectIcon(wep), x, y, iconWidth, slotAlpha)
-		if not iconX and IsValid(wep) then
-			local fallback = string.upper(string.Left(WS.GetPrintName(wep), 3))
-			draw.SimpleTextOutlined(fallback, "ZCity_SuperTiny", x, y, Color(245, 245, 245, 255 * slotAlpha), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER, 1, Color(0, 0, 0, 235 * slotAlpha))
-		end
-
-        draw.SimpleTextOutlined(tostring(data.slot + 1), "ZCity_SuperTiny", x - iconWidth * 0.52, y - iconWidth * 0.45, Color(245, 245, 245, 255 * slotAlpha), TEXT_ALIGN_RIGHT, TEXT_ALIGN_BOTTOM, 1, Color(0, 0, 0, 220 * slotAlpha))
-
-        local additional = #data.weapons
-        if additional > 0 then
-            local badgeX = iconX and (iconX + iconW) or (x + iconWidth * 0.5)
-            local badgeY = iconY and (iconY + iconH) or (y + iconWidth * 0.3)
-            draw.SimpleTextOutlined("+" .. additional, "ZCity_SuperTiny", badgeX, badgeY, Color(245, 245, 245, 255 * slotAlpha), TEXT_ALIGN_RIGHT, TEXT_ALIGN_BOTTOM, 1, Color(0, 0, 0, 235 * slotAlpha))
-        end
-    end
-
-    for _, data in ipairs(occupied) do
-        if data.slot ~= WS.SelectedSlot then drawSlot(data, false) end
-    end
-    drawSlot(occupied[selectedIndex], true)
-end
-
-local function ZCityDrawProgressStroke(x, y, w, h, thickness, progress)
-    progress = math.Clamp(progress or 0, 0, 1)
-    if progress <= 0 then return end
-
-    local remaining = (w * 2 + h * 2) * progress
-
-    local function drawSegment(sx, sy, sw, sh, amount, horizontal, reverse)
-        if amount <= 0 then return 0 end
-        local len = math.min(amount, horizontal and sw or sh)
-
-        if horizontal then
-            if reverse then
-                surface.DrawRect(sx + sw - len, sy, len, sh)
-            else
-                surface.DrawRect(sx, sy, len, sh)
-            end
-        else
-            if reverse then
-                surface.DrawRect(sx, sy + sh - len, sw, len)
-            else
-                surface.DrawRect(sx, sy, sw, len)
-            end
-        end
-
-        return amount - len
-    end
-
-    remaining = drawSegment(x, y, w, thickness, remaining, true, false)
-    remaining = drawSegment(x + w - thickness, y, thickness, h, remaining, false, false)
-    remaining = drawSegment(x, y + h - thickness, w, thickness, remaining, true, true)
-    drawSegment(x, y, thickness, h, remaining, false, true)
-end
-
-local function ZCityDrawSlotCard(entry, screenX, screenY, alpha, presentation)
-    if not entry then return end
-
-    presentation = presentation or {}
-
-    local aMul = math.Clamp((alpha or 0) * (presentation.opacity or 1), 0, 1)
-    local brightness = math.Clamp(presentation.brightness or 1, 0, 1)
-    local scale = math.Clamp(presentation.scale or 1, 0.3, 1)
-    local uiScale = hg.UIScale and hg.UIScale() or 1
-    local size = (WS.BodySquareSize or 116) * scale * uiScale
-    local iconSize = (WS.BodyIconSize or 88) * scale * uiScale
-    local x = math.floor(screenX - size / 2)
-    local y = math.floor(screenY - size / 2)
-    local icon = ZCityGetSWEPSelectIcon(entry.wep)
-    local progress = WS.ConfirmProgress or 0
-
-    ZCityDrawSlotBox(x, y, size, size, aMul, brightness, presentation.dark and (presentation.shadowAlpha or 135) or nil)
-
-    if presentation.progress ~= false then
-        surface.SetDrawColor(ZCityAlpha(zcity_slot_progress, aMul))
-        ZCityDrawProgressStroke(x, y, size, size, math.max(1, math.floor(4 * uiScale + 0.5)), progress)
-    end
-
-    if icon then
-        local drawW = iconSize
-        local drawH = icon.boxed and iconSize or math.floor(iconSize * 0.56)
-        local drawX = math.floor(screenX - drawW / 2)
-        local drawY = math.floor(screenY - drawH / 2 - 8 * uiScale)
-
-        surface.SetDrawColor(
-            zcity_slot_icon_tint.r * brightness,
-            zcity_slot_icon_tint.g * brightness,
-            zcity_slot_icon_tint.b * brightness,
-            zcity_slot_icon_tint.a * aMul
-        )
-        if icon.kind == "material" then
-            surface.SetMaterial(icon.value)
-            surface.DrawTexturedRect(drawX, drawY, drawW, drawH)
-        elseif icon.kind == "texture" then
-            surface.SetTexture(icon.value)
-            surface.DrawTexturedRect(drawX, drawY, drawW, drawH)
-        end
-    end
-
-    local labelY = y + size - 25 * uiScale
-    surface.SetDrawColor(0, 0, 0, 175 * aMul)
-    surface.DrawRect(x + 3 * uiScale, labelY, size - 6 * uiScale, 22 * uiScale)
-    local label, labelFont = ZCityJudgeFitName(entry.name or "", size - 12 * uiScale)
-    draw.SimpleTextOutlined(label, labelFont, screenX, labelY + 11 * uiScale, ZCityAlpha(zcity_slot_text, aMul * brightness), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER, math.max(1, uiScale), Color(0, 0, 0, 220 * aMul))
-
-    return x, y, size
-end
-
-local DRUM_SCALES = {1, 0.78, 0.66, 0.56}
-local DRUM_REACH = 3
-local DRUM_GAP = 14
-local DRUM_DROP = 6
-local DRUM_SPIN_SPEED = 12
-
-local function ZCityDrumScale(distance)
-    local index = math.min(math.floor(distance), #DRUM_SCALES - 2)
-    return Lerp(math.Clamp(distance - index, 0, 1), DRUM_SCALES[index + 1], DRUM_SCALES[index + 2])
-end
-
-local function ZCityDrumOffset(distance, cardSize, gap)
-    local offset, index = 0, 0
-    while distance > 0 do
-        local step = cardSize * (ZCityDrumScale(index) + ZCityDrumScale(index + 1)) * 0.5 + gap
-        offset = offset + step * math.min(distance, 1)
-        distance = distance - 1
-        index = index + 1
-    end
-    return offset
-end
-
-function WS.DrawBodySlotSelector(ply)
-    if not IsValid(ply) or not ply:Alive() or ZCityGetInventorySystem() ~= 0 then
-        WS.BodyAlpha = Lerp(FrameTime() * 10, WS.BodyAlpha or 0, 0)
-        WS.BodyScroll = nil
-        return
-    end
-
-    local target = WS.Show > CurTime() and 1 or 0
-    WS.BodyAlpha = Lerp(FrameTime() * 10, WS.BodyAlpha or 0, target)
-    if WS.BodyAlpha < 0.01 then
-        WS.BodyScroll = nil
-        return
-    end
-
-    local weapons = WS.GetWeaponTable(ply)
-    if not weapons then return end
-
-    local selectedSlot = weapons[WS.SelectedSlot]
-    if not selectedSlot then return end
-    WS.SelectedSlotPos = math.Clamp(WS.SelectedSlotPos or 0, 0, #selectedSlot)
-    local selected = selectedSlot[WS.SelectedSlotPos] or selectedSlot[0]
-    if not IsValid(selected) then return end
-
-    local cards = {}
-    local selectedIndex = 1
-    local minDuration, maxDuration
-    for slot = 0, 5 do
-        local slotWeapons = weapons[slot]
-        if not slotWeapons then continue end
-
-        local slotStart = true
-        for index = 0, #slotWeapons do
-            local wep = slotWeapons[index]
-            if not IsValid(wep) then continue end
-
-            local duration = ZCityGetSlotHoldDuration(ply, wep)
-            cards[#cards + 1] = {wep = wep, slot = slot, slotStart = slotStart, duration = duration}
-            slotStart = false
-            minDuration = minDuration and math.min(minDuration, duration) or duration
-            maxDuration = maxDuration and math.max(maxDuration, duration) or duration
-            if wep == selected then selectedIndex = #cards end
-        end
-    end
-
-    local count = #cards
-    if count == 0 then return end
-
-    if not WS.BodyScroll or WS.BodyCount ~= count then
-        WS.BodyScroll = selectedIndex
-        WS.BodyTarget = selectedIndex
-        WS.BodyCount = count
-    end
-
-    local step = (selectedIndex - WS.BodyTarget) % count
-    if step * 2 > count or (step * 2 == count and WS.BodyDirection == -1) then step = step - count end
-    WS.BodyTarget = WS.BodyTarget + step
-
-    local scroll = Lerp(math.min(FrameTime() * DRUM_SPIN_SPEED, 1), WS.BodyScroll, WS.BodyTarget)
-    WS.BodyScroll = scroll
-
-    local uiScale = hg.UIScale and hg.UIScale() or 1
-    local cardSize = WS.BodySquareSize * uiScale
-    local gap = DRUM_GAP * uiScale
-    local centerX = ScrW() * 0.5
-    local centerY = ScrH() * 0.05 + cardSize * 0.5
-    local deepest = maxDuration > minDuration
-    local reach = math.min(DRUM_REACH, math.floor(count * 0.5))
-
-    local visible = {}
-    for position = math.floor(scroll) - reach - 1, math.ceil(scroll) + reach + 1 do
-        local rel = position - scroll
-        local distance = math.abs(rel)
-        local fade = math.Clamp(reach + 1 - distance, 0, 1)
-        if fade <= 0.01 then continue end
-
-        local card = cards[(position - 1) % count + 1]
-        local side = rel < 0 and -1 or 1
-        visible[#visible + 1] = {
-            wep = card.wep,
-            slot = card.slot,
-            slotStart = card.slotStart,
-            duration = card.duration,
-            selected = position == WS.BodyTarget,
-            distance = distance,
-            fade = fade,
-            scale = ZCityDrumScale(distance),
-            x = centerX + side * ZCityDrumOffset(distance, cardSize, gap),
-            y = centerY + math.min(distance, DRUM_REACH) * DRUM_DROP * uiScale
-        }
-    end
-
-    table.sort(visible, function(a, b) return a.distance > b.distance end)
-
-    local badgeSize = math.floor(ScreenScale(7) + 0.5)
-    for _, card in ipairs(visible) do
-        local isSelected = card.selected
-        local sideK = math.min(card.distance, 1)
-        local durationK = deepest and math.Clamp((card.duration - minDuration) / (maxDuration - minDuration), 0, 1) or 0
-        local alpha = WS.BodyAlpha * card.fade
-
-        ZCityDrawSlotCard({
-            name = WS.GetPrintName(card.wep),
-            selected = isSelected,
-            wep = card.wep
-        }, card.x, card.y, alpha, {
-            scale = card.scale,
-            opacity = Lerp(sideK, 1, 0.86),
-            brightness = Lerp(sideK, 1, 0.68 - durationK * 0.18),
-            dark = not isSelected,
-            shadowAlpha = (70 + durationK * 145) * sideK,
-            progress = isSelected
-        })
-
-        if card.slotStart or isSelected then
-            local badgeAlpha = alpha * (card.slot == WS.SelectedSlot and 255 or 140)
-            local badgeX = math.floor(card.x - badgeSize * 0.5)
-            local badgeY = math.floor(card.y - cardSize * card.scale * 0.5 - badgeSize - ScreenScale(1.5))
-            surface.SetDrawColor(judgePanel.r, judgePanel.g, judgePanel.b, badgeAlpha * 0.8)
-            surface.DrawRect(badgeX, badgeY, badgeSize, badgeSize)
-            surface.SetDrawColor(judgeAccent.r, judgeAccent.g, judgeAccent.b, badgeAlpha * 0.32)
-            surface.DrawOutlinedRect(badgeX, badgeY, badgeSize, badgeSize, 1)
-            draw.SimpleText(card.slot + 1, "ZCityJudgeSlotBadge", badgeX + badgeSize * 0.5, badgeY + badgeSize * 0.5 - 2, Color(220, 220, 220, badgeAlpha), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-        end
-    end
-
-    ZCityDrawDescription(selected, centerY + cardSize * 0.5 + 22 * uiScale, WS.BodyAlpha)
-end
-
-local tAcceptKeys = {
-    ["slot1"] = 1,
-    ["slot2"] = 2,
-    ["slot3"] = 3,
-    ["slot4"] = 4,
-    ["slot5"] = 5,
-    ["slot6"] = 6,
-}
-
-local tSlotFallbackKeys = {
-    ["slot1"] = KEY_1,
-    ["slot2"] = KEY_2,
-    ["slot3"] = KEY_3,
-    ["slot4"] = KEY_4,
-    ["slot5"] = KEY_5,
-    ["slot6"] = KEY_6,
-}
-
-local function ZCityResetSlotHold(fadeOut)
-    if IsValid(WS.HoldWeapon) then WS.HoldWeapon.ZCityCycleScrub = nil end
-    WS.HoldStart = 0
-    WS.HoldWeapon = nil
-    WS.HoldSlotBind = nil
-    WS.HoldSlotKeyCode = nil
-    if fadeOut then
-        WS.ConfirmProgress = Lerp(FrameTime() * 14, WS.ConfirmProgress or 0, 0)
-    else
-        WS.ConfirmProgress = 0
-    end
-end
-
-local function ZCityGetHandsWeapon(ply)
-    local hands = ply:GetWeapon("weapon_hands_sh")
-    if IsValid(hands) then return hands end
-
-    hands = ply:GetWeapon("weapon_hands")
-    return IsValid(hands) and hands or nil
-end
-
-local function ZCityBeginHeldSelection(ply, selectedWep, bind, code)
-    if not IsValid(selectedWep) then return end
-
-    WS.HoldStart = CurTime()
-    WS.HoldWeapon = selectedWep
-    WS.HoldSlotBind = bind
-    WS.HoldSlotKeyCode = code or tSlotFallbackKeys[bind]
-    WS.ConfirmProgress = 0
-end
-
---[[
-    Table:
-        [1]	=	Weapon [52][weapon_hands_sh]
-        [2]	=	Weapon [117][weapon_bigconsumable]
-        [3]	=	Weapon [121][weapon_handcuffs_key]
-        [4]	=	Weapon [122][weapon_handcuffs]
-        [5]	=	Weapon [123][weapon_traitor_poison1]
-        [6]	=	Weapon [124][weapon_traitor_suit]
-        [7]	=	Weapon [125][weapon_matches]
-
-    TableFormated:
-    [0]:
-		[0]	=	Weapon [126][weapon_physgun]
-		[1]	=	Weapon [52][weapon_hands_sh]
-    [1]:
-    [2]:
-    [3]:
-		[1]	=	Weapon [117][weapon_bigconsumable]
-		[2]	=	Weapon [121][weapon_handcuffs_key]
-		[3]	=	Weapon [122][weapon_handcuffs]
-		[4]	=	Weapon [123][weapon_traitor_poison1]
-		[5]	=	Weapon [125][weapon_matches]
-    [4]:
-    [5]:
-		[1]	=	Weapon [124][weapon_traitor_suit]
---]]
-
-local function GetUpper(Weapons)
-    if #LocalPlayer():GetWeapons() < 1 then return end
-    WS.SelectedSlot = WS.SelectedSlot < 0 and #Weapons or WS.SelectedSlot - 1
-    WS.SelectedSlotPos = Weapons[WS.SelectedSlot] and #Weapons[WS.SelectedSlot] or 0
-
-    --print(WS.SelectedSlot, WS.SelectedSlotPos)
-
-    if Weapons[WS.SelectedSlot] == nil or Weapons[WS.SelectedSlot][WS.SelectedSlotPos] == nil then
-        GetUpper(Weapons)
-    end
-end
-
-local function GetDown(Weapons)
-    if #LocalPlayer():GetWeapons() < 1 then return end
-    WS.SelectedSlot = WS.SelectedSlot > #Weapons and 0 or WS.SelectedSlot + 1
-    WS.SelectedSlotPos = 0
-
-    --print(WS.SelectedSlot, WS.SelectedSlotPos)
-
-    if Weapons[WS.SelectedSlot] == nil or Weapons[WS.SelectedSlot][WS.SelectedSlotPos] == nil then
-        GetDown(Weapons)
-    end
-end
-
-local function get_active_tool(ply, tool)
-    local activeWep = ply:GetActiveWeapon()
-    if not IsValid(activeWep) or activeWep:GetClass() ~= "gmod_tool" or activeWep.Mode ~= tool then return end
-    return activeWep:GetToolObject(tool)
-end
-
-local function canUseSelector(ply)
-    local wep = ply:GetActiveWeapon()
-    local tool = get_active_tool(ply, "submaterial")
-    if tool and IsValid(ply:GetEyeTraceNoCursor().Entity) then
-        return true
-    end
-
-    return IsAiming(ply) or (IsValid(wep) and wep:GetClass() == "weapon_physgun" and ply:KeyDown(IN_ATTACK)) or (lply.organism and lply.organism.pain and lply.organism.pain > 100) or ZCityGetInventorySystem() >= 2
-end
 
 function WS.ChangeSelectionWep( ply, key, pressed, code )
-    local inventorySystem = ZCityGetInventorySystem()
-    if pressed ~= false then
-        if key == "invprev" then
-            WS.BodyDirection = -1
-        elseif key == "invnext" or tAcceptKeys[key] then
-            WS.BodyDirection = 1
-        end
-    end
-
-    if inventorySystem == 3 then
-        ZCityResetSlotHold(false)
-        if tAcceptKeys[key] or key == "invnext" or key == "invprev" or key == "lastinv" then return true end
-        return
-    end
-
-    if inventorySystem == 1 or inventorySystem == 4 then
-        ZCityResetSlotHold(false)
-        if pressed == false then return end
-        if SimpleSelector.Change then
-            local result = SimpleSelector.Change(ply, key, pressed, code)
-            return result
-        end
-        return
-    end
-
-	if inventorySystem == 2 then
-		ZCityResetSlotHold(false)
-		local accepted = tAcceptKeys[key] or key == "invnext" or key == "invprev" or key == "lastinv"
-		if not accepted then return end
-		if pressed == false then return true end
-		if not IsValid(ply) or not ply:Alive() or (ply.organism and ply.organism.otrub) then return true end
-
-		local weapons = WS.GetWeaponTable(ply)
-		if not weapons then return true end
-		local wasOpen = WS.Show > CurTime()
-		WS.Show = CurTime() + 4
-
-		local slotNumber = tAcceptKeys[key]
-		if slotNumber then
-			local slot = slotNumber - 1
-			local slotWeapons = weapons[slot]
-			if slotWeapons and IsValid(slotWeapons[0]) then
-				if wasOpen and WS.SelectedSlot == slot then
-					WS.SelectedSlotPos = ((WS.SelectedSlotPos or 0) + 1) % (#slotWeapons + 1)
-				else
-					WS.SelectedSlot, WS.SelectedSlotPos = slot, 0
-				end
-			end
-		elseif key == "invprev" then
-			WS.SelectedSlotPos = (WS.SelectedSlotPos or 0) - 1
-			if weapons[WS.SelectedSlot] and WS.SelectedSlotPos < 0 then GetUpper(weapons) end
-		elseif key == "invnext" then
-			WS.SelectedSlotPos = (WS.SelectedSlotPos or 0) + 1
-			if weapons[WS.SelectedSlot] and WS.SelectedSlotPos > #weapons[WS.SelectedSlot] then GetDown(weapons) end
-		elseif key == "lastinv" and IsValid(WS.LastInv) then
-			local oldWeapon = ply:GetActiveWeapon()
-			ZCitySelectInventoryWeapon(WS.LastInv)
-			WS.LastInv = oldWeapon
-			WS.Show = 0
-		end
-
-		surface.PlaySound("arc9_eft_shared/weapon_generic_rifle_spin" .. math.random(10) .. ".mp3")
-		return true
-	end
-
-    local iPos = tAcceptKeys[key]
     if pressed == false then return end
-
-    if not IsValid( ply ) or not ply:Alive() then return end
-    if ply.organism and ply.organism.otrub then return end
-
-    if IsValid(WS.CommitWeapon) and (iPos or key == "invnext" or key == "invprev" or key == "lastinv") then return true end
-
-    if canUseSelector( ply ) then return end
-    --print(canUseSelector( ply ))
-    --print("Table")
-    --PrintTable( WS.GetWeaponTable( ply ) )
-    if iPos or key == "invnext" or key == "invprev" or key == "lastinv" then
-
-        local Weapons = WS.GetWeaponTable( ply )
-
-        local selectorWasOpen = WS.Show > CurTime()
-        WS.Show = CurTime() + 4
-        --print(key)
-        surface.PlaySound("arc9_eft_shared/weapon_generic_rifle_spin"..math.random(10)..".mp3")
-        if iPos then
-            iPos = iPos - 1
-            if not Weapons[iPos] or not Weapons[iPos][0] then return true end
-
-            ZCityResetSlotHold(false)
-            if selectorWasOpen and WS.SelectedSlot == iPos then
-                WS.SelectedSlotPos = ((WS.SelectedSlotPos or 0) + 1) % (#Weapons[iPos] + 1)
-            else
-                WS.SelectedSlot = iPos
-                WS.SelectedSlotPos = 0
-            end
-        elseif key == "invprev" then
-            local slotWeapons = Weapons[WS.SelectedSlot]
-            if WS.Show > CurTime() and WS.HoldSlotBind and slotWeapons and #slotWeapons > 0 then
-                local count = #slotWeapons + 1
-                WS.SelectedSlotPos = (WS.SelectedSlotPos - 1) % count
-                ZCityBeginHeldSelection(ply, slotWeapons[WS.SelectedSlotPos], WS.HoldSlotBind, WS.HoldSlotKeyCode)
-                return true
-            end
-
-            WS.SelectedSlotPos = WS.SelectedSlotPos - 1
-            --print(WS.SelectedSlotPos)
-            if Weapons[WS.SelectedSlot] and WS.SelectedSlotPos < 0  then
-                GetUpper(Weapons)
-            end
-            ZCityResetSlotHold(false)
-            --WS.SelectedSlot = Weapons[WS.SelectedSlot] and #Weapons[WS.SelectedSlot] > (WS.SelectedSlotPos + 1) and WS.SelectedSlot + 1 or WS.SelectedSlot + 1 > #Weapons - 1 and 0 or 0
-        elseif key == "invnext" then
-            local slotWeapons = Weapons[WS.SelectedSlot]
-            if WS.Show > CurTime() and WS.HoldSlotBind and slotWeapons and #slotWeapons > 0 then
-                local count = #slotWeapons + 1
-                WS.SelectedSlotPos = (WS.SelectedSlotPos + 1) % count
-                ZCityBeginHeldSelection(ply, slotWeapons[WS.SelectedSlotPos], WS.HoldSlotBind, WS.HoldSlotKeyCode)
-                return true
-            end
-
-            WS.SelectedSlotPos = WS.SelectedSlotPos + 1
-            --print(WS.SelectedSlotPos)
-            if Weapons[WS.SelectedSlot] and WS.SelectedSlotPos > #Weapons[WS.SelectedSlot] then
-                GetDown(Weapons)
-            end
-            ZCityResetSlotHold(false)
-        elseif key == "lastinv" and IsValid(WS.LastInv) then
-            WS.Show = 0
-            WS.LastInv = WS.LastInv or "weapon_hands_sh"
-            local oldwep = ply:GetActiveWeapon()
-            ZCitySelectInventoryWeapon(WS.LastInv)
-            WS.LastInv = oldwep
-        end
-
-        return true
-    end
+    return JudgeSelector.Change(ply, key, pressed, code)
 end
 
 function WS.SetActuallyWeapon( ply, cmd )
     WS.StripSelectorAttack(cmd)
-
-    local inventorySystem = ZCityGetInventorySystem()
-    if inventorySystem == 1 or inventorySystem == 4 then
-        ZCityResetSlotHold(false)
-        if SimpleSelector.Select then return SimpleSelector.Select(ply, cmd) end
-        return
-    end
-
-	if inventorySystem == 2 then
-		ZCityResetSlotHold(false)
-		if not IsValid(ply) or not ply:Alive() or WS.Show <= CurTime() then return end
-		if not (cmd:KeyDown(IN_ATTACK) or cmd:KeyDown(IN_ATTACK2)) then return end
-
-		WS.SwallowSelectorAttack(cmd)
-		if WS.Selected and WS.Selected > CurTime() then return end
-
-		local selected = WS.GetSelectedWeapon()
-		if IsValid(selected) then
-			WS.LastInv = WS.LastInv ~= ply:GetActiveWeapon() and WS.LastInv or ply:GetActiveWeapon()
-			ZCitySelectInventoryWeapon(selected)
-		end
-		WS.LastSelectedSlot = WS.SelectedSlot
-		WS.LastSelectedSlotPos = WS.SelectedSlotPos
-		WS.Selected = CurTime() + 0.2
-		WS.Show = CurTime() + 0.28
-		surface.PlaySound("arc9_eft_shared/weapon_generic_spin" .. math.random(1, 10) .. ".mp3")
-		return
-	end
-
-    if inventorySystem ~= 0 or not IsValid( ply ) or not ply:Alive() then
-        ZCityResetSlotHold(false)
-        WS.CommitWeapon = nil
-        return
-    end
-
-    local now = CurTime()
-    local commitWep = WS.CommitWeapon
-    if commitWep then
-        local progress = math.Clamp((now - WS.CommitStart) / WS.CommitDuration, 0, 1)
-        if not IsValid(commitWep) or now > WS.CommitStart + WS.CommitDuration + 1.5 or (progress >= 1 and ply:GetActiveWeapon() == commitWep) then
-            WS.CommitWeapon = nil
-            WS.ConfirmProgress = 0
-            WS.Selected = now + 0.2
-            WS.Show = now + 0.2
-        else
-            cmd:RemoveKey(IN_ATTACK)
-            cmd:RemoveKey(IN_ATTACK2)
-            WS.Show = now + 0.25
-            WS.ConfirmProgress = Lerp(FrameTime() * 18, WS.ConfirmProgress or 0, progress)
-        end
-        return
-    end
-
-    local selectedWep = WS.Show > now and WS.GetSelectedWeapon() or nil
-    local clicking = cmd:KeyDown(IN_ATTACK)
-    local wantsDraw = IsValid(selectedWep) and selectedWep ~= ply:GetActiveWeapon()
-
-    if wantsDraw then cmd:RemoveKey(IN_ATTACK2) end
-
-    if not (wantsDraw and clicking) then
-        ZCityResetSlotHold(true)
-        return
-    end
-
-    WS.SwallowSelectorAttack(cmd)
-
-    if WS.Selected and WS.Selected > now then
-        WS.ConfirmProgress = 0
-        return
-    end
-
-    local holdDuration = ZCityGetSlotHoldDuration(ply, selectedWep)
-
-    WS.LastInv = ply:GetActiveWeapon()
-    WS.LastSelectedSlot = WS.SelectedSlot
-    WS.LastSelectedSlotPos = WS.SelectedSlotPos
-    WS.CommitWeapon = selectedWep
-    WS.CommitStart = now
-    WS.CommitDuration = math.max(holdDuration, 0.05)
-    WS.ConfirmProgress = 0
-    WS.Show = now + 0.25
-    ZCitySelectInventoryWeapon(selectedWep)
-    surface.PlaySound("arc9_eft_shared/weapon_generic_spin" .. math.random(1, 10) .. ".mp3")
+    return JudgeSelector.Select(ply, cmd)
 end
 
 hook.Add( "PlayerBindPress", "WeaponSelector_PlayerBindPress", WS.ChangeSelectionWep )
 
 hook.Add( "HUDPaint", "WeaponSelector_Draw", function()
     WS.WeaponSelectorDraw( LocalPlayer() )
-    WS.DrawBodySlotSelector( LocalPlayer() )
-    WS.DrawDialSelector( LocalPlayer() )
 end)
 
 hook.Add( "StartCommand", "WeaponSelector_StartCommand", WS.SetActuallyWeapon )

@@ -1472,6 +1472,7 @@ module[2] = function(owner, org, timeValue)
 	heartbeat = heartbeat + math.Clamp(rhythmShock - 20, 0, 40) * 0.6 * injuryRateMul
 	heartbeat = heartbeat + (math.Clamp(rhythmPain, 40, 80) - 40) * 0.75 * injuryRateMul
 	heartbeat = heartbeat + exertionHeartBoost
+	heartbeat = math.max(heartbeat, hg.organism.BluntCompensation(org, hg.organism.GetExertionHeartRate(org)))
 	local adrenalineHeartBoost = 4 * math.min(math.max(activeCatecholamine - 1.5, 0), 3)
 	heartbeat = heartbeat + adrenalineHeartBoost * (1 - bleedOwnership)
 	heartbeat = heartbeat + sympatheticCompensation * (10 + 30 * perfusionNeed) * (1 - bleedOwnership)
@@ -1522,7 +1523,7 @@ module[2] = function(owner, org, timeValue)
 	local survivalK = math.Clamp(k, 0, 1)
 	local adrenalineRateTolerance = Clamp((activeCatecholamine - 0.5) / 3.5, 0, 1)
 	local maxCompensatedRate = math.Clamp(150 + survivalK * 110 + hemorrhageCompensation * 60 - hypovolemicShock * 12 + adrenalineRateTolerance * 30, 110, terminalHeartRate)
-	maxCompensatedRate = math.max(maxCompensatedRate, cardiacCompensationRate)
+	maxCompensatedRate = math.max(maxCompensatedRate, cardiacCompensationRate, hg.organism.GetExertionHeartRate(org))
 	local preloadRateCeiling = cardiacCompensationRate + 35
 	if preloadRateCeiling < maxCompensatedRate then
 		maxCompensatedRate = Lerp(lowVolumeInfluence, maxCompensatedRate, preloadRateCeiling)
@@ -1550,7 +1551,7 @@ module[2] = function(owner, org, timeValue)
 	-- 2.4 BPM/s rise lagged so far behind active bleeding that the target curve
 	-- was never reached before pressure collapse.
 	local compensationResponse = math.max(1 - preloadReserve, acuteHemorrhageStress)
-	local riseRate = Lerp(bleedOwnership, Lerp(compensationResponse, 5, 35), hg.organism.HemorrhageHeart.riseRate)
+	local riseRate = math.max(Lerp(bleedOwnership, Lerp(compensationResponse, 5, 35), hg.organism.HemorrhageHeart.riseRate), hg.organism.GetExertionRiseRate(org))
 	org.heartbeat = math.Approach(org.heartbeat, heartbeat, heartbeat > org.heartbeat and timeValue * riseRate or timeValue * 4.5)
 	org.heartbeat = math.Clamp(org.heartbeat, 0, terminalHeartRate)
 
